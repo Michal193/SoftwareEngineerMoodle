@@ -9,3 +9,7 @@ drop policy if exists "topics read" on public.topics;
 drop policy if exists "topics insert" on public.topics;
 create policy "topics read" on public.topics for select using (true);
 create policy "topics insert" on public.topics for insert with check (true);
+alter table public.topics
+  drop constraint if exists topics_title_non_empty;
+alter table public.topics
+  add constraint topics_title_non_empty check (trim(title) <> '');
