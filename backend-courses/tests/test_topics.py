@@ -65,3 +65,93 @@ def test_list_topics(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_assign_topic_to_material(monkeypatch):
+    expected = {
+        "id": "material-1",
+        "course_id": "course-1",
+        "topic_id": "topic-1",
+        "title": "Lecture slides",
+        "file_name": "slides.pdf",
+        "file_url": "https://example.com/slides.pdf",
+        "created_at": "2026-11-30T12:00:00Z",
+    }
+    material_before_update = {**expected, "topic_id": None}
+
+    def fake_select(table, query):
+        if table == "materials":
+            assert query == "select=%2A&id=eq.material-1"
+            return [material_before_update]
+        assert table == "topics"
+        assert query == "select=%2A&id=eq.topic-1&course_id=eq.course-1"
+        return [{"id": "topic-1", "course_id": "course-1"}]
+
+    def fake_update(table, row, query):
+        assert table == "materials"
+        assert row == {"topic_id": "topic-1"}
+        assert query == "id=eq.material-1"
+        return [expected]
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+    monkeypatch.setattr(supabase_client, "update", fake_update)
+
+    response = client.patch(
+        "/api/courses/materials/material-1/topic",
+        json={"topic_id": "topic-1"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
+@pytest.mark.parametrize(
+    ("missing", "expected_detail"),
+    [
+        ("topic", "הנושא המבוקש לא נמצא"),
+        ("material", "חומר הלימוד לא נמצא"),
+    ],
+)
+def test_assign_topic_returns_404_for_missing_records(
+    monkeypatch,
+    missing,
+    expected_detail,
+):
+    def fake_select(table, query):
+        if table == "materials":
+            return [] if missing == "material" else [
+                {
+                    "id": "material-1",
+                    "course_id": "course-1",
+                    "topic_id": None,
+                    "title": "Lecture slides",
+                    "file_name": "slides.pdf",
+                    "file_url": "https://example.com/slides.pdf",
+                    "created_at": "2026-11-30T12:00:00Z",
+                }
+            ]
+        return []
+
+    def unexpected_update(*args, **kwargs):
+        pytest.fail("Material should not be updated for a missing record")
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+    monkeypatch.setattr(supabase_client, "update", unexpected_update)
+
+    response = client.patch(
+        "/api/courses/materials/material-1/topic",
+        json={"topic_id": "topic-1"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == expected_detail
+
+
+def test_assign_topic_rejects_empty_topic_id():
+    response = client.patch(
+        "/api/courses/materials/material-1/topic",
+        json={"topic_id": "   "},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "חובה לבחור נושא תקין"

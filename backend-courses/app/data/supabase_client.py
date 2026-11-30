@@ -32,3 +32,15 @@ def select(table: str, query: str = "select=*") -> list:
     r = httpx.get(f"{url}/rest/v1/{table}?{query}", headers=_headers(key), timeout=10)
     r.raise_for_status()
     return r.json()
+
+
+def update(table: str, row: dict, query: str) -> list:
+    url, key = _config()
+    r = httpx.patch(
+        f"{url}/rest/v1/{table}?{query}",
+        json=row,
+        headers=_headers(key),
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json()

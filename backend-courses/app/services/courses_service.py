@@ -5,6 +5,14 @@ from urllib.parse import urlencode
 from app.data import supabase_client
 
 
+class TopicNotFound(Exception):
+    pass
+
+
+class MaterialNotFound(Exception):
+    pass
+
+
 def ping() -> dict:
     return {"domain": "courses", "pong": True}
 
@@ -32,3 +40,36 @@ def list_topics(course_id: str) -> list[dict]:
         }
     )
     return supabase_client.select("topics", query)
+
+
+def assign_material_topic(material_id: str, topic_id: str) -> dict:
+    topic_id = topic_id.strip()
+    if not topic_id:
+        raise ValueError("Topic ID cannot be empty")
+
+    material_query = urlencode({"select": "*", "id": f"eq.{material_id}"})
+    materials = supabase_client.select("materials", material_query)
+    if not materials:
+        raise MaterialNotFound
+
+    material = materials[0]
+    topic_query = urlencode(
+        {
+            "select": "*",
+            "id": f"eq.{topic_id}",
+            "course_id": f"eq.{material['course_id']}",
+        }
+    )
+    topics = supabase_client.select("topics", topic_query)
+    if not topics:
+        raise TopicNotFound
+
+    update_query = urlencode({"id": f"eq.{material_id}"})
+    updated_materials = supabase_client.update(
+        "materials",
+        {"topic_id": topic_id},
+        update_query,
+    )
+    if not updated_materials:
+        raise MaterialNotFound
+    return updated_materials[0]
