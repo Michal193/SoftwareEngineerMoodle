@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import httpx
 from app.data.supabase_client import SupabaseNotConfigured
-from app.services import infra_check
+from app.services import backup_service, infra_check
 
 router = APIRouter()
 
@@ -36,3 +36,10 @@ def post_check(body: CheckIn):
 @router.get("/infra-check")
 def get_checks():
     return _wrap(lambda: infra_check.latest_checks())
+
+
+@router.post("/backup/run")
+def run_backup():
+    """Run a backup now (manual trigger, Task #210).
+    TODO: allow admins only, once role checks exist (Task #240)."""
+    return _wrap(lambda: backup_service.run_backup())
