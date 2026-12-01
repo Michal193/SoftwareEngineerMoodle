@@ -107,6 +107,29 @@ def list_topics(course_id: str):
         ) from exc
 
 
+@router.get(
+    "/{course_id}/materials",
+    response_model=list[MaterialResponse],
+    summary="List course materials",
+    description="List all materials for a course, ordered by creation time.",
+    responses={
+        502: {"description": "Supabase could not return the materials"},
+        503: {"description": "Supabase is not configured"},
+    },
+)
+def list_materials(course_id: str):
+    """Return the learning materials associated with the specified course."""
+    try:
+        return courses_service.list_materials(course_id)
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Failed to fetch materials from Supabase",
+        ) from exc
+
+
 @router.patch(
     "/materials/{material_id}/topic",
     response_model=MaterialResponse,

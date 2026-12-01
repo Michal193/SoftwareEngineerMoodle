@@ -67,6 +67,34 @@ def test_list_topics(monkeypatch):
     assert response.json() == expected
 
 
+def test_list_materials(monkeypatch):
+    expected = [
+        {
+            "id": "material-1",
+            "course_id": "course-1",
+            "topic_id": "topic-1",
+            "title": "Lecture slides",
+            "file_name": "slides.pdf",
+            "file_url": "https://example.com/slides.pdf",
+            "created_at": "2026-11-30T12:00:00Z",
+        }
+    ]
+
+    def fake_select(table, query):
+        assert table == "materials"
+        assert query == (
+            "select=%2A&course_id=eq.course-1&order=created_at.asc"
+        )
+        return expected
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+
+    response = client.get("/api/courses/course-1/materials")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
 def test_assign_topic_to_material(monkeypatch):
     expected = {
         "id": "material-1",

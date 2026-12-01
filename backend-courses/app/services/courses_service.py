@@ -42,6 +42,17 @@ def list_topics(course_id: str) -> list[dict]:
     return supabase_client.select("topics", query)
 
 
+def list_materials(course_id: str) -> list[dict]:
+    query = urlencode(
+        {
+            "select": "*",
+            "course_id": f"eq.{course_id}",
+            "order": "created_at.asc",
+        }
+    )
+    return supabase_client.select("materials", query)
+
+
 def assign_material_topic(material_id: str, topic_id: str) -> dict:
     topic_id = topic_id.strip()
     if not topic_id:
