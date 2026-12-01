@@ -40,13 +40,30 @@ class MaterialResponse(BaseModel):
     created_at: datetime
 
 
-@router.get("/ping")
+@router.get(
+    "/ping",
+    summary="Check the courses service",
+    description="Verify that the courses domain service is reachable.",
+)
 def ping():
+    """Return a simple courses-domain health response."""
     return courses_service.ping()
 
 
-@router.post("/{course_id}/topics", response_model=TopicResponse, status_code=201)
+@router.post(
+    "/{course_id}/topics",
+    response_model=TopicResponse,
+    status_code=201,
+    summary="Create a course topic",
+    description="Create a topic for a course using a non-empty title.",
+    responses={
+        400: {"description": "The topic title is empty"},
+        502: {"description": "Supabase could not create the topic"},
+        503: {"description": "Supabase is not configured"},
+    },
+)
 def create_topic(course_id: str, topic: TopicCreate):
+    """Create and return a topic belonging to the specified course."""
     title = topic.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail=EMPTY_TOPIC_TITLE_DETAIL)
@@ -67,8 +84,18 @@ def create_topic(course_id: str, topic: TopicCreate):
         ) from exc
 
 
-@router.get("/{course_id}/topics", response_model=list[TopicResponse])
+@router.get(
+    "/{course_id}/topics",
+    response_model=list[TopicResponse],
+    summary="List course topics",
+    description="List all topics for a course, ordered by creation time.",
+    responses={
+        502: {"description": "Supabase could not return the topics"},
+        503: {"description": "Supabase is not configured"},
+    },
+)
 def list_topics(course_id: str):
+    """Return the topics associated with the specified course."""
     try:
         return courses_service.list_topics(course_id)
     except SupabaseNotConfigured as exc:
@@ -83,8 +110,17 @@ def list_topics(course_id: str):
 @router.patch(
     "/materials/{material_id}/topic",
     response_model=MaterialResponse,
+    summary="Assign a topic to a material",
+    description="Assign an existing topic to a material when the topic belongs to the material's course.",
+    responses={
+        400: {"description": "The topic ID is empty"},
+        404: {"description": "The material or topic was not found"},
+        502: {"description": "Supabase could not update the material"},
+        503: {"description": "Supabase is not configured"},
+    },
 )
 def assign_material_topic(material_id: str, assignment: TopicAssignment):
+    """Assign an existing course topic to the specified learning material."""
     topic_id = assignment.topic_id.strip()
     if not topic_id:
         raise HTTPException(status_code=400, detail=EMPTY_TOPIC_ID_DETAIL)
