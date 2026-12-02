@@ -68,6 +68,8 @@ def create_grade_notification(
         in_app_enabled = bool(preference.get("in_app_enabled", True))
         frequency = preference.get("frequency", "immediate")
 
+    # TODO(digest-scheduler): When frequency is 'daily' or 'weekly', enqueue for batch
+    # digest delivery instead of creating an immediate in-app notification.
     if not in_app_enabled or frequency == "none":
         return {
             "created": False,
@@ -112,10 +114,10 @@ def get_user_notifications(
     return repo.list_notifications(user_id=user_id, unread_only=unread_only, limit=limit)
 
 
-def mark_as_read(notification_id: int, user_id: str | None = None) -> dict | None:
+def mark_as_read(notification_id: int, user_id: str) -> dict | None:
     read_at = datetime.now(timezone.utc).isoformat()
     return repo.mark_notification_read(
         notification_id=notification_id,
-        read_at=read_at,
         user_id=user_id,
+        read_at=read_at,
     )

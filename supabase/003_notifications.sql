@@ -36,8 +36,8 @@ create index if not exists idx_notifications_user_unread
   where is_read = false;
 
 -- 3. Row Level Security (RLS): users can only view and update their own notifications.
--- Inserts are permitted so backend-analytics / backend-courses can deliver notifications
--- for target students when using the project's anon key.
+-- Inserts are restricted strictly to Supabase service_role (backend services),
+-- preventing anon or regular authenticated users from inserting forged notifications.
 alter table public.notifications enable row level security;
 
 drop policy if exists "notifications select own"
@@ -50,15 +50,18 @@ drop policy if exists "notifications update own"
 create policy "notifications select own"
   on public.notifications
   for select
+  to authenticated
   using (auth.uid() = user_id);
 
 create policy "notifications insert service"
   on public.notifications
   for insert
-  with check (true);
+  to service_role
+  with check (auth.role() = 'service_role');
 
 create policy "notifications update own"
   on public.notifications
   for update
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);

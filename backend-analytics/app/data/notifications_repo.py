@@ -29,11 +29,11 @@ def list_notifications(user_id: str, unread_only: bool = False, limit: int = 50)
 
 def mark_notification_read(
     notification_id: int,
+    user_id: str,
     read_at: str,
-    user_id: str | None = None,
 ) -> dict | None:
-    query = f"id=eq.{notification_id}"
-    if user_id is not None:
-        query += f"&user_id=eq.{user_id}"
+    if not user_id:
+        raise ValueError("user_id is required to mark a notification as read")
+    query = f"id=eq.{notification_id}&user_id=eq.{user_id}"
     rows = db.update(NOTIFICATIONS_TABLE, query, {"is_read": True, "read_at": read_at})
     return rows[0] if rows else None

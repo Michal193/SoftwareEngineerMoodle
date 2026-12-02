@@ -1,11 +1,30 @@
+import pytest
 from fastapi.testclient import TestClient
-from app.data import notifications_repo
+from app.data import notifications_repo, supabase_client
 from app.data.supabase_client import SupabaseNotConfigured
 from app.main import app
 
 client = TestClient(app)
 
 STUDENT_ID = "11111111-1111-1111-1111-111111111111"
+OTHER_STUDENT_ID = "22222222-2222-2222-2222-222222222222"
+LECTURER_ID = "33333333-3333-3333-3333-333333333333"
+
+STUDENT_HEADERS = {"Authorization": "Bearer student-token"}
+LECTURER_HEADERS = {"Authorization": "Bearer lecturer-token"}
+
+
+def _mock_auth(monkeypatch):
+    def fake_get_user(token: str):
+        if token == "student-token":
+            return {"id": STUDENT_ID, "role": "authenticated", "app_metadata": {"role": "student"}}
+        if token == "other-student-token":
+            return {"id": OTHER_STUDENT_ID, "role": "authenticated", "app_metadata": {"role": "student"}}
+        if token == "lecturer-token":
+            return {"id": LECTURER_ID, "role": "authenticated", "app_metadata": {"role": "lecturer"}}
+        return None
+
+    monkeypatch.setattr(supabase_client, "get_authenticated_user", fake_get_user)
 
 
 def _sample_notification(**overrides):
@@ -28,8 +47,8 @@ def _sample_notification(**overrides):
 
 
 def test_create_grade_notification_when_preferences_enabled(monkeypatch):
+    _mock_auth(monkeypatch)
     inserted_rows = []
-
     monkeypatch.setattr(
         notifications_repo,
         "get_user_preference",
@@ -49,6 +68,7 @@ def test_create_grade_notification_when_preferences_enabled(monkeypatch):
 
     r = client.post(
         "/api/analytics/notifications/grades",
+        headers=LECTURER_HEADERS,
         json={
             "user_id": STUDENT_ID,
             "course_id": "cs101",
@@ -58,7 +78,6 @@ def test_create_grade_notification_when_preferences_enabled(monkeypatch):
             "grade": 95,
         },
     )
-
     assert r.status_code == 201
     body = r.json()
     assert body["created"] is True
@@ -69,7 +88,8 @@ def test_create_grade_notification_when_preferences_enabled(monkeypatch):
     assert len(inserted_rows) == 1
 
 
-def test_create_grade_notification_defaults_enabled_when_no_preference_row(monkeypatch):
+def test_create_grade_notification_via_internal_service_key(monkeypatch):
+    monkeypatch.setenv("INTERNAL_SERVICE_KEY", "test-internal-secret")
     monkeypatch.setattr(notifications_repo, "get_user_preference", lambda *_: None)
     monkeypatch.setattr(
         notifications_repo,
@@ -79,6 +99,25 @@ def test_create_grade_notification_defaults_enabled_when_no_preference_row(monke
 
     r = client.post(
         "/api/analytics/notifications/grades",
+        headers={"X-Internal-Service-Key": "test-internal-secret"},
+        json={"user_id": STUDENT_ID, "grade": 100},
+    )
+    assert r.status_code == 201
+    assert r.json()["created"] is True
+
+
+def test_create_grade_notification_defaults_enabled_when_no_preference_row(monkeypatch):
+    _mock_auth(monkeypatch)
+    monkeypatch.setattr(notifications_repo, "get_user_preference", lambda *_: None)
+    monkeypatch.setattr(
+        notifications_repo,
+        "insert_notification",
+        lambda row: _sample_notification(**row),
+    )
+
+    r = client.post(
+        "/api/analytics/notifications/grades",
+        headers=LECTURER_HEADERS,
         json={
             "user_id": STUDENT_ID,
             "course_id": "cs101",
@@ -89,7 +128,6 @@ def test_create_grade_notification_defaults_enabled_when_no_preference_row(monke
             "link_url": "/custom/grades/link",
         },
     )
-
     assert r.status_code == 201
     body = r.json()
     assert body["created"] is True
@@ -99,8 +137,8 @@ def test_create_grade_notification_defaults_enabled_when_no_preference_row(monke
 
 
 def test_skip_grade_notification_when_in_app_disabled(monkeypatch):
+    _mock_auth(monkeypatch)
     called = False
-
     monkeypatch.setattr(
         notifications_repo,
         "get_user_preference",
@@ -116,9 +154,9 @@ def test_skip_grade_notification_when_in_app_disabled(monkeypatch):
 
     r = client.post(
         "/api/analytics/notifications/grades",
+        headers=LECTURER_HEADERS,
         json={"user_id": STUDENT_ID, "grade": 90},
     )
-
     assert r.status_code == 200
     body = r.json()
     assert body["created"] is False
@@ -128,8 +166,8 @@ def test_skip_grade_notification_when_in_app_disabled(monkeypatch):
 
 
 def test_skip_grade_notification_when_frequency_none(monkeypatch):
+    _mock_auth(monkeypatch)
     called = False
-
     monkeypatch.setattr(
         notifications_repo,
         "get_user_preference",
@@ -145,9 +183,9 @@ def test_skip_grade_notification_when_frequency_none(monkeypatch):
 
     r = client.post(
         "/api/analytics/notifications/grades",
+        headers=LECTURER_HEADERS,
         json={"user_id": STUDENT_ID, "grade": 75},
     )
-
     assert r.status_code == 200
     body = r.json()
     assert body["created"] is False
@@ -155,9 +193,11 @@ def test_skip_grade_notification_when_frequency_none(monkeypatch):
     assert called is False
 
 
-def test_create_grade_notification_invalid_uuid_returns_422():
+def test_create_grade_notification_invalid_uuid_returns_422(monkeypatch):
+    _mock_auth(monkeypatch)
     r = client.post(
         "/api/analytics/notifications/grades",
+        headers=LECTURER_HEADERS,
         json={"user_id": "not-a-valid-uuid", "grade": 100},
     )
     assert r.status_code == 422
@@ -167,13 +207,14 @@ def test_notifications_missing_supabase_config_returns_503(monkeypatch):
     def raise_missing(*_args, **_kwargs):
         raise SupabaseNotConfigured("SUPABASE_URL / SUPABASE_KEY are missing in .env")
 
-    monkeypatch.setattr(notifications_repo, "list_notifications", raise_missing)
+    monkeypatch.setattr(supabase_client, "get_authenticated_user", raise_missing)
 
-    r = client.get(f"/api/analytics/notifications?user_id={STUDENT_ID}")
+    r = client.get("/api/analytics/notifications", headers=STUDENT_HEADERS)
     assert r.status_code == 503
 
 
-def test_list_notifications_with_unread_filter(monkeypatch):
+def test_list_notifications_uses_authenticated_user_and_unread_filter(monkeypatch):
+    _mock_auth(monkeypatch)
     captured = {}
 
     def fake_list(user_id, unread_only=False, limit=50):
@@ -185,9 +226,9 @@ def test_list_notifications_with_unread_filter(monkeypatch):
     monkeypatch.setattr(notifications_repo, "list_notifications", fake_list)
 
     r = client.get(
-        f"/api/analytics/notifications?user_id={STUDENT_ID}&unread_only=true&limit=10"
+        "/api/analytics/notifications?unread_only=true&limit=10",
+        headers=STUDENT_HEADERS,
     )
-
     assert r.status_code == 200
     assert captured == {"user_id": STUDENT_ID, "unread_only": True, "limit": 10}
     data = r.json()
@@ -196,14 +237,19 @@ def test_list_notifications_with_unread_filter(monkeypatch):
 
 
 def test_mark_notification_read_success(monkeypatch):
-    def fake_mark(notification_id, read_at, user_id=None):
-        return _sample_notification(id=notification_id, is_read=True, read_at=read_at)
+    _mock_auth(monkeypatch)
+    captured = {}
+
+    def fake_mark(notification_id, user_id, read_at):
+        captured["notification_id"] = notification_id
+        captured["user_id"] = user_id
+        return _sample_notification(id=notification_id, user_id=user_id, is_read=True, read_at=read_at)
 
     monkeypatch.setattr(notifications_repo, "mark_notification_read", fake_mark)
 
-    r = client.patch(f"/api/analytics/notifications/42/read?user_id={STUDENT_ID}")
-
+    r = client.patch("/api/analytics/notifications/42/read", headers=STUDENT_HEADERS)
     assert r.status_code == 200
+    assert captured == {"notification_id": 42, "user_id": STUDENT_ID}
     data = r.json()
     assert data["id"] == 42
     assert data["is_read"] is True
@@ -211,7 +257,130 @@ def test_mark_notification_read_success(monkeypatch):
 
 
 def test_mark_notification_read_not_found_returns_404(monkeypatch):
+    _mock_auth(monkeypatch)
     monkeypatch.setattr(notifications_repo, "mark_notification_read", lambda *_, **__: None)
 
-    r = client.patch("/api/analytics/notifications/999/read")
+    r = client.patch("/api/analytics/notifications/999/read", headers=STUDENT_HEADERS)
     assert r.status_code == 404
+
+
+# --- Authorization tests ---
+
+
+def test_unauthenticated_requests_return_401(monkeypatch):
+    _mock_auth(monkeypatch)
+
+    r_list = client.get("/api/analytics/notifications")
+    assert r_list.status_code == 401
+
+    r_patch = client.patch("/api/analytics/notifications/1/read")
+    assert r_patch.status_code == 401
+
+    r_create = client.post(
+        "/api/analytics/notifications/grades",
+        json={"user_id": STUDENT_ID, "grade": 95},
+    )
+    assert r_create.status_code == 401
+
+
+def test_invalid_token_returns_401(monkeypatch):
+    _mock_auth(monkeypatch)
+    r = client.get(
+        "/api/analytics/notifications",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+    assert r.status_code == 401
+
+
+def test_student_cannot_list_another_users_notifications_returns_403(monkeypatch):
+    _mock_auth(monkeypatch)
+    r = client.get(
+        f"/api/analytics/notifications?user_id={OTHER_STUDENT_ID}",
+        headers=STUDENT_HEADERS,
+    )
+    assert r.status_code == 403
+
+
+def test_student_cannot_mark_another_users_notification_read(monkeypatch):
+    _mock_auth(monkeypatch)
+
+    # 1. Explicit target of another user_id -> 403 Forbidden
+    r_forbidden = client.patch(
+        f"/api/analytics/notifications/42/read?user_id={OTHER_STUDENT_ID}",
+        headers=STUDENT_HEADERS,
+    )
+    assert r_forbidden.status_code == 403
+
+    # 2. Attempting to mark notification #42 owned by OTHER_STUDENT_ID without query param
+    # enforces current_user_id in the repo query so OTHER_STUDENT_ID's row is never updated
+    owned_by_other = {42: OTHER_STUDENT_ID}
+
+    def fake_mark(notification_id, user_id, read_at):
+        if owned_by_other.get(notification_id) != user_id:
+            return None
+        return _sample_notification(id=notification_id, user_id=user_id, is_read=True, read_at=read_at)
+
+    monkeypatch.setattr(notifications_repo, "mark_notification_read", fake_mark)
+
+    r_not_owner = client.patch("/api/analytics/notifications/42/read", headers=STUDENT_HEADERS)
+    assert r_not_owner.status_code == 404
+
+
+def test_student_cannot_create_grade_notification_returns_403(monkeypatch):
+    _mock_auth(monkeypatch)
+    r = client.post(
+        "/api/analytics/notifications/grades",
+        headers=STUDENT_HEADERS,
+        json={"user_id": STUDENT_ID, "grade": 100},
+    )
+    assert r.status_code == 403
+
+
+# --- Validation & Supabase client header tests ---
+
+
+@pytest.mark.parametrize(
+    "bad_link",
+    [
+        "https://evil-phishing.example.com/grades",
+        "http://example.com/grades",
+        "//evil.example.com/grades",
+        "javascript:alert(1)",
+        "courses/cs101/grades",
+    ],
+)
+def test_create_grade_notification_rejects_non_relative_link_url(monkeypatch, bad_link):
+    _mock_auth(monkeypatch)
+    r = client.post(
+        "/api/analytics/notifications/grades",
+        headers=LECTURER_HEADERS,
+        json={"user_id": STUDENT_ID, "grade": 95, "link_url": bad_link},
+    )
+    assert r.status_code == 422
+
+
+def test_supabase_client_update_sends_return_representation_header(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-secret")
+
+    captured = {}
+
+    class DummyResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [{"id": 1, "is_read": True}]
+
+    def fake_patch(url, json, headers, timeout):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return DummyResponse()
+
+    monkeypatch.setattr(supabase_client.httpx, "patch", fake_patch)
+
+    rows = supabase_client.update("notifications", "id=eq.1", {"is_read": True})
+    assert rows == [{"id": 1, "is_read": True}]
+    assert captured["headers"].get("Prefer") == "return=representation"
+    assert captured["headers"].get("apikey") == "service-role-secret"
