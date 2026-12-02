@@ -127,6 +127,28 @@ Example response:
 
 Topics are ordered by `created_at` in ascending order.
 
+### List materials for a course
+
+`GET /api/courses/{course_id}/materials`
+
+Example response, HTTP `200`:
+
+```json
+[
+  {
+    "id": "material-1",
+    "course_id": "course-1",
+    "topic_id": "topic-1",
+    "title": "Lecture slides",
+    "file_name": "slides.pdf",
+    "file_url": "https://example.com/slides.pdf",
+    "created_at": "2026-11-30T12:00:00Z"
+  }
+]
+```
+
+Materials are ordered by `created_at` in ascending order. The endpoint returns HTTP `503` when Supabase is not configured and HTTP `502` for a Supabase HTTP error.
+
 ### Assign a topic to a material
 
 `PATCH /api/courses/materials/{material_id}/topic`
