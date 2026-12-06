@@ -92,8 +92,7 @@ def get_current_user_id(user: dict = Depends(get_authenticated_user)) -> str:
 
 def _extract_user_role(user: dict) -> str:
     app_role = (user.get("app_metadata") or {}).get("role")
-    user_role = (user.get("user_metadata") or {}).get("role")
-    return str(app_role or user_role or user.get("role") or "").lower()
+    return str(app_role or "").lower()
 
 
 def require_notification_producer(

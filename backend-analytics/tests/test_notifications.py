@@ -336,6 +336,37 @@ def test_student_cannot_create_grade_notification_returns_403(monkeypatch):
     assert r.status_code == 403
 
 
+def test_student_with_lecturer_in_user_metadata_cannot_create_grade_notification_returns_403(
+    monkeypatch,
+):
+    def fake_get_user(token: str):
+        if token == "spoofed-student-token":
+            return {
+                "id": STUDENT_ID,
+                "role": "authenticated",
+                "user_metadata": {"role": "lecturer"},
+                "app_metadata": {"role": "student"},
+            }
+        if token == "spoofed-empty-app-meta-token":
+            return {
+                "id": STUDENT_ID,
+                "role": "authenticated",
+                "user_metadata": {"role": "lecturer"},
+                "app_metadata": {},
+            }
+        return None
+
+    monkeypatch.setattr(supabase_client, "get_authenticated_user", fake_get_user)
+
+    for token in ("spoofed-student-token", "spoofed-empty-app-meta-token"):
+        r = client.post(
+            "/api/analytics/notifications/grades",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"user_id": STUDENT_ID, "grade": 100},
+        )
+        assert r.status_code == 403
+
+
 # --- Validation & Supabase client header tests ---
 
 
