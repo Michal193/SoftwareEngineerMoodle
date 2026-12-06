@@ -9,7 +9,9 @@ import {
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
 export default function CoursesWorkspace() {
+  // TODO: Replace the manual course ID with the course-selection API when it is available.
   const [courseId, setCourseId] = useState('course-1')
+  // TODO: Replace this temporary toggle with the signed-in user's role from the auth integration.
   const [mode, setMode] = useState('student')
   const [topics, setTopics] = useState([])
   const [materials, setMaterials] = useState([])
@@ -19,6 +21,9 @@ export default function CoursesWorkspace() {
   const [error, setError] = useState('')
   const [topicError, setTopicError] = useState('')
   const [assignmentError, setAssignmentError] = useState('')
+  const [assignmentSuccess, setAssignmentSuccess] = useState('')
+  const safeTopics = Array.isArray(topics) ? topics : []
+  const safeMaterials = Array.isArray(materials) ? materials : []
 
   async function loadCourseContent() {
     if (!courseId.trim()) {
@@ -32,10 +37,12 @@ export default function CoursesWorkspace() {
     setError('')
     setTopicError('')
     setAssignmentError('')
+    setAssignmentSuccess('')
 
     try {
       const [topicsResult, materialsResult] = await Promise.all([
         getTopics(courseId.trim()),
+        // TODO: Confirm the materials API contract with the team responsible for material uploads.
         getMaterials(courseId.trim()),
       ])
       setTopics(topicsResult)
@@ -82,15 +89,18 @@ export default function CoursesWorkspace() {
     const topicId = assignmentDrafts[materialId] ?? ''
     if (!topicId) {
       setAssignmentError('חובה לבחור נושא לחומר')
+      setAssignmentSuccess('')
       return
     }
 
     setAssignmentError('')
+    setAssignmentSuccess('')
     setTopicError('')
 
     try {
       await assignMaterialTopic(materialId, topicId)
       await loadCourseContent()
+      setAssignmentSuccess('השיוך נשמר בהצלחה')
     } catch (requestError) {
       setAssignmentError(requestError.message)
     }
@@ -152,50 +162,67 @@ export default function CoursesWorkspace() {
 
           <section style={{ ...box, marginTop: 16 }}>
             <h3>שיוך חומר לנושא</h3>
-            {materials.length === 0 ? (
+            {safeMaterials.length === 0 ? (
               <p>אין חומרים בקורס.</p>
             ) : (
               <ul style={{ listStyle: 'none', padding: 0 }}>
-                {materials.map(material => (
-                  <li
-                    key={material.id}
-                    style={{ borderBottom: '1px solid #ddd', padding: '12px 0' }}
-                  >
-                    <strong>{material.title}</strong>
-                    {' — '}
-                    <span>{material.file_name}</span>
-                    <br />
-                    <select
-                      value={
-                        assignmentDrafts[material.id] ??
-                        material.topic_id ??
-                        ''
-                      }
-                      onChange={event =>
-                        setAssignmentDraft(material.id, event.target.value)
-                      }
-                      disabled={topics.length === 0}
+                {safeMaterials.map(material => {
+                  const assignedTopic = safeTopics.find(
+                    topic => topic.id === material.topic_id,
+                  )
+
+                  return (
+                    <li
+                      key={material.id}
+                      style={{ borderBottom: '1px solid #ddd', padding: '12px 0' }}
                     >
-                      <option value="">בחר נושא</option>
-                      {topics.map(topic => (
-                        <option key={topic.id} value={topic.id}>
-                          {topic.title}
-                        </option>
-                      ))}
-                    </select>{' '}
-                    <button
-                      type="button"
-                      onClick={() => handleAssignMaterial(material.id)}
-                      disabled={topics.length === 0}
-                    >
-                      שמור שיוך
-                    </button>
-                  </li>
-                ))}
+                      <strong>{material.title}</strong>
+                      {' — '}
+                      <span>{material.file_name}</span>
+                      <p>
+                        {assignedTopic
+                          ? `משויך לנושא: ${assignedTopic.title}`
+                          : material.topic_id
+                            ? 'משויך לנושא שאינו זמין'
+                            : 'לא משויך לנושא'}
+                      </p>
+                      <select
+                        value={
+                          assignmentDrafts[material.id] ??
+                          material.topic_id ??
+                          ''
+                        }
+                        onChange={event =>
+                          setAssignmentDraft(material.id, event.target.value)
+                        }
+                        disabled={safeTopics.length === 0}
+                      >
+                        <option value="">בחר נושא</option>
+                        {safeTopics.map(topic => (
+                          <option key={topic.id} value={topic.id}>
+                            {topic.title}
+                          </option>
+                        ))}
+                      </select>{' '}
+                      <button
+                        type="button"
+                        onClick={() => handleAssignMaterial(material.id)}
+                        disabled={safeTopics.length === 0}
+                      >
+                        שמור שיוך
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
-            {topics.length === 0 && materials.length > 0 && (
+            {safeTopics.length === 0 && safeMaterials.length > 0 && (
               <p>אין נושאים זמינים לשיוך. צרו נושא תחילה.</p>
+            )}
+            {assignmentSuccess && (
+              <p role="status" style={{ color: 'green' }}>
+                {assignmentSuccess}
+              </p>
             )}
             {assignmentError && (
               <p style={{ color: 'crimson' }}>שגיאה: {assignmentError}</p>
@@ -204,13 +231,13 @@ export default function CoursesWorkspace() {
         </>
       )}
 
-      {!loading && !error && mode === 'student' && (
+      {!loading && !error && (
         <section style={{ marginTop: 16 }}>
-          {topics.length === 0 ? (
+          {safeTopics.length === 0 ? (
             <p>אין נושאים בקורס.</p>
           ) : (
-            topics.map(topic => {
-              const assignedMaterials = materials.filter(
+            safeTopics.map(topic => {
+              const assignedMaterials = safeMaterials.filter(
                 material => material.topic_id === topic.id,
               )
 

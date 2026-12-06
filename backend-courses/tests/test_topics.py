@@ -20,7 +20,13 @@ def test_create_topic(monkeypatch):
         assert row == {"course_id": "course-1", "title": "Introduction"}
         return [expected]
 
+    def fake_select(table, query):
+        assert table == "topics"
+        assert query == "select=title&course_id=eq.course-1"
+        return []
+
     monkeypatch.setattr(supabase_client, "insert", fake_insert)
+    monkeypatch.setattr(supabase_client, "select", fake_select)
 
     response = client.post(
         "/api/courses/course-1/topics",
@@ -40,6 +46,27 @@ def test_create_topic_rejects_empty_title(title):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "חובה להזין שם לנושא"
+
+
+def test_create_topic_rejects_case_insensitive_trimmed_duplicate(monkeypatch):
+    def fake_select(table, query):
+        assert table == "topics"
+        assert query == "select=title&course_id=eq.course-1"
+        return [{"title": "  Introduction  "}]
+
+    def unexpected_insert(*args, **kwargs):
+        pytest.fail("Duplicate topic should not be inserted")
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+    monkeypatch.setattr(supabase_client, "insert", unexpected_insert)
+
+    response = client.post(
+        "/api/courses/course-1/topics",
+        json={"title": " introduction "},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "כבר קיים נושא בשם זה בקורס"
 
 
 def test_list_topics(monkeypatch):

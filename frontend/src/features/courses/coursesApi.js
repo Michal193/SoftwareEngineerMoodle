@@ -1,7 +1,14 @@
 import { SERVICES } from '../../api'
 
 async function request(path, options) {
-  const response = await fetch(`${SERVICES.courses}${path}`, options)
+  const url = `${SERVICES.courses}${path}`
+  let response
+  try {
+    response = await fetch(url, options)
+  } catch (error) {
+    throw new Error(`לא ניתן להתחבר לשירות הקורסים: ${error.message}`)
+  }
+
   const data = await response.json().catch(() => null)
 
   if (!response.ok) {
@@ -12,12 +19,26 @@ async function request(path, options) {
   return data
 }
 
+async function requestArray(path, resourceName) {
+  const data = await request(path)
+  if (!Array.isArray(data)) {
+    throw new Error(`שירות הקורסים החזיר תשובה לא תקינה עבור ${resourceName}`)
+  }
+  return data
+}
+
 export function getTopics(courseId) {
-  return request(`/api/courses/${encodeURIComponent(courseId)}/topics`)
+  return requestArray(
+    `/api/courses/${encodeURIComponent(courseId)}/topics`,
+    'נושאים',
+  )
 }
 
 export function getMaterials(courseId) {
-  return request(`/api/courses/${encodeURIComponent(courseId)}/materials`)
+  return requestArray(
+    `/api/courses/${encodeURIComponent(courseId)}/materials`,
+    'חומרי לימוד',
+  )
 }
 
 export function createTopic(courseId, title) {

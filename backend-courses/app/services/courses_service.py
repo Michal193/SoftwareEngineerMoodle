@@ -22,6 +22,20 @@ def create_topic(course_id: str, title: str) -> dict:
     if not title:
         raise ValueError("Topic title cannot be empty")
 
+    existing_topics_query = urlencode(
+        {
+            "select": "title",
+            "course_id": f"eq.{course_id}",
+        }
+    )
+    existing_topics = supabase_client.select("topics", existing_topics_query)
+    normalized_title = title.casefold()
+    if any(
+        str(topic.get("title", "")).strip().casefold() == normalized_title
+        for topic in existing_topics
+    ):
+        raise ValueError("כבר קיים נושא בשם זה בקורס")
+
     rows = supabase_client.insert(
         "topics",
         {"course_id": course_id, "title": title},

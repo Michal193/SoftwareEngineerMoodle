@@ -57,7 +57,7 @@ def ping():
     summary="Create a course topic",
     description="Create a topic for a course using a non-empty title.",
     responses={
-        400: {"description": "The topic title is empty"},
+        400: {"description": "The title is empty or already exists in the course"},
         502: {"description": "Supabase could not create the topic"},
         503: {"description": "Supabase is not configured"},
     },
@@ -73,7 +73,7 @@ def create_topic(course_id: str, topic: TopicCreate):
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=EMPTY_TOPIC_TITLE_DETAIL,
+            detail=str(exc),
         ) from exc
     except SupabaseNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

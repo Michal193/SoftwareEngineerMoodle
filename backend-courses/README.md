@@ -1,6 +1,8 @@
 # Team 1 Courses Service
 
-The courses service manages course topics and assigns learning materials to topics. It is a FastAPI service backed by shared Supabase PostgreSQL tables.
+The courses service manages course topics and assigns existing learning
+materials to topics. It is a FastAPI service backed by shared Supabase
+PostgreSQL tables.
 
 - Service port: `8001`
 - Docker container: `moodle-backend-courses`
@@ -9,14 +11,19 @@ The courses service manages course topics and assigns learning materials to topi
 
 ## Supabase setup
 
-Set `SUPABASE_URL` and `SUPABASE_KEY` in the repository root `.env` before starting the service. Use the same placeholder conventions as `.env.example` and never commit real credentials.
+Set `SUPABASE_URL` and `SUPABASE_KEY` in the repository root `.env` before
+starting the service. Use the placeholders in `.env.example` as a guide. Never
+commit real credentials.
 
 Run these SQL migrations in Supabase, in order:
 
 1. `supabase/002_team1_topics.sql`
 2. `supabase/003_team1_materials.sql`
 
-The migrations create the `topics` and `materials` tables, enable RLS, add public read/insert/update policies required by the demo service, and add the topic-title and material-to-topic constraints.
+The migrations create the `topics` and `materials` tables, enable row-level
+security (RLS), reject whitespace-only topic titles, and add a foreign key from
+materials to topics. The current read/insert/update policies are permissive
+demo policies; they do not provide user- or course-based authorization.
 
 ## Run with Docker
 
@@ -32,9 +39,11 @@ Or start only the courses service and its dependency:
 docker compose up --build backend-courses backend-core
 ```
 
-The courses service is available at `http://localhost:8001`. App changes under `backend-courses/app` and `backend-courses/tests` are watched by Docker and reload automatically.
+The service is available at `http://localhost:8001`. Changes under
+`backend-courses/app` and `backend-courses/tests` are watched by Docker and
+reload automatically.
 
-## Run pytest
+## Run tests
 
 With a local virtual environment:
 
@@ -49,7 +58,7 @@ With Docker Compose running:
 docker compose exec backend-courses pytest -q
 ```
 
-## Implemented endpoints
+## API contract
 
 ### Health check
 
@@ -64,7 +73,7 @@ Example response:
 }
 ```
 
-### Courses service ping
+### Service ping
 
 `GET /api/courses/ping`
 
@@ -81,7 +90,7 @@ Example response:
 
 `POST /api/courses/{course_id}/topics`
 
-Example request:
+Request:
 
 ```json
 {
@@ -89,7 +98,7 @@ Example request:
 }
 ```
 
-Example response, HTTP `201`:
+Successful response, HTTP `201`:
 
 ```json
 {
@@ -100,19 +109,22 @@ Example response, HTTP `201`:
 }
 ```
 
-An empty or whitespace-only title returns HTTP `400` with:
+An empty or whitespace-only title returns HTTP `400` with a localized
+validation message. A title matching an existing topic in the same course
+after trimming whitespace and ignoring case also returns HTTP `400` with a
+localized duplicate-title message. Duplicate detection currently runs in the
+service before insertion; it is not backed by a database uniqueness
+constraint.
 
-```json
-{
-  "detail": "חובה להזין שם לנושא"
-}
-```
-
-### List topics for a course
+### List topics
 
 `GET /api/courses/{course_id}/topics`
 
-Example response:
+Returns a JSON array, ordered by `created_at` in ascending order. Each topic
+contains `id`, `course_id`, `title`, and `created_at`. An empty course returns
+an empty array.
+
+Example:
 
 ```json
 [
@@ -125,20 +137,32 @@ Example response:
 ]
 ```
 
-Topics are ordered by `created_at` in ascending order.
-
-### List materials for a course
+### List materials
 
 `GET /api/courses/{course_id}/materials`
 
-Example response, HTTP `200`:
+Returns a JSON array ordered by `created_at` in ascending order. An empty
+course returns an empty array. The material-upload workflow creates the
+records; this service only lists and assigns existing materials.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Existing material identifier |
+| `course_id` | string | Identifier of the owning course |
+| `topic_id` | string or `null` | Assigned topic, or `null` when unassigned |
+| `title` | string | Display title |
+| `file_name` | string | Original or display file name |
+| `file_url` | string | URL the frontend can open |
+| `created_at` | timestamp | Creation time |
+
+Example:
 
 ```json
 [
   {
     "id": "material-1",
     "course_id": "course-1",
-    "topic_id": "topic-1",
+    "topic_id": null,
     "title": "Lecture slides",
     "file_name": "slides.pdf",
     "file_url": "https://example.com/slides.pdf",
@@ -147,13 +171,14 @@ Example response, HTTP `200`:
 ]
 ```
 
-Materials are ordered by `created_at` in ascending order. The endpoint returns HTTP `503` when Supabase is not configured and HTTP `502` for a Supabase HTTP error.
+The list endpoints return HTTP `503` when Supabase is not configured and
+HTTP `502` for a Supabase HTTP error.
 
 ### Assign a topic to a material
 
 `PATCH /api/courses/materials/{material_id}/topic`
 
-Example request:
+Request:
 
 ```json
 {
@@ -161,18 +186,24 @@ Example request:
 }
 ```
 
-Example response:
+The topic must belong to the same course as the material. The successful
+response is the updated material record, including its new `topic_id`. The
+frontend reloads the lists after assignment so the result remains visible
+after a page refresh.
 
-```json
-{
-  "id": "material-1",
-  "course_id": "course-1",
-  "topic_id": "topic-1",
-  "title": "Lecture slides",
-  "file_name": "slides.pdf",
-  "file_url": "https://example.com/slides.pdf",
-  "created_at": "2026-11-30T12:00:00Z"
-}
-```
+The endpoint returns HTTP `400` for an empty topic ID, HTTP `404` when the
+material or topic does not exist (including a topic from another course),
+HTTP `503` when Supabase is not configured, and HTTP `502` for a Supabase HTTP
+error.
 
-The topic must belong to the material's course. The endpoint returns HTTP `400` for an empty topic ID, HTTP `404` when the material or topic does not exist, HTTP `503` when Supabase is not configured, and HTTP `502` for a Supabase HTTP error.
+## Frontend integration boundaries
+
+The frontend depends on the topic and material list endpoints returning JSON
+arrays. Topic records contain `id`, `course_id`, `title`, and `created_at`;
+material records follow the contract above. Assignment requests use the
+`PATCH` endpoint and JSON body documented above.
+
+The frontend currently uses a manually entered course ID and a temporary
+lecturer/student switch. Course selection and authenticated role information
+are external integration dependencies and are not provided by these
+topic/material endpoints.
