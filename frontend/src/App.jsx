@@ -1,65 +1,48 @@
-import { useEffect, useState } from 'react'
-import { SERVICES } from './api.js'
-
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
+import { useCallback, useEffect, useState } from 'react'
+import InfraCheck from './features/InfraCheck.jsx'
+import LoginForm from './features/auth/LoginForm.jsx'
+import RegisterForm from './features/auth/RegisterForm.jsx'
+import ProfileForm from './features/profile/ProfileForm.jsx'
 
 export default function App() {
-  const [status, setStatus] = useState({})
-  const [message, setMessage] = useState('')
-  const [author, setAuthor] = useState('')
-  const [rows, setRows] = useState([])
-  const [error, setError] = useState('')
+  const [session, setSession] = useState(null)
+  const [screen, setScreen] = useState('login')
+  const [notice, setNotice] = useState('')
 
-  useEffect(() => {
-    Object.entries(SERVICES).forEach(([name, url]) => {
-      fetch(`${url}/health`)
-        .then(r => r.json())
-        .then(() => setStatus(s => ({ ...s, [name]: 'עובד' })))
-        .catch(() => setStatus(s => ({ ...s, [name]: 'לא עונה' })))
-    })
-    load()
+  const endSession = useCallback(() => {
+    setSession(null)
+    setScreen('login')
+    setNotice('ההתחברות הסתיימה. יש להתחבר מחדש.')
   }, [])
 
-  async function load() {
-    try {
-      const r = await fetch(`${SERVICES.core}/api/core/infra-check`)
-      const data = await r.json()
-      if (!r.ok) throw new Error(data.detail)
-      setRows(data); setError('')
-    } catch (e) { setError(String(e.message || e)) }
+  useEffect(() => {
+    if (!session) return
+    const timer = setTimeout(endSession, session.expires_in * 1000)
+    return () => clearTimeout(timer)
+  }, [session, endSession])
+
+  function navigate(nextScreen) {
+    setNotice('')
+    setScreen(nextScreen)
   }
 
-  async function send(e) {
-    e.preventDefault()
-    const r = await fetch(`${SERVICES.core}/api/core/infra-check`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, author: author || 'anonymous' }),
-    })
-    const data = await r.json()
-    if (!r.ok) { setError(data.detail); return }
-    setMessage(''); load()
+  function registered(message) {
+    setNotice(message)
+    setScreen('login')
   }
-
-  return (
-    <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 720, margin: '40px auto', padding: 16 }}>
-      <h1>בדיקת תשתית – Moodle</h1>
-      <section style={box}>
-        <h2>מצב השירותים</h2>
-        <ul>
-          {Object.keys(SERVICES).map(n => <li key={n}>backend-{n}: {status[n] || 'בודק…'}</li>)}
-        </ul>
-      </section>
-      <section style={box}>
-        <h2>Frontend → Backend → Supabase</h2>
-        <form onSubmit={send}>
-          <input placeholder="שם" value={author} onChange={e => setAuthor(e.target.value)} />{' '}
-          <input placeholder="הודעה" value={message} onChange={e => setMessage(e.target.value)} required />{' '}
-          <button>שמירה ב-Supabase</button>
-        </form>
-        {error && <p style={{ color: 'crimson' }}>שגיאה: {error}</p>}
-        <ul>{rows.map(r => <li key={r.id}>{r.author}: {r.message} ({new Date(r.created_at).toLocaleString('he-IL')})</li>)}</ul>
-      </section>
-      <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
-    </main>
-  )
+  return <div dir="rtl">
+    <nav aria-label="ניווט ראשי">
+      <button onClick={() => navigate('login')}>{session ? 'עמוד הבית' : 'התחברות'}</button>{' '}
+      {!session && <button onClick={() => navigate('register')}>הרשמה</button>}{' '}
+      {session && <button onClick={() => navigate('profile')}>הפרופיל שלי</button>}{' '}
+      <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
+    </nav>
+    {notice && <p role="status">{notice}</p>}
+    {screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
+      <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
+      <ProfileForm session={session} onSessionExpired={endSession} /> : session ? <main>
+      <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
+      <button onClick={endSession}>סיום ההתחברות במסך זה</button>
+    </main> : <LoginForm onLogin={setSession} />}
+  </div>
 }
