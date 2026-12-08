@@ -35,6 +35,7 @@ const courses = [
 export default function AISummary() {
   const [courseId, setCourseId] = useState('')
   const [materialId, setMaterialId] = useState('')
+  const [detailLevel, setDetailLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState('')
   const [error, setError] = useState('')
@@ -59,7 +60,7 @@ export default function AISummary() {
   }
 
   async function handleGenerateSummary() {
-    if (!courseId || !materialId || loading) return
+    if (!courseId || !materialId || !detailLevel || loading) return
 
     setLoading(true)
     setSummary('')
@@ -134,10 +135,26 @@ export default function AISummary() {
 
       <br />
 
+      <div>
+        <label htmlFor="detail-level">רמת פירוט: </label>
+        <select
+          id="detail-level"
+          value={detailLevel}
+          onChange={event => setDetailLevel(event.target.value)}
+          disabled={loading}
+        >
+          <option value="">בחרו רמת פירוט</option>
+          <option value="short">סיכום קצר</option>
+          <option value="detailed">סיכום מפורט</option>
+        </select>
+      </div>
+
+      <br />
+
       <button
         type="button"
         onClick={handleGenerateSummary}
-        disabled={loading || !courseId || !materialId}
+        disabled={loading || !courseId || !materialId || !detailLevel}
       >
         {loading ? 'מייצר סיכום...' : 'יצירת סיכום'}
       </button>
