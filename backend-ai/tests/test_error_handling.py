@@ -1,46 +1,115 @@
-import unittest
+"""Error handling tests for ai_service.generate_summary and POST /api/ai/summary.
+
+Gemini is always mocked: no network access and no real API key are needed.
+"""
+import asyncio
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import ai_service
+
+client = TestClient(app)
+
+URL = "/api/ai/summary"
 
 
-def summarize_text(text: str, ai_caller) -> str:
-    """Simule la gestion d'erreur côté serveur avant l'intégration finale."""
-    if not text or not text.strip():
-        raise ValueError("Le texte à résumer est vide")
-
-    try:
-        result = ai_caller(text)
-    except TimeoutError as exc:
-        raise RuntimeError("Le service IA a mis trop de temps à répondre") from exc
-    except Exception as exc:
-        raise RuntimeError("Erreur interne du service IA") from exc
-
-    if not result or not str(result).strip():
-        raise RuntimeError("Le service IA a renvoyé une réponse vide")
-
-    return str(result)
+@pytest.fixture(autouse=True)
+def fake_api_key(monkeypatch):
+    monkeypatch.setenv("GOOGLE_AI_KEY", "fake-key")
 
 
-class TestErrorHandling(unittest.TestCase):
-    def test_empty_text_raises_value_error(self):
-        def fake_ai_caller(text: str) -> str:
-            return "Résumé"
+def mock_gemini(monkeypatch, status=200, error=None, **response_kwargs):
+    """Replace the HTTP call to Gemini with a fake response or exception."""
 
-        with self.assertRaises(ValueError):
-            summarize_text("   ", fake_ai_caller)
+    async def fake_post(self, url, **kwargs):
+        if error:
+            raise error
+        request = httpx.Request("POST", url)
+        return httpx.Response(status, request=request, **response_kwargs)
 
-    def test_ai_timeout_raises_runtime_error(self):
-        def fake_ai_caller(text: str) -> str:
-            raise TimeoutError("Connection timed out")
-
-        with self.assertRaises(RuntimeError):
-            summarize_text("Cours sur les bases de données", fake_ai_caller)
-
-    def test_ai_empty_response_raises_runtime_error(self):
-        def fake_ai_caller(text: str) -> str:
-            return ""
-
-        with self.assertRaises(RuntimeError):
-            summarize_text("Cours sur les réseaux", fake_ai_caller)
+    monkeypatch.setattr(ai_service.httpx.AsyncClient, "post", fake_post)
 
 
-if __name__ == "__main__":
-    unittest.main()
+def gemini_body(text):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def test_generate_summary_returns_gemini_text(monkeypatch):
+    mock_gemini(monkeypatch, json=gemini_body("A summary"))
+
+    assert asyncio.run(ai_service.generate_summary("Lesson")) == "A summary"
+
+
+def test_generate_summary_without_api_key_raises(monkeypatch):
+    monkeypatch.delenv("GOOGLE_AI_KEY")
+
+    with pytest.raises(RuntimeError, match="GOOGLE_AI_KEY"):
+        asyncio.run(ai_service.generate_summary("Lesson"))
+
+
+def test_summary_success(monkeypatch):
+    mock_gemini(monkeypatch, json=gemini_body("A summary"))
+
+    response = client.post(URL, json={"text": "Lesson"})
+
+    assert response.status_code == 200
+    assert response.json() == {"summary": "A summary"}
+
+
+@pytest.mark.parametrize("text", ["", "   \n "])
+def test_empty_text_returns_400(text):
+    response = client.post(URL, json={"text": text})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Text cannot be empty"
+
+
+@pytest.mark.parametrize("body", [{}, {"text": 123}, {"text": None}])
+def test_invalid_request_format_returns_422(body):
+    response = client.post(URL, json=body)
+
+    assert response.status_code == 422
+
+
+def test_timeout_returns_504(monkeypatch):
+    mock_gemini(monkeypatch, error=httpx.ReadTimeout("timed out"))
+
+    response = client.post(URL, json={"text": "Lesson"})
+
+    assert response.status_code == 504
+    assert response.json()["detail"] == "AI service timeout"
+
+
+@pytest.mark.parametrize(
+    "gemini",
+    [
+        {"error": httpx.ConnectError("connection failed")},
+        {"status": 401, "json": {"error": "bad key"}},
+        {"status": 500, "json": {"error": "server error"}},
+        {"json": {}},
+        {"json": {"candidates": []}},
+        {"json": {"promptFeedback": {"blockReason": "SAFETY"}}},
+        {"json": {"candidates": [{"finishReason": "SAFETY"}]}},
+        {"content": b"not json"},
+    ],
+    ids=[
+        "connection-error",
+        "unauthorized",
+        "server-error",
+        "empty-response",
+        "no-candidates",
+        "blocked-prompt",
+        "blocked-answer",
+        "invalid-json",
+    ],
+)
+def test_gemini_failure_returns_502(monkeypatch, gemini):
+    mock_gemini(monkeypatch, **gemini)
+
+    response = client.post(URL, json={"text": "Lesson"})
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Failed to generate summary"
