@@ -1,5 +1,10 @@
 -- Azure Task #123 (US #90): Design and Implement the Notification Preferences Database Schema.
 -- Run in Supabase -> SQL Editor. Safe to re-run (idempotent).
+--
+-- Note on frequency values ('immediate', 'daily', 'weekly', 'none'):
+--   Currently, 'daily' and 'weekly' preferences still produce immediate in-app notifications
+--   as long as in_app_enabled = true and frequency <> 'none'. Scheduled digest batching is
+--   deferred to a future scheduler task.
 
 -- 1. Notification preferences table (owned by backend-analytics)
 -- Note: user_id is typed as uuid to match Supabase Auth (auth.uid()) and keep
@@ -57,8 +62,12 @@ create trigger trg_notification_preferences_updated_at
   for each row
   execute function public.set_notification_preferences_updated_at();
 
--- 4. Row Level Security (RLS): users can only view and manage their own preferences
+-- 4. Privileges + Row Level Security (RLS): authenticated users can only view and manage their own preferences
 alter table public.notification_preferences enable row level security;
+
+revoke all on table public.notification_preferences from anon;
+revoke all on table public.notification_preferences from authenticated;
+grant select, insert, update, delete on table public.notification_preferences to authenticated;
 
 drop policy if exists "notification_preferences select own"
   on public.notification_preferences;
@@ -72,20 +81,24 @@ drop policy if exists "notification_preferences delete own"
 create policy "notification_preferences select own"
   on public.notification_preferences
   for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 create policy "notification_preferences insert own"
   on public.notification_preferences
   for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 create policy "notification_preferences update own"
   on public.notification_preferences
   for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 create policy "notification_preferences delete own"
   on public.notification_preferences
   for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);

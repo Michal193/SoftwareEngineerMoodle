@@ -10,7 +10,10 @@ from app.services import analytics_service, notifications_service
 
 router = APIRouter()
 
-ALLOWED_PRODUCER_ROLES = {"lecturer", "instructor", "admin", "service_role"}
+# Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
+# ("student", "lecturer", "teaching_assistant", "admin").
+# Kept documented here for future cross-service REST integration with backend-core and backend-courses.
+CORE_AUTHORITATIVE_ROLES = ("student", "lecturer", "teaching_assistant", "admin")
 
 
 class GradeNotificationCreate(BaseModel):
@@ -70,13 +73,16 @@ def _wrap(fn):
         raise HTTPException(status_code=502, detail=f"Cannot reach Supabase: {e}")
 
 
-def get_authenticated_user(authorization: str | None = Header(default=None)) -> dict:
+def get_bearer_token(authorization: str | None = Header(default=None)) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
     token = authorization.removeprefix("Bearer ").strip()
     if not token:
         raise HTTPException(status_code=401, detail="Missing bearer token")
+    return token
 
+
+def get_authenticated_user(token: str = Depends(get_bearer_token)) -> dict:
     user = _wrap(lambda: supabase_client.get_authenticated_user(token))
     if not user or not user.get("id"):
         raise HTTPException(status_code=401, detail="Invalid or expired token")
@@ -90,32 +96,49 @@ def get_current_user_id(user: dict = Depends(get_authenticated_user)) -> str:
         raise HTTPException(status_code=401, detail="Invalid user identity in token")
 
 
-def _extract_user_role(user: dict) -> str:
-    app_role = (user.get("app_metadata") or {}).get("role")
-    return str(app_role or "").lower()
+def _get_configured_internal_service_key() -> str | None:
+    key = os.getenv("INTERNAL_SERVICE_KEY", "").strip()
+    if not key or "your_" in key.lower():
+        return None
+    return key
 
 
-def require_notification_producer(
+def require_internal_service_key(
     x_internal_service_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    expected_keys = [
-        k
-        for k in (os.getenv("INTERNAL_SERVICE_KEY"), os.getenv("SUPABASE_SERVICE_ROLE_KEY"))
-        if k
-    ]
-    if x_internal_service_key and any(
-        hmac.compare_digest(x_internal_service_key, k) for k in expected_keys
-    ):
+    """Enforce fail-closed service-to-service authorization for grade notification creation.
+
+    Core stores authoritative roles ('student', 'lecturer', 'teaching_assistant', 'admin')
+    in Core's public.profiles table rather than JWT app_metadata.role, and neither Core's
+    role-lookup REST endpoint nor Courses' course/lecturer/enrollment APIs exist yet.
+    Per CLAUDE.md service boundaries, backend-analytics must never query public.profiles
+    directly, so direct user/lecturer Bearer calls fail closed (403) and only internal
+    service callers with a valid X-Internal-Service-Key are permitted.
+    """
+    expected_key = _get_configured_internal_service_key()
+
+    if x_internal_service_key is not None:
+        cleaned = x_internal_service_key.strip()
+        if not expected_key or not cleaned or not hmac.compare_digest(cleaned, expected_key):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or unconfigured internal service key",
+            )
         return
 
-    user = get_authenticated_user(authorization)
-    role = _extract_user_role(user)
-    if role not in ALLOWED_PRODUCER_ROLES:
+    if authorization and authorization.startswith("Bearer ") and authorization.removeprefix("Bearer ").strip():
         raise HTTPException(
             status_code=403,
-            detail="Only authorized services, lecturers, or admins can create grade notifications",
+            detail=(
+                "Direct user/lecturer grade notification creation is disabled until Core exposes "
+                "role verification (student, lecturer, teaching_assistant, admin) and "
+                "backend-courses enforces lecturer-course-student authorization; invoke internally "
+                "using X-Internal-Service-Key."
+            ),
         )
+
+    raise HTTPException(status_code=401, detail="Missing authentication credentials")
 
 
 @router.get("/ping")
@@ -123,11 +146,29 @@ def ping():
     return analytics_service.ping()
 
 
-@router.post("/notifications/grades", response_model=GradeNotificationResponse)
+@router.post(
+    "/notifications/grades",
+    response_model=GradeNotificationResponse,
+    description=(
+        "Internal service-to-service endpoint to create an in-app grade notification for a "
+        "student when their 'grades' preference allows it (in_app_enabled=true and "
+        "frequency != 'none').\n\n"
+        "- **Authorization (fail-closed)**: Requires a valid `X-Internal-Service-Key` header "
+        "matched in constant time against a configured non-placeholder `INTERNAL_SERVICE_KEY`. "
+        "Core's authoritative roles (`student`, `lecturer`, `teaching_assistant`, `admin`) live "
+        "in Core's `public.profiles` table rather than JWT `app_metadata.role`, and Core role "
+        "verification + Courses course/lecturer/enrollment endpoints are not yet available. "
+        "Per `CLAUDE.md` service boundaries, `backend-analytics` never queries `public.profiles` "
+        "directly, so direct Bearer-token requests are rejected with `403 Forbidden`.\n"
+        "- **Preference frequency note**: `daily` and `weekly` preferences currently still "
+        "create immediate in-app notifications while scheduled digest batching is deferred to a "
+        "future scheduler task."
+    ),
+)
 def create_grade_notification(
     body: GradeNotificationCreate,
     response: Response,
-    _: None = Depends(require_notification_producer),
+    _: None = Depends(require_internal_service_key),
 ):
     result = _wrap(
         lambda: notifications_service.create_grade_notification(
@@ -146,11 +187,21 @@ def create_grade_notification(
     return result
 
 
-@router.get("/notifications", response_model=list[NotificationOut])
+@router.get(
+    "/notifications",
+    response_model=list[NotificationOut],
+    description=(
+        "List the authenticated user's notifications ordered newest-first. Queries Supabase "
+        "using the caller's Bearer JWT so PostgreSQL RLS enforces row ownership. Note: while "
+        "scheduled digest batching is deferred, users with 'daily' or 'weekly' preferences "
+        "still receive immediate in-app rows here when in_app_enabled=true."
+    ),
+)
 def list_notifications(
     user_id: UUID | None = Query(default=None),
     unread_only: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
+    token: str = Depends(get_bearer_token),
     current_user_id: str = Depends(get_current_user_id),
 ):
     if user_id is not None and str(user_id) != current_user_id:
@@ -163,14 +214,24 @@ def list_notifications(
             user_id=current_user_id,
             unread_only=unread_only,
             limit=limit,
+            access_token=token,
         )
     )
 
 
-@router.patch("/notifications/{notification_id}/read", response_model=NotificationOut)
+@router.patch(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationOut,
+    description=(
+        "Mark one of the authenticated user's notifications as read. Accepts no mutable content "
+        "fields and updates only is_read=true and read_at using the caller's Bearer JWT so "
+        "Supabase RLS and column-level privileges enforce ownership and read-only content."
+    ),
+)
 def mark_notification_read(
     notification_id: int = Path(..., ge=1),
     user_id: UUID | None = Query(default=None),
+    token: str = Depends(get_bearer_token),
     current_user_id: str = Depends(get_current_user_id),
 ):
     if user_id is not None and str(user_id) != current_user_id:
@@ -182,6 +243,7 @@ def mark_notification_read(
         lambda: notifications_service.mark_as_read(
             notification_id=notification_id,
             user_id=current_user_id,
+            access_token=token,
         )
     )
     if updated is None:

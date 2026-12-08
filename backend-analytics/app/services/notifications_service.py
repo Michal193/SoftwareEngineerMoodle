@@ -57,7 +57,12 @@ def create_grade_notification(
     message: str | None = None,
     link_url: str | None = None,
 ) -> dict:
-    """Create and store a grade notification if the student's preferences allow it."""
+    """Create and store a grade notification if the student's preferences allow it.
+
+    Note: While scheduled digest batching is deferred, preferences with frequency
+    'daily' or 'weekly' still create an immediate in-app notification as long as
+    in_app_enabled=True and frequency != 'none'.
+    """
     preference = repo.get_user_preference(user_id, GRADE_NOTIFICATION_TYPE)
 
     # Matching 002_notification_preferences.sql defaults: in_app_enabled=True, frequency='immediate'
@@ -68,8 +73,8 @@ def create_grade_notification(
         in_app_enabled = bool(preference.get("in_app_enabled", True))
         frequency = preference.get("frequency", "immediate")
 
-    # TODO(digest-scheduler): When frequency is 'daily' or 'weekly', enqueue for batch
-    # digest delivery instead of creating an immediate in-app notification.
+    # TODO(digest-scheduler): Currently 'daily' and 'weekly' still deliver immediately in-app;
+    # batch digest scheduling is deferred to a future scheduler task.
     if not in_app_enabled or frequency == "none":
         return {
             "created": False,
@@ -110,14 +115,25 @@ def get_user_notifications(
     user_id: str,
     unread_only: bool = False,
     limit: int = 50,
+    access_token: str | None = None,
 ) -> list[dict]:
-    return repo.list_notifications(user_id=user_id, unread_only=unread_only, limit=limit)
+    return repo.list_notifications(
+        user_id=user_id,
+        unread_only=unread_only,
+        limit=limit,
+        access_token=access_token,
+    )
 
 
-def mark_as_read(notification_id: int, user_id: str) -> dict | None:
+def mark_as_read(
+    notification_id: int,
+    user_id: str,
+    access_token: str | None = None,
+) -> dict | None:
     read_at = datetime.now(timezone.utc).isoformat()
     return repo.mark_notification_read(
         notification_id=notification_id,
         user_id=user_id,
         read_at=read_at,
+        access_token=access_token,
     )
