@@ -2,6 +2,11 @@
 import { useState } from 'react'
 import { SERVICES } from '../../api.js'
 
+const detailLevelLabels = {
+  short: 'סיכום קצר',
+  detailed: 'סיכום מפורט'
+}
+
 // Temporary demonstration material until the courses service provides source text.
 const courses = [
   {
@@ -38,7 +43,7 @@ export default function AISummary() {
   const [materialId, setMaterialId] = useState('')
   const [detailLevel, setDetailLevel] = useState('')
   const [loading, setLoading] = useState(false)
-  const [summary, setSummary] = useState('')
+  const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
 
   const selectedCourse = courses.find(
@@ -50,13 +55,13 @@ export default function AISummary() {
   function handleCourseChange(event) {
     setCourseId(event.target.value)
     setMaterialId('')
-    setSummary('')
+    setSummary(null)
     setError('')
   }
 
   function handleMaterialChange(event) {
     setMaterialId(event.target.value)
-    setSummary('')
+    setSummary(null)
     setError('')
   }
 
@@ -91,7 +96,7 @@ export default function AISummary() {
       if (typeof generatedSummary !== 'string' || !generatedSummary.trim()) {
         throw new Error('Summary response is empty')
       }
-      setSummary(generatedSummary)
+      setSummary({ text: generatedSummary, detailLevel })
 
     } catch {
       setError('אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
@@ -158,8 +163,9 @@ export default function AISummary() {
           disabled={loading}
         >
           <option value="">בחרו רמת פירוט</option>
-          <option value="short">סיכום קצר</option>
-          <option value="detailed">סיכום מפורט</option>
+          {Object.entries(detailLevelLabels).map(([level, label]) => (
+            <option key={level} value={level}>{label}</option>
+          ))}
         </select>
       </div>
 
@@ -183,8 +189,8 @@ export default function AISummary() {
 
       {summary && (
         <div>
-          <h3>הסיכום שלך</h3>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{summary}</p>
+          <h3>{detailLevelLabels[summary.detailLevel]}</h3>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{summary.text}</p>
         </div>
       )}
     </section>
