@@ -155,6 +155,7 @@ services:
       - CORE_SERVICE_URL=http://backend-core:8000
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
+      - INTERNAL_SERVICE_KEY=${INTERNAL_SERVICE_KEY:-}
     depends_on:
       - backend-core
     networks:
