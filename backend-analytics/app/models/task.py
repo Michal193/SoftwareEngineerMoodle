@@ -6,7 +6,7 @@ TaskStatus = Literal["pending", "in_progress", "completed"]
 
 
 class TaskCreate(BaseModel):
-    student_id: str
+    student_id: Optional[str] = None
     course_id: str
     title: str
     due_date: Optional[datetime] = None
@@ -19,6 +19,11 @@ class TaskUpdate(BaseModel):
     status: Optional[TaskStatus] = None
 
 
-class Task(TaskCreate):
+class Task(BaseModel):
     id: int
+    student_id: str
+    course_id: str
+    title: str
+    due_date: Optional[datetime] = None
+    status: TaskStatus = "pending"
     created_at: datetime
