@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
+import AISummary from './features/ai/AISummary.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -113,6 +114,7 @@ function InfraCheckPage() {
         </ul>
       </section>
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
+       <AISummary />
     </main>
   )
 }
