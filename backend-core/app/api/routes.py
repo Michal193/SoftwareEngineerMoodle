@@ -40,6 +40,8 @@ def get_checks():
 
 @router.post("/backup/run")
 def run_backup():
-    """Run a backup now (manual trigger, Task #210).
-    TODO: allow admins only, once role checks exist (Task #240)."""
+    """Run a backup now (manual trigger, AB#210).
+    Off by default (BACKUP_MANUAL_ENABLED). Replace with an admin-only check after AB#240."""
+    if not backup_service.manual_backup_enabled():
+        raise HTTPException(status_code=403, detail="Manual backup is disabled")
     return _wrap(lambda: backup_service.run_backup())
