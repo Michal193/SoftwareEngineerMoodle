@@ -1,7 +1,8 @@
 
 import { useState } from 'react'
+import { SERVICES } from '../../api.js'
 
-// Temporary mock data
+// Temporary demonstration material until the courses service provides source text.
 const courses = [
   {
     id: '1',
@@ -10,12 +11,12 @@ const courses = [
       {
         id: '101',
         name: 'מבוא להנדסת תוכנה',
-        summary: 'הנדסת תוכנה עוסקת בתכנון, פיתוח, בדיקה ותחזוקה של מערכות תוכנה.'
+        text: 'הנדסת תוכנה מתחילה באיסוף דרישות ממשתמשים. לאחר מכן הצוות מתכנן את מבנה המערכת ומחלק את העבודה לרכיבים. במהלך הפיתוח נכתבות בדיקות שמוודאות שהרכיבים עובדים בנפרד וביחד. לאחר השחרור הצוות מתקן תקלות ומתאים את המערכת לדרישות חדשות.'
       },
       {
         id: '102',
         name: 'מודל Agile',
-        summary: 'Agile היא גישה לפיתוח תוכנה המבוססת על עבודה במחזורים קצרים ושיפור מתמיד.'
+        text: 'בפיתוח אג׳ילי הצוות עובד במחזורים קצרים ומציג בסוף כל מחזור גרסה עובדת. משוב מהמשתמשים מסייע לעדכן את סדר העדיפויות. הצוות גם בוחן את תהליך העבודה שלו ובוחר שיפור אחד או יותר למחזור הבא.'
       }
     ]
   },
@@ -26,7 +27,7 @@ const courses = [
       {
         id: '201',
         name: 'מבוא ל-SQL',
-        summary: 'SQL היא שפה לניהול ושליפת נתונים מבסיסי נתונים.'
+        text: 'במסד נתונים יחסי המידע נשמר בטבלאות. הפקודה SELECT שולפת עמודות, ו-WHERE מסננת רשומות לפי תנאי. JOIN מחברת טבלאות לפי שדות משותפים, למשל כדי להציג הזמנות יחד עם שמות הלקוחות.'
       }
     ]
   }
@@ -63,13 +64,9 @@ export default function AISummary() {
     if (!courseId || !materialId || !detailLevel || loading) return
 
     setLoading(true)
-    setSummary('')
     setError('')
 
     try {
-      // Temporary mock response
-      await new Promise(resolve => setTimeout(resolve, 1500))
-
       const material = materials.find(
         item => item.id === materialId
       )
@@ -78,7 +75,23 @@ export default function AISummary() {
         throw new Error('Material not found')
       }
 
-      setSummary(material.summary)
+      const response = await fetch(`${SERVICES.ai}/api/ai/summary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: material.text, detail_level: detailLevel })
+      })
+
+      if (response.status === 504) {
+        setError('יצירת הסיכום ארכה זמן רב מדי. ניתן לנסות שוב.')
+        return
+      }
+      if (!response.ok) throw new Error('Summary request failed')
+
+      const { summary: generatedSummary } = await response.json()
+      if (typeof generatedSummary !== 'string' || !generatedSummary.trim()) {
+        throw new Error('Summary response is empty')
+      }
+      setSummary(generatedSummary)
 
     } catch {
       setError('אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
@@ -92,6 +105,7 @@ export default function AISummary() {
       <h2>סיכום חומר לימודי באמצעות AI</h2>
 
       <p>בחרו קורס וחומר לימודי ליצירת סיכום.</p>
+      <p>חומרי הלימוד במסך זה הם להדגמה.</p>
 
       <div>
         <label htmlFor="course">בחירת קורס: </label>
@@ -170,7 +184,7 @@ export default function AISummary() {
       {summary && (
         <div>
           <h3>הסיכום שלך</h3>
-          <p>{summary}</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{summary}</p>
         </div>
       )}
     </section>
