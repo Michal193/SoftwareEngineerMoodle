@@ -1,7 +1,8 @@
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from app.services import ai_service
+from pydantic import BaseModel, Field
+from app.data.supabase_client import SupabaseNotConfigured
+from app.services import ai_service, review_service
 import httpx
 
 router = APIRouter()
@@ -39,3 +40,39 @@ async def create_summary(request: SummaryRequest):
             status_code=502,
             detail="Failed to generate summary"
         )
+
+
+class StudentAnswer(BaseModel):
+    question_id: str = Field(min_length=1, max_length=100)
+    answer: str = Field(default="", max_length=2000)
+
+
+class ReviewRequest(BaseModel):
+    practice_id: str = Field(min_length=1, max_length=100)
+    answers: list[StudentAnswer] = Field(min_length=1, max_length=50)
+
+
+@router.post("/practice/review")
+async def review_practice(request: ReviewRequest):
+    """Task 197: find the wrong answers and explain each one with AI.
+
+    Response: {"wrongAnswers": [{questionId, questionText, studentAnswer,
+    correctAnswer, explanation}]}. explanation is null when the AI is not
+    available: the results are still returned.
+    """
+    answers = [item.model_dump() for item in request.answers]
+
+    try:
+        return await review_service.review_practice(request.practice_id, answers)
+
+    except review_service.PracticeNotFound:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
+    except review_service.InvalidAnswers as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    except SupabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Database is not configured")
+
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Failed to load the answer key")
