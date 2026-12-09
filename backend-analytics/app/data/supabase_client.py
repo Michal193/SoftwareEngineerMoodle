@@ -88,3 +88,16 @@ def delete(table: str, query: str, user_token: Optional[str] = None) -> list:
     )
     r.raise_for_status()
     return r.json()
+
+
+def rpc(fn_name: str, params: Optional[dict] = None, user_token: Optional[str] = None):
+    """Call a Postgres/Supabase RPC function via /rest/v1/rpc/<fn_name>."""
+    url, key = _config()
+    r = httpx.post(
+        f"{url}/rest/v1/rpc/{fn_name}",
+        json=params or {},
+        headers=_headers(key, user_token=user_token),
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json()
