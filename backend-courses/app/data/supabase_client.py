@@ -1,10 +1,16 @@
 """Data layer: thin wrapper over the Supabase REST API (PostgREST).
 Keys come only from environment variables (.env) - never hard-code them."""
 import os
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+
 import httpx
 
 
 class SupabaseNotConfigured(Exception):
+    pass
+
+
+class SupabaseResponseError(Exception):
     pass
 
 
@@ -32,3 +38,64 @@ def select(table: str, query: str = "select=*") -> list:
     r = httpx.get(f"{url}/rest/v1/{table}?{query}", headers=_headers(key), timeout=10)
     r.raise_for_status()
     return r.json()
+
+
+def get_material(material_id: str, course_id: str) -> dict | None:
+    query = urlencode({
+        "select": "*",
+        "id": f"eq.{material_id}",
+        "course_id": f"eq.{course_id}",
+        "limit": "1",
+    })
+    try:
+        rows = select("materials", query)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid material response") from exc
+    if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
+        raise SupabaseResponseError("Supabase returned an invalid material response")
+    return rows[0] if rows else None
+
+
+def create_signed_material_url(storage_path: str, expires_in: int, access_token: str) -> str:
+    url, key = _config()
+    encoded_path = "/".join(quote(segment, safe="") for segment in storage_path.split("/"))
+    endpoint = f"{url}/storage/v1/object/sign/course-materials/{encoded_path}"
+    headers = _headers(key)
+    headers["Authorization"] = f"Bearer {access_token}"
+    response = httpx.post(
+        endpoint,
+        json={"expiresIn": expires_in},
+        headers=headers,
+        timeout=10,
+    )
+    response.raise_for_status()
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signing response") from exc
+
+    if not isinstance(payload, dict):
+        raise SupabaseResponseError("Supabase returned an invalid signing response")
+    signed_url = payload.get("signedURL") or payload.get("signedUrl")
+    if not isinstance(signed_url, str) or not signed_url:
+        raise SupabaseResponseError("Supabase signing response did not contain a signed URL")
+
+    try:
+        parsed = urlsplit(signed_url)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme not in ("http", "https") or parsed.netloc != urlsplit(url).netloc:
+            raise SupabaseResponseError("Supabase returned an unexpected signed URL")
+        return signed_url
+
+    if parsed.path.startswith("/storage/v1/"):
+        path = parsed.path
+    elif parsed.path.startswith("/"):
+        path = f"/storage/v1{parsed.path}"
+    else:
+        path = f"/storage/v1/{parsed.path}"
+
+    base = urlsplit(url)
+    return urlunsplit((base.scheme, base.netloc, path, parsed.query, parsed.fragment))
