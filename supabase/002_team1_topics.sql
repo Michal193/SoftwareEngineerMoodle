@@ -4,6 +4,8 @@ create table if not exists public.topics (
   title text not null,
   created_at timestamptz not null default now()
 );
+create unique index if not exists topics_course_title_unique_idx
+  on public.topics (course_id, lower(trim(title)));
 alter table public.topics enable row level security;
 drop policy if exists "topics read" on public.topics;
 drop policy if exists "topics insert" on public.topics;

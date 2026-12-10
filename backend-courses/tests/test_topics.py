@@ -7,6 +7,33 @@ from app.main import app
 client = TestClient(app)
 
 
+def test_select_sends_supabase_auth_headers(monkeypatch):
+    expected_key = "test-supabase-key"
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return []
+
+    def fake_get(url, headers, timeout):
+        captured["headers"] = headers
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        supabase_client,
+        "_config",
+        lambda: ("https://example.com", expected_key),
+    )
+    monkeypatch.setattr(supabase_client.httpx, "get", fake_get)
+
+    assert supabase_client.select("topics") == []
+    assert captured["headers"]["apikey"] == expected_key
+    assert captured["headers"]["Authorization"] == f"Bearer {expected_key}"
+
+
 def test_create_topic(monkeypatch):
     expected = {
         "id": "topic-1",
