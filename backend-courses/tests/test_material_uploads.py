@@ -144,6 +144,7 @@ def test_upload_rejects_empty_title(monkeypatch):
         ),
         ("notes.txt", "text/plain"),
         ("notes.csv", "text/csv"),
+        ("notes.csv", "application/vnd.ms-excel"),
     ],
 )
 def test_upload_accepts_allowlisted_file_types(monkeypatch, filename, content_type):
