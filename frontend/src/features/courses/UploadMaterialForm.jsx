@@ -1,36 +1,47 @@
 import { useEffect, useRef, useState } from 'react';
-import { getCourseTopics, uploadMaterial } from './coursesApi';
+import {
+  getCourseMaterials,
+  getCourseTopics,
+  uploadMaterial,
+} from './coursesApi';
 
 export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
   const [topics, setTopics] = useState([]);
+  const [materials, setMaterials] = useState([]);
   const [topicId, setTopicId] = useState('');
   const [title, setTitle] = useState('');
   const [file, setFile] = useState(null);
   const [isLoadingTopics, setIsLoadingTopics] = useState(false);
+  const [isLoadingMaterials, setIsLoadingMaterials] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [materialsError, setMaterialsError] = useState('');
   const fileInputRef = useRef(null);
 
   useEffect(() => {
     let isCurrent = true;
 
     setTopics([]);
+    setMaterials([]);
     setTopicId('');
     setErrorMessage('');
+    setMaterialsError('');
+    setSuccessMessage('');
 
     if (!courseId) {
       setIsLoadingTopics(false);
+      setIsLoadingMaterials(false);
       setErrorMessage('לא נבחר קורס.');
       return () => {
         isCurrent = false;
       };
     }
 
-
     setIsLoadingTopics(true);
+    setIsLoadingMaterials(true);
 
-    async function loadTopics() {
+    async function loadCourseTopics() {
       try {
         const data = await getCourseTopics(courseId);
 
@@ -49,7 +60,27 @@ export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
       }
     }
 
-    loadTopics();
+    async function loadMaterials() {
+      try {
+        const data = await getCourseMaterials(courseId);
+
+        if (isCurrent) {
+          setMaterials(data);
+          setMaterialsError('');
+        }
+      } catch (error) {
+        if (isCurrent) {
+          setMaterialsError(error.message || 'לא ניתן לטעון את חומרי הלימוד.');
+        }
+      } finally {
+        if (isCurrent) {
+          setIsLoadingMaterials(false);
+        }
+      }
+    }
+
+    loadCourseTopics();
+    loadMaterials();
 
     return () => {
       isCurrent = false;
@@ -99,6 +130,11 @@ export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
     }
 
     setSuccessMessage(`החומר "${newMaterial.title}" הועלה בהצלחה!`);
+    setMaterialsError('');
+    setMaterials((currentMaterials) => [
+      ...currentMaterials.filter((material) => material.id !== newMaterial.id),
+      newMaterial,
+    ]);
     setTitle('');
     setFile(null);
 
@@ -171,6 +207,7 @@ export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
             id="material-file"
             ref={fileInputRef}
             type="file"
+            accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             disabled={isLoading}
           />
@@ -208,6 +245,7 @@ export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
 
       {errorMessage && (
         <div
+          role="alert"
           style={{
             marginTop: '12px',
             color: '#721c24',
@@ -219,6 +257,34 @@ export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
           {errorMessage}
         </div>
       )}
+
+      <section aria-labelledby="course-materials-heading" style={{ marginTop: '20px' }}>
+        <h3 id="course-materials-heading">חומרי הלימוד בקורס</h3>
+        {isLoadingMaterials ? (
+          <p>טוען חומרי לימוד...</p>
+        ) : materialsError ? (
+          <p role="alert" style={{ color: '#721c24' }}>
+            {materialsError}
+          </p>
+        ) : materials.length === 0 ? (
+          <p>עדיין לא הועלו חומרי לימוד לקורס.</p>
+        ) : (
+          <ul>
+            {materials.map((material) => (
+              <li key={material.id}>
+                <strong>{material.title}</strong>
+                {' — '}
+                <span>{material.file_name}</span>
+                <small>
+                  {' '}
+                  ({new Date(material.created_at).toLocaleDateString('he-IL')})
+                </small>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p>הורדת קבצים תופעל לאחר חיבור הרשאות הקורס.</p>
+      </section>
     </div>
   );
 }

@@ -1,40 +1,70 @@
-/**
- * שליפת רשימת הנושאים של הקורס
- * Currently returns sample data until the courses API is available.
- */
-export async function getCourseTopics(courseId) {
-  // הדמיה זמנית עד שה-API של תמר יהיה מוכן
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  return [
-    { id: 'topic-1', course_id: courseId, title: 'מבוא להנדסת תוכנה' },
-    { id: 'topic-2', course_id: courseId, title: 'ארכיטקטורה ועיצוב מערכת' },
-    { id: 'topic-3', course_id: courseId, title: 'בדיקות תוכנה ואינטגרציה' },
-  ];
-}
+import { SERVICES } from '../../api.js'
 
-
-/**
- * העלאת חומר לימוד חדש לקורס
- * Currently simulates an upload until the courses API is available.
- */
-export async function uploadMaterial(courseId, { title, topicId, file }) {
-  // סימולציה של המתנה לשרת (1 שנייה) לבדיקת מצב Loading
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-
-  // סימולציית שגיאה לבדיקה (אם שם הקובץ מכיל "error")
-  if (file.name.toLowerCase().includes('error')) {
-    throw new Error('שגיאה בהעלאת הקובץ לשרת (בדיקת שגיאה)');
+async function request(path, options) {
+  let response
+  try {
+    response = await fetch(`${SERVICES.courses}${path}`, options)
+  } catch (error) {
+    throw new Error(`לא ניתן להתחבר לשירות הקורסים: ${error.message}`)
   }
 
-  // החזרת אובייקט חומר לימוד בדיוק לפי המבנה המוסכם בחוזה
-  const materialId = `mat-${Date.now()}`;
-  return {
-    id: materialId,
-    course_id: courseId,
-    topic_id: topicId,
-    title: title,
-    file_name: file.name,
-    file_url: `/api/courses/materials/${materialId}/download`,
-    created_at: new Date().toISOString(),
-  };
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = data?.detail
+    throw new Error(
+      detail ? String(detail) : `בקשת השרת נכשלה (${response.status})`,
+    )
+  }
+
+  return data
+}
+
+async function requestArray(path, resourceName) {
+  const data = await request(path)
+  if (!Array.isArray(data)) {
+    throw new Error(`שירות הקורסים החזיר תשובה לא תקינה עבור ${resourceName}`)
+  }
+  return data
+}
+
+export function getCourseTopics(courseId) {
+  return requestArray(
+    `/api/courses/${encodeURIComponent(courseId)}/topics`,
+    'נושאים',
+  )
+}
+
+export function getCourseMaterials(courseId) {
+  return requestArray(
+    `/api/courses/${encodeURIComponent(courseId)}/materials`,
+    'חומרי לימוד',
+  )
+}
+
+export function uploadMaterial(courseId, { title, topicId, file }) {
+  const formData = new FormData()
+  formData.append('title', title)
+  if (topicId) {
+    formData.append('topic_id', topicId)
+  }
+  formData.append('file', file)
+
+  return request(
+    `/api/courses/${encodeURIComponent(courseId)}/materials`,
+    {
+      method: 'POST',
+      body: formData,
+    },
+  ).then((material) => {
+    if (
+      !material ||
+      typeof material !== 'object' ||
+      Array.isArray(material) ||
+      typeof material.id !== 'string' ||
+      typeof material.title !== 'string'
+    ) {
+      throw new Error('שירות הקורסים החזיר תשובת העלאה לא תקינה')
+    }
+    return material
+  })
 }
