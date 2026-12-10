@@ -311,3 +311,74 @@ def test_signed_url_helper_uses_private_bucket_and_encodes_path(monkeypatch):
         "https://example.supabase.co/storage/v1/object/sign/course-materials/"
         "course-1/lecture%20notes.pdf?token=test"
     )
+
+
+def test_postgrest_material_lookup_uses_api_key_as_bearer(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "test-key")
+    requests = []
+
+    def fake_get(url, **kwargs):
+        requests.append((url, kwargs))
+        return httpx.Response(
+            200,
+            json=[],
+            request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    assert supabase_client.get_material("material-1", "course-1") is None
+
+    headers = requests[0][1]["headers"]
+    assert headers["apikey"] == "test-key"
+    assert headers["Authorization"] == "Bearer test-key"
+
+
+def test_signed_url_helper_rejects_http_absolute_url(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "test-key")
+
+    def fake_post(url, **kwargs):
+        return httpx.Response(
+            200,
+            json={"signedURL": "http://example.supabase.co/storage/v1/object/sign/file?token=test"},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    with pytest.raises(supabase_client.SupabaseResponseError):
+        supabase_client.create_signed_material_url("course-1/file.pdf", 300, "student-token")
+
+
+@pytest.mark.parametrize("failure", ["invalid_json", "invalid_payload", "http_error"])
+def test_storage_adapter_failures_return_502(
+    authorized_client,
+    monkeypatch,
+    failure,
+):
+    enroll_student(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "test-key")
+    monkeypatch.setattr(
+        supabase_client,
+        "get_material",
+        lambda material_id, course_id: material_record(),
+    )
+
+    def fake_post(url, **kwargs):
+        request = httpx.Request("POST", url)
+        if failure == "http_error":
+            return httpx.Response(500, request=request)
+        if failure == "invalid_json":
+            return httpx.Response(200, content=b"not-json", request=request)
+        return httpx.Response(200, json={"unexpected": "payload"}, request=request)
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    response = authorized_client.get(
+        "/api/courses/course-1/materials/material-1/download",
+    )
+
+    assert response.status_code == 502

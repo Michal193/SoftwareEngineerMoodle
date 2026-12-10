@@ -86,7 +86,19 @@ def create_signed_material_url(storage_path: str, expires_in: int, access_token:
     except ValueError as exc:
         raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
     if parsed.scheme or parsed.netloc:
-        if parsed.scheme not in ("http", "https") or parsed.netloc != urlsplit(url).netloc:
+        base = urlsplit(url)
+        try:
+            same_host = parsed.hostname == base.hostname and parsed.port == base.port
+        except ValueError as exc:
+            raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
+        if (
+            parsed.scheme != "https"
+            or base.scheme != "https"
+            or parsed.scheme != base.scheme
+            or not same_host
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
             raise SupabaseResponseError("Supabase returned an unexpected signed URL")
         return signed_url
 
