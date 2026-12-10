@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
 import UploadMaterialForm from './features/courses/UploadMaterialForm'
+import AISummary from './features/ai/AISummary.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -65,6 +66,7 @@ export default function App() {
         onUploadSuccess={(newMaterial) => console.log('Uploaded material:', newMaterial)}
       />
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
+       <AISummary />
     </main>
   )
 }
