@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
+import AISummary from './features/ai/AISummary.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -62,6 +63,7 @@ export default function App() {
       </section>
       <CoursesWorkspace />
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
+       <AISummary />
     </main>
   )
 }
