@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
+import UploadMaterialForm from './features/courses/UploadMaterialForm'
 import AISummary from './features/ai/AISummary.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
@@ -11,6 +12,15 @@ export default function App() {
   const [rows, setRows] = useState([])
   const [error, setError] = useState('')
 
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(`${SERVICES.core}/api/core/infra-check`)
+      const data = await r.json()
+      if (!r.ok) throw new Error(data.detail)
+      setRows(data); setError('')
+    } catch (e) { setError(String(e.message || e)) }
+  }, [])
+
   useEffect(() => {
     Object.entries(SERVICES).forEach(([name, url]) => {
       fetch(`${url}/health`)
@@ -19,16 +29,7 @@ export default function App() {
         .catch(() => setStatus(s => ({ ...s, [name]: 'לא עונה' })))
     })
     load()
-  }, [])
-
-  async function load() {
-    try {
-      const r = await fetch(`${SERVICES.core}/api/core/infra-check`)
-      const data = await r.json()
-      if (!r.ok) throw new Error(data.detail)
-      setRows(data); setError('')
-    } catch (e) { setError(String(e.message || e)) }
-  }
+  }, [load])
 
   async function send(e) {
     e.preventDefault()
@@ -60,6 +61,10 @@ export default function App() {
         {error && <p style={{ color: 'crimson' }}>שגיאה: {error}</p>}
         <ul>{rows.map(r => <li key={r.id}>{r.author}: {r.message} ({new Date(r.created_at).toLocaleString('he-IL')})</li>)}</ul>
       </section>
+      <UploadMaterialForm
+        courseId="course-1"
+        onUploadSuccess={(newMaterial) => console.log('Uploaded material:', newMaterial)}
+      />
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
        <AISummary />
     </main>

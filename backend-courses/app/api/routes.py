@@ -1,9 +1,141 @@
-from fastapi import APIRouter
+from datetime import datetime
+
+import httpx
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from app.data.supabase_client import SupabaseNotConfigured
 from app.services import courses_service
 
 router = APIRouter()
+
+MAX_FILE_SIZE = 25 * 1024 * 1024
+UPLOAD_READ_SIZE = 1024 * 1024
+ALLOWED_CONTENT_TYPES = {
+    ".pdf": {"application/pdf"},
+    ".doc": {"application/msword"},
+    ".docx": {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    ".ppt": {"application/vnd.ms-powerpoint"},
+    ".pptx": {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    },
+    ".xls": {"application/vnd.ms-excel"},
+    ".xlsx": {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    },
+    ".txt": {"text/plain"},
+    ".csv": {"text/csv", "text/plain", "application/vnd.ms-excel"},
+}
+
+
+class TopicResponse(BaseModel):
+    id: str
+    course_id: str
+    title: str
+    created_at: datetime
+
+
+class MaterialResponse(BaseModel):
+    id: str
+    course_id: str
+    topic_id: str | None
+    title: str
+    file_name: str
+    file_url: str
+    created_at: datetime
 
 
 @router.get("/ping")
 def ping():
     return courses_service.ping()
+
+
+@router.get("/{course_id}/topics", response_model=list[TopicResponse])
+def list_topics(course_id: str):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    try:
+        return courses_service.list_topics(course_id)
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Courses storage is not configured") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Failed to fetch course topics") from exc
+
+
+@router.get("/{course_id}/materials", response_model=list[MaterialResponse])
+def list_materials(course_id: str):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    try:
+        return courses_service.list_materials(course_id)
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Courses storage is not configured") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Failed to fetch course materials") from exc
+
+
+@router.post(
+    "/{course_id}/materials",
+    response_model=MaterialResponse,
+    status_code=201,
+)
+async def upload_material(
+    course_id: str,
+    title: str = Form(...),
+    file: UploadFile = File(...),
+    topic_id: str | None = Form(None),
+):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    if not title.strip():
+        raise HTTPException(status_code=400, detail="Material title is required")
+
+    file_name = (file.filename or "").strip()
+    if not file_name or file_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="A file with a name is required")
+    extension = "." + file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+    expected_types = ALLOWED_CONTENT_TYPES.get(extension)
+    if expected_types is None:
+        raise HTTPException(status_code=400, detail="This file type is not allowed")
+    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type not in expected_types:
+        raise HTTPException(
+            status_code=400,
+            detail="The file extension does not match its content type",
+        )
+
+    content = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_READ_SIZE)
+        if not chunk:
+            break
+        content.extend(chunk)
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(status_code=413, detail="The file exceeds the 25 MiB limit")
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+
+    try:
+        return courses_service.upload_material(
+            course_id=course_id,
+            title=title,
+            topic_id=topic_id,
+            file_name=file_name,
+            content_type=content_type,
+            content=bytes(content),
+        )
+    except courses_service.MaterialUploadError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except courses_service.TopicNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="The selected topic was not found in this course",
+        ) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Courses storage is not configured") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Failed to store the uploaded material") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
