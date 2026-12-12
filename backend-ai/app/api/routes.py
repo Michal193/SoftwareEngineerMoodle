@@ -1,6 +1,7 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
+from app.data import auth_client
 from app.data.supabase_client import SupabaseNotConfigured
 from app.services import ai_service, review_service
 import httpx
@@ -53,7 +54,7 @@ class ReviewRequest(BaseModel):
 
 
 @router.post("/practice/review")
-async def review_practice(request: ReviewRequest):
+async def review_practice(request: ReviewRequest, authorization: str = Header(default="")):
     """Task 197: find the wrong answers and explain each one with AI.
 
     Response: {"wrongAnswers": [{questionId, questionText, studentAnswer,
@@ -61,8 +62,13 @@ async def review_practice(request: ReviewRequest):
     available: the results are still returned.
     """
     answers = [item.model_dump() for item in request.answers]
+    scheme, _, token = authorization.partition(" ")
 
     try:
+        # Only a logged-in user may get a review: it contains the correct answers.
+        if scheme.lower() != "bearer" or not token.strip() or not auth_client.get_user(token.strip()):
+            raise HTTPException(status_code=401, detail="Authentication required")
+
         return await review_service.review_practice(request.practice_id, answers)
 
     except review_service.PracticeNotFound:
