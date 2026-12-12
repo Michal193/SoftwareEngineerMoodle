@@ -23,7 +23,7 @@ it('sends the answers to backend-ai and shows the wrong answers with their expla
   )
   vi.stubGlobal('fetch', fetchMock)
 
-  render(<PracticeReview practiceId="p1" answers={{ q1: 'תל אביב' }} />)
+  render(<PracticeReview practiceId="p1" answers={{ q1: 'תל אביב' }} accessToken="test-token" />)
 
   expect(screen.getByRole('status')).toHaveTextContent('טוען תוצאות')
   expect(await screen.findByText(/ירושלים היא בירת ישראל\./)).toBeInTheDocument()
@@ -31,6 +31,7 @@ it('sends the answers to backend-ai and shows the wrong answers with their expla
   const [url, options] = fetchMock.mock.calls[0]
   expect(url).toMatch(/\/api\/ai\/practice\/review$/)
   expect(options.method).toBe('POST')
+  expect(options.headers.Authorization).toBe('Bearer test-token')
   expect(JSON.parse(options.body)).toEqual({
     practice_id: 'p1',
     answers: [{ question_id: 'q1', answer: 'תל אביב' }],

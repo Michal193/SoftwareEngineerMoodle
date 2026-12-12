@@ -8,11 +8,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.data import practice_repository, supabase_client
+from app.data import auth_client, practice_repository, supabase_client
 from app.main import app
 from app.services import ai_service, review_service
 
-client = TestClient(app)
+client = TestClient(app, headers={"Authorization": "Bearer test-token"})
 
 URL = "/api/ai/practice/review"
 
@@ -34,6 +34,7 @@ def body(**answers):
 def fake_environment(monkeypatch):
     monkeypatch.setenv("GOOGLE_AI_KEY", "fake-key")
     monkeypatch.setattr(practice_repository, "get_answer_key", lambda practice_id: ANSWER_KEY)
+    monkeypatch.setattr(auth_client, "get_user", lambda token: {"id": "student-1"})
 
 
 @pytest.fixture
@@ -272,3 +273,18 @@ def test_repository_encodes_the_practice_id(monkeypatch):
     table, query = calls[0]
     assert table == "practice_questions"
     assert query.endswith("practice_id=eq.a%26correct_answer%3Dneq.x")  # cannot add its own filter
+
+
+# ---------- authentication ----------
+
+def test_no_token_returns_401():
+    response = TestClient(app).post(URL, json=body(q1="4"))
+
+    assert response.status_code == 401
+    assert "Paris" not in response.text
+
+
+def test_invalid_token_returns_401(monkeypatch):
+    monkeypatch.setattr(auth_client, "get_user", lambda token: None)
+
+    assert client.post(URL, json=body(q1="4")).status_code == 401

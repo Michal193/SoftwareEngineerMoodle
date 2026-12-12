@@ -1,12 +1,12 @@
 // Connects PracticeResults (task 192) to the review endpoint of backend-ai (task 197).
 // Use it on the page that shows the result of a submitted practice:
-//   <PracticeReview practiceId="p1" answers={{ q1: '4', q2: 'Paris' }} />
+//   <PracticeReview practiceId="p1" answers={{ q1: '4', q2: 'Paris' }} accessToken={token} />
 // answers = { [questionId]: studentAnswer }, taken from the screen where the student answered.
 import { useEffect, useState } from 'react'
 import PracticeResults from './PracticeResults.jsx'
 import { fetchPracticeResults } from './practiceApi.js'
 
-export default function PracticeReview({ practiceId, answers }) {
+export default function PracticeReview({ practiceId, answers, accessToken }) {
   const [results, setResults] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
@@ -20,7 +20,7 @@ export default function PracticeReview({ practiceId, answers }) {
     setError('')
     setResults(null)
 
-    fetchPracticeResults(practiceId, JSON.parse(answersKey), controller.signal)
+    fetchPracticeResults(practiceId, JSON.parse(answersKey), accessToken, controller.signal)
       .then(data => setResults(data))
       .catch(e => {
         if (e.name !== 'AbortError') setError(String(e.message || e))
@@ -30,7 +30,7 @@ export default function PracticeReview({ practiceId, answers }) {
       })
 
     return () => controller.abort()
-  }, [practiceId, answersKey])
+  }, [practiceId, answersKey, accessToken])
 
   return <PracticeResults results={results} isLoading={isLoading} error={error} />
 }
