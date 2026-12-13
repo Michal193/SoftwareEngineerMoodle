@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { SERVICES } from '../../api.js'
 
 const detailLevelLabels = {
@@ -38,13 +38,19 @@ const courses = [
   }
 ]
 
-export default function AISummary() {
+export default function AISummary({ session }) {
   const [courseId, setCourseId] = useState('')
   const [materialId, setMaterialId] = useState('')
   const [detailLevel, setDetailLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
+  const [saveState, setSaveState] = useState(null)
+  const saveInProgress = useRef(false)
+  const saving = saveState?.status === 'saving'
+  const saveFeedback = saveState?.summary === summary && saveState.session === session
+    ? saveState
+    : null
 
   const selectedCourse = courses.find(
     course => course.id === courseId
@@ -55,13 +61,11 @@ export default function AISummary() {
   function handleCourseChange(event) {
     setCourseId(event.target.value)
     setMaterialId('')
-    setSummary(null)
     setError('')
   }
 
   function handleMaterialChange(event) {
     setMaterialId(event.target.value)
-    setSummary(null)
     setError('')
   }
 
@@ -96,12 +100,61 @@ export default function AISummary() {
       if (typeof generatedSummary !== 'string' || !generatedSummary.trim()) {
         throw new Error('Summary response is empty')
       }
-      setSummary({ text: generatedSummary, detailLevel })
+      setSummary({
+        text: generatedSummary,
+        detailLevel,
+        courseId,
+        materialId,
+        courseName: selectedCourse.name,
+        materialName: material.name
+      })
 
     } catch {
       setError('אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleSaveSummary() {
+    if (!summary || saveInProgress.current || saveFeedback?.status === 'saved') return
+
+    const result = { summary, session }
+    if (!session?.access_token) {
+      setSaveState({ ...result, status: 'error', message: 'יש להתחבר כדי לשמור את הסיכום.' })
+      return
+    }
+
+    saveInProgress.current = true
+    setSaveState({ ...result, status: 'saving' })
+    try {
+      const response = await fetch(`${SERVICES.ai}/api/ai/summaries`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          summary: summary.text,
+          detail_level: summary.detailLevel,
+          course_id: summary.courseId,
+          material_id: summary.materialId
+        })
+      })
+      if (response.status !== 201) throw new Error('Summary was not saved')
+
+      const { id } = await response.json()
+      if (typeof id !== 'string' || !id.trim()) throw new Error('Saved summary ID is missing')
+
+      setSaveState({ ...result, status: 'saved' })
+    } catch {
+      setSaveState({
+        ...result,
+        status: 'error',
+        message: 'לא ניתן לשמור את הסיכום. ניתן לנסות שוב.'
+      })
+    } finally {
+      saveInProgress.current = false
     }
   }
 
@@ -190,7 +243,20 @@ export default function AISummary() {
       {summary && (
         <div>
           <h3>{detailLevelLabels[summary.detailLevel]}</h3>
+          <p>{summary.courseName} / {summary.materialName}</p>
           <p style={{ whiteSpace: 'pre-wrap' }}>{summary.text}</p>
+          <button
+            type="button"
+            onClick={handleSaveSummary}
+            disabled={saving || saveFeedback?.status === 'saved'}
+          >
+            שמירת סיכום
+          </button>
+          {saveFeedback?.status === 'saving' && <p role="status">הסיכום נשמר כעת...</p>}
+          {saveFeedback?.status === 'saved' && <p role="status">הסיכום נשמר בהצלחה.</p>}
+          {saveFeedback?.status === 'error' && (
+            <p role="alert" style={{ color: 'crimson' }}>{saveFeedback.message}</p>
+          )}
         </div>
       )}
     </section>
