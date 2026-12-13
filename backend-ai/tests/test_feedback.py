@@ -1,0 +1,126 @@
+"""Task 157: the real routes, service and repository; only Supabase (httpx) is faked."""
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+AUTH = {"Authorization": "Bearer good-token"}
+STUDENT_ID = "11111111-1111-1111-1111-111111111111"
+DRAFT = {"student_id": STUDENT_ID, "assignment_id": "a1", "submission_id": "s1",
+         "feedback_text": "Good work"}
+
+
+class FakeSupabase:
+    def __init__(self):
+        self.staff = True
+        self.rows = [{"id": 1, "status": "pending", "score": 80, "feedback_text": "draft"}]
+        self.writes = []
+        self.write_status = 200
+        self.saved = True
+
+    def reply(self, status, body):
+        return httpx.Response(status, json=body, request=httpx.Request("GET", "http://supabase"))
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        if url.endswith("/auth/v1/user"):
+            ok = headers["Authorization"] == "Bearer good-token"
+            return self.reply(200 if ok else 401, {"id": "u1"})
+        assert headers["Authorization"] == "Bearer good-token"  # RLS needs the user's token
+        wanted = params.get("id")
+        return self.reply(200, [r for r in self.rows if wanted in (None, f"eq.{r['id']}")])
+
+    def post(self, url, headers=None, json=None, timeout=None):
+        if url.endswith("/rpc/is_teaching_staff"):
+            return self.reply(200, self.staff)
+        return self.write(json)
+
+    def patch(self, url, headers=None, params=None, json=None, timeout=None):
+        return self.write(json)
+
+    def write(self, body):
+        self.writes.append(body)
+        return self.reply(self.write_status, [{**self.rows[0], **body}] if self.saved else [])
+
+
+@pytest.fixture
+def db(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "http://supabase")
+    monkeypatch.setenv("SUPABASE_KEY", "anon")
+    fake = FakeSupabase()
+    for name in ("get", "post", "patch"):
+        monkeypatch.setattr(httpx, name, getattr(fake, name))
+    return fake
+
+
+def test_create_draft(db):
+    r = client.post("/api/ai/feedback", json=DRAFT, headers=AUTH)
+    assert r.status_code == 201
+    assert db.writes == [{**DRAFT, "score": None}]
+
+
+def test_list_and_get(db):
+    assert client.get("/api/ai/feedback?status=pending", headers=AUTH).json()[0]["id"] == 1
+    assert client.get("/api/ai/feedback/1", headers=AUTH).status_code == 200
+    assert client.get("/api/ai/feedback/2", headers=AUTH).status_code == 404
+
+
+def test_edit_approve_reject(db):
+    assert client.patch("/api/ai/feedback/1", json={"score": 95}, headers=AUTH).status_code == 200
+    assert client.post("/api/ai/feedback/1/approve", headers=AUTH).json()["status"] == "approved"
+    assert client.post("/api/ai/feedback/1/reject", headers=AUTH).json()["status"] == "rejected"
+    assert db.writes == [{"score": 95}, {"status": "approved"}, {"status": "rejected"}]
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer bad"}, {"Authorization": "good-token"}])
+def test_login_required(db, headers):
+    assert client.get("/api/ai/feedback", headers=headers).status_code == 401
+    assert client.post("/api/ai/feedback/1/approve", headers=headers).status_code == 401
+    assert db.writes == []
+
+
+def test_student_cannot_write(db):
+    db.staff = False
+    for r in (client.post("/api/ai/feedback", json=DRAFT, headers=AUTH),
+              client.patch("/api/ai/feedback/1", json={"score": 100}, headers=AUTH),
+              client.post("/api/ai/feedback/1/approve", headers=AUTH),
+              client.post("/api/ai/feedback/1/reject", headers=AUTH)):
+        assert r.status_code == 403
+    assert db.writes == []
+
+
+@pytest.mark.parametrize("body", [{}, {"score": 101}, {"score": -1}, {"score": None},
+                                  {"feedback_text": "   "}, {"status": "approved"}])
+def test_invalid_edit(db, body):
+    assert client.patch("/api/ai/feedback/1", json=body, headers=AUTH).status_code == 422
+    assert db.writes == []
+
+
+def test_approve_needs_score(db):
+    db.rows[0]["score"] = None
+    assert client.post("/api/ai/feedback/1/approve", headers=AUTH).status_code == 400
+    assert db.writes == []
+
+
+def test_approved_is_final(db):
+    db.rows[0]["status"] = "approved"
+    assert client.patch("/api/ai/feedback/1", json={"score": 1}, headers=AUTH).status_code == 409
+    assert client.post("/api/ai/feedback/1/reject", headers=AUTH).status_code == 409
+    assert db.writes == []
+
+
+def test_duplicate_submission(db):
+    db.write_status = 409
+    assert client.post("/api/ai/feedback", json=DRAFT, headers=AUTH).status_code == 409
+
+
+@pytest.mark.parametrize("status,saved", [(500, True), (200, False)])
+def test_save_failure_is_never_reported_as_success(db, status, saved):
+    db.write_status, db.saved = status, saved
+    assert client.post("/api/ai/feedback/1/approve", headers=AUTH).status_code == 502
+
+
+def test_database_not_configured(db, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "")
+    assert client.get("/api/ai/feedback", headers=AUTH).status_code == 503
