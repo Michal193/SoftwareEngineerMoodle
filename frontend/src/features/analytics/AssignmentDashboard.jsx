@@ -10,7 +10,7 @@ function resolveAuthToken(explicitToken) {
       window.localStorage.getItem("supabase_token");
     if (stored) return stored;
   }
-  return import.meta.env.VITE_ANALYTICS_TOKEN || "";
+  return "";
 }
 
 export default function AssignmentDashboard({ token = "", courseId = "" }) {
