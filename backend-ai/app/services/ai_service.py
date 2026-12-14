@@ -1,3 +1,4 @@
+import asyncio
 import os
 from typing import Literal
 
@@ -57,6 +58,9 @@ async def generate_text(
             headers={"x-goog-api-key": api_key},
             json=payload
         )
+        if response.status_code == 503:
+            await asyncio.sleep(0.5)
+            response = await client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
 
         response.raise_for_status()
         data = response.json()
