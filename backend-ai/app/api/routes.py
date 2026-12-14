@@ -1,8 +1,10 @@
+import asyncio
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from app.services import ai_service
-import httpx
+from app.services.ai_service import DetailLevel
 
 router = APIRouter()
 
@@ -14,6 +16,7 @@ def ping():
 
 class SummaryRequest(BaseModel):
     text: str
+    detail_level: DetailLevel = "detailed"
 
 
 @router.post("/summary")
@@ -25,10 +28,11 @@ async def create_summary(request: SummaryRequest):
         )
 
     try:
-        summary = await ai_service.generate_summary(request.text)
+        async with asyncio.timeout(29):
+            summary = await ai_service.generate_summary(request.text, request.detail_level)
         return {"summary": summary}
 
-    except httpx.TimeoutException:
+    except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(
             status_code=504,
             detail="AI service timeout"

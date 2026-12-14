@@ -32,3 +32,18 @@ def select(table: str, query: str = "select=*") -> list:
     r = httpx.get(f"{url}/rest/v1/{table}?{query}", headers=_headers(key), timeout=10)
     r.raise_for_status()
     return r.json()
+
+
+def select_as_user(table: str, token: str, params: dict) -> list:
+    url, key = _config()
+    response = httpx.get(
+        f"{url}/rest/v1/{table}",
+        headers={"apikey": key, "Authorization": f"Bearer {token}"},
+        params=params,
+        timeout=10,
+    )
+    response.raise_for_status()
+    rows = response.json()
+    if not isinstance(rows, list):
+        raise ValueError("Expected a list from Supabase")
+    return rows
