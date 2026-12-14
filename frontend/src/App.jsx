@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import AISummary from './features/ai/AISummary.jsx'
 import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
@@ -35,12 +36,14 @@ export default function App() {
       <button onClick={() => navigate('login')}>{session ? 'עמוד הבית' : 'התחברות'}</button>{' '}
       {!session && <button onClick={() => navigate('register')}>הרשמה</button>}{' '}
       {session && <button onClick={() => navigate('profile')}>הפרופיל שלי</button>}{' '}
+      {session && <button onClick={() => navigate('summary')}>סיכום חומר לימודי</button>}{' '}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
     {notice && <p role="status">{notice}</p>}
     {screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
-      <ProfileForm session={session} onSessionExpired={endSession} /> : session ? <main>
+      <ProfileForm session={session} onSessionExpired={endSession} /> : screen === 'summary' && session ?
+      <main><AISummary session={session} /></main> : session ? <main>
       <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
       <button onClick={endSession}>סיום ההתחברות במסך זה</button>
     </main> : <LoginForm onLogin={setSession} />}
