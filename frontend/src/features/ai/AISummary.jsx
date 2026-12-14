@@ -1,7 +1,13 @@
 
 import { useState } from 'react'
+import { SERVICES } from '../../api.js'
 
-// Temporary mock data
+const detailLevelLabels = {
+  short: 'סיכום קצר',
+  detailed: 'סיכום מפורט'
+}
+
+// Temporary demonstration material until the courses service provides source text.
 const courses = [
   {
     id: '1',
@@ -10,12 +16,12 @@ const courses = [
       {
         id: '101',
         name: 'מבוא להנדסת תוכנה',
-        summary: 'הנדסת תוכנה עוסקת בתכנון, פיתוח, בדיקה ותחזוקה של מערכות תוכנה.'
+        text: 'הנדסת תוכנה מתחילה באיסוף דרישות ממשתמשים. לאחר מכן הצוות מתכנן את מבנה המערכת ומחלק את העבודה לרכיבים. במהלך הפיתוח נכתבות בדיקות שמוודאות שהרכיבים עובדים בנפרד וביחד. לאחר השחרור הצוות מתקן תקלות ומתאים את המערכת לדרישות חדשות.'
       },
       {
         id: '102',
         name: 'מודל Agile',
-        summary: 'Agile היא גישה לפיתוח תוכנה המבוססת על עבודה במחזורים קצרים ושיפור מתמיד.'
+        text: 'בפיתוח אג׳ילי הצוות עובד במחזורים קצרים ומציג בסוף כל מחזור גרסה עובדת. משוב מהמשתמשים מסייע לעדכן את סדר העדיפויות. הצוות גם בוחן את תהליך העבודה שלו ובוחר שיפור אחד או יותר למחזור הבא.'
       }
     ]
   },
@@ -26,7 +32,7 @@ const courses = [
       {
         id: '201',
         name: 'מבוא ל-SQL',
-        summary: 'SQL היא שפה לניהול ושליפת נתונים מבסיסי נתונים.'
+        text: 'במסד נתונים יחסי המידע נשמר בטבלאות. הפקודה SELECT שולפת עמודות, ו-WHERE מסננת רשומות לפי תנאי. JOIN מחברת טבלאות לפי שדות משותפים, למשל כדי להציג הזמנות יחד עם שמות הלקוחות.'
       }
     ]
   }
@@ -35,8 +41,9 @@ const courses = [
 export default function AISummary() {
   const [courseId, setCourseId] = useState('')
   const [materialId, setMaterialId] = useState('')
+  const [detailLevel, setDetailLevel] = useState('')
   const [loading, setLoading] = useState(false)
-  const [summary, setSummary] = useState('')
+  const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
 
   const selectedCourse = courses.find(
@@ -48,27 +55,23 @@ export default function AISummary() {
   function handleCourseChange(event) {
     setCourseId(event.target.value)
     setMaterialId('')
-    setSummary('')
+    setSummary(null)
     setError('')
   }
 
   function handleMaterialChange(event) {
     setMaterialId(event.target.value)
-    setSummary('')
+    setSummary(null)
     setError('')
   }
 
   async function handleGenerateSummary() {
-    if (!courseId || !materialId || loading) return
+    if (!courseId || !materialId || !detailLevel || loading) return
 
     setLoading(true)
-    setSummary('')
     setError('')
 
     try {
-      // Temporary mock response
-      await new Promise(resolve => setTimeout(resolve, 1500))
-
       const material = materials.find(
         item => item.id === materialId
       )
@@ -77,7 +80,23 @@ export default function AISummary() {
         throw new Error('Material not found')
       }
 
-      setSummary(material.summary)
+      const response = await fetch(`${SERVICES.ai}/api/ai/summary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: material.text, detail_level: detailLevel })
+      })
+
+      if (response.status === 504) {
+        setError('יצירת הסיכום ארכה זמן רב מדי. ניתן לנסות שוב.')
+        return
+      }
+      if (!response.ok) throw new Error('Summary request failed')
+
+      const { summary: generatedSummary } = await response.json()
+      if (typeof generatedSummary !== 'string' || !generatedSummary.trim()) {
+        throw new Error('Summary response is empty')
+      }
+      setSummary({ text: generatedSummary, detailLevel })
 
     } catch {
       setError('אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
@@ -91,6 +110,7 @@ export default function AISummary() {
       <h2>סיכום חומר לימודי באמצעות AI</h2>
 
       <p>בחרו קורס וחומר לימודי ליצירת סיכום.</p>
+      <p>חומרי הלימוד במסך זה הם להדגמה.</p>
 
       <div>
         <label htmlFor="course">בחירת קורס: </label>
@@ -134,10 +154,27 @@ export default function AISummary() {
 
       <br />
 
+      <div>
+        <label htmlFor="detail-level">רמת פירוט: </label>
+        <select
+          id="detail-level"
+          value={detailLevel}
+          onChange={event => setDetailLevel(event.target.value)}
+          disabled={loading}
+        >
+          <option value="">בחרו רמת פירוט</option>
+          {Object.entries(detailLevelLabels).map(([level, label]) => (
+            <option key={level} value={level}>{label}</option>
+          ))}
+        </select>
+      </div>
+
+      <br />
+
       <button
         type="button"
         onClick={handleGenerateSummary}
-        disabled={loading || !courseId || !materialId}
+        disabled={loading || !courseId || !materialId || !detailLevel}
       >
         {loading ? 'מייצר סיכום...' : 'יצירת סיכום'}
       </button>
@@ -152,8 +189,8 @@ export default function AISummary() {
 
       {summary && (
         <div>
-          <h3>הסיכום שלך</h3>
-          <p>{summary}</p>
+          <h3>{detailLevelLabels[summary.detailLevel]}</h3>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{summary.text}</p>
         </div>
       )}
     </section>
