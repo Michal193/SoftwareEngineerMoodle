@@ -1,11 +1,11 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.data import supabase_client
 from app.services.ai_service import DetailLevel
@@ -26,8 +26,19 @@ class SavedSummary(SummaryMetadata):
     summary: str
 
 
+class SaveSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    course_id: str = Field(min_length=1, max_length=100)
+    material_id: str = Field(min_length=1, max_length=100)
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50000)]
+    detail_level: DetailLevel
+
+
 class PublishedSuggestion(BaseModel):
     id: int
+    assignment_id: str
+    submission_id: str
     section: str | None
     suggestion_text: str
 
@@ -86,18 +97,52 @@ def get_summary(summary_id: UUID, response: Response, token: Token):
     return rows[0]
 
 
+@router.post("/summaries/{source}", status_code=201)
+def save_summary(source: Literal["demo", "course"], body: SaveSummary, response: Response, token: Token):
+    try:
+        saved_id = supabase_client.save_summary(source, token, {
+            "p_id": str(body.id),
+            "p_course_id": body.course_id,
+            "p_material_id": body.material_id,
+            "p_summary": body.summary,
+            "p_detail_level": body.detail_level,
+        })
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        if status == 401:
+            raise HTTPException(
+                401, "Authentication required", headers={"WWW-Authenticate": "Bearer"},
+            ) from None
+        if status in (400, 403, 409):
+            raise HTTPException(status, "Summary could not be saved") from None
+        raise HTTPException(503, "Summary storage unavailable") from None
+    except (supabase_client.SupabaseNotConfigured, httpx.HTTPError, ValueError, TypeError):
+        raise HTTPException(503, "Summary storage unavailable") from None
+    if saved_id != body.id:
+        raise HTTPException(503, "Summary storage unavailable")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"id": saved_id}
+
+
 @router.get("/suggestions", response_model=list[PublishedSuggestion])
 def list_suggestions(
     response: Response,
     token: Token,
-    assignment_id: Annotated[str, Query(min_length=1, max_length=100)],
-    submission_id: Annotated[str, Query(min_length=1, max_length=100)],
+    assignment_id: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    submission_id: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return read_student_rows("improvement_suggestions", token, {
-        "select": "id,section,suggestion_text",
-        "assignment_id": f"eq.{assignment_id}",
-        "submission_id": f"eq.{submission_id}",
+    params = {
+        "select": "id,assignment_id,submission_id,section,suggestion_text",
         "is_published": "eq.true",
-        "order": "id.asc",
-    })
+        "order": "assignment_id.asc,submission_id.asc,id.asc",
+        "offset": offset,
+        "limit": limit,
+    }
+    if assignment_id is not None:
+        params["assignment_id"] = f"eq.{assignment_id}"
+    if submission_id is not None:
+        params["submission_id"] = f"eq.{submission_id}"
+    return read_student_rows("improvement_suggestions", token, params)

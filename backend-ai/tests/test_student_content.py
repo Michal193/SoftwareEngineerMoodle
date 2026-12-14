@@ -88,3 +88,23 @@ def test_storage_failure_is_not_an_empty_success(monkeypatch):
     response = client.get("/api/ai/summaries", headers=AUTH)
     assert response.status_code == 503
     assert response.json() == {"detail": "Student content unavailable"}
+
+
+@pytest.mark.parametrize("source", ["demo", "course"])
+def test_save_uses_student_jwt_and_stable_summary_id(monkeypatch, source):
+    def save(selected, token, params):
+        assert selected == source
+        assert token == "student-token"
+        assert params == {
+            "p_id": str(SUMMARY_ID), "p_course_id": "c", "p_material_id": "m",
+            "p_summary": "בדיקה", "p_detail_level": "short",
+        }
+        return SUMMARY_ID
+
+    monkeypatch.setattr(supabase_client, "save_summary", save)
+    response = client.post(f"/api/ai/summaries/{source}", headers=AUTH, json={
+        "id": str(SUMMARY_ID), "course_id": "c", "material_id": "m",
+        "summary": "בדיקה", "detail_level": "short",
+    })
+    assert response.status_code == 201
+    assert response.json() == {"id": str(SUMMARY_ID)}

@@ -1,6 +1,8 @@
 """Data layer: thin wrapper over the Supabase REST API (PostgREST).
 Keys come only from environment variables (.env) - never hard-code them."""
 import os
+from typing import Literal
+from uuid import UUID
 import httpx
 
 
@@ -47,3 +49,28 @@ def select_as_user(table: str, token: str, params: dict) -> list:
     if not isinstance(rows, list):
         raise ValueError("Expected a list from Supabase")
     return rows
+
+
+async def verified_user_id(token: str) -> UUID | None:
+    url, key = _config()
+    async with httpx.AsyncClient(timeout=5) as client:
+        response = await client.get(
+            f"{url}/auth/v1/user",
+            headers={"apikey": key, "Authorization": f"Bearer {token}"},
+        )
+    if response.status_code in (401, 403):
+        return None
+    response.raise_for_status()
+    return UUID(response.json()["id"])
+
+
+def save_summary(source: Literal["demo", "course"], token: str, params: dict) -> UUID:
+    url, key = _config()
+    response = httpx.post(
+        f"{url}/rest/v1/rpc/save_{source}_summary",
+        headers={"apikey": key, "Authorization": f"Bearer {token}"},
+        json=params,
+        timeout=10,
+    )
+    response.raise_for_status()
+    return UUID(response.json())

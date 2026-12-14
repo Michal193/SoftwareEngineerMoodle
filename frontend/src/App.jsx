@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import AISummary from './features/ai/AISummary.jsx'
+import AIPractice from './features/ai/AIPractice.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
+import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
@@ -40,6 +42,8 @@ export default function App() {
       {session?.user.role === 'student' && <>
         <button onClick={() => navigate('summary')}>סיכום חומר לימודי</button>{' '}
         <button onClick={() => navigate('saved-summaries')}>סיכומים שמורים</button>{' '}
+        <button onClick={() => navigate('practice')}>תרגול וסימולציה</button>{' '}
+        <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
       </>}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -47,8 +51,13 @@ export default function App() {
     {screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
       <ProfileForm session={session} onSessionExpired={endSession} /> : screen === 'summary' && session ?
-      <main><AISummary /></main> : screen === 'saved-summaries' && session ?
-      <SavedSummaries key={session.user.id} session={session} onSessionExpired={endSession} /> : session ? <main>
+      <main><AISummary session={session} onSessionExpired={endSession} /></main> :
+      screen === 'saved-summaries' && session ?
+      <SavedSummaries key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      screen === 'practice' && session ?
+      <AIPractice key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      screen === 'suggestions' && session ?
+      <StudentSuggestions key={session.user.id} session={session} onSessionExpired={endSession} /> : session ? <main>
       <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
       <button onClick={endSession}>סיום ההתחברות במסך זה</button>
     </main> : <LoginForm onLogin={setSession} />}
