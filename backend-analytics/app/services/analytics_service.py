@@ -112,3 +112,35 @@ def delete_task(
         user_token=user_token,
     )
     return bool(deleted)
+
+
+def get_overall_average(
+    authenticated_student_id: str,
+    user_token: Optional[str] = None,
+) -> dict:
+    """Fetch real-time overall grade average and graded count for the authenticated student."""
+    rows = supabase_client.rpc(
+        "get_student_overall_average",
+        params={"p_student_id": authenticated_student_id},
+        user_token=user_token,
+    )
+    if not rows:
+        return {"overall_average": None, "graded_count": 0}
+    row = rows[0]
+    return {
+        "overall_average": row.get("overall_average"),
+        "graded_count": row.get("graded_count", 0),
+    }
+
+
+def get_course_grade_distribution(
+    authenticated_student_id: str,
+    user_token: Optional[str] = None,
+) -> list[dict]:
+    """Fetch real-time per-course grade averages and score distribution buckets."""
+    rows = supabase_client.rpc(
+        "get_course_grade_distribution",
+        params={"p_student_id": authenticated_student_id},
+        user_token=user_token,
+    )
+    return rows or []
