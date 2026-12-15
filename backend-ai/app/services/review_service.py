@@ -24,6 +24,10 @@ class PracticeNotFound(Exception):
     pass
 
 
+class PracticeAccessDenied(Exception):
+    pass
+
+
 class InvalidAnswers(Exception):
     pass
 
@@ -123,8 +127,12 @@ async def add_explanations(wrong_answers: list) -> list:
     return wrong_answers
 
 
-async def review_practice(practice_id: str, answers: list) -> dict:
+async def review_practice(user_id: str, practice_id: str, answers: list) -> dict:
     # The data layer is synchronous: run it in a thread so the server is not blocked.
+    # The access check comes BEFORE the answer key is read: no access = no correct answers.
+    if not await asyncio.to_thread(practice_repository.can_access_practice, user_id, practice_id):
+        raise PracticeAccessDenied("User is not allowed to open this practice")
+
     answer_key = await asyncio.to_thread(practice_repository.get_answer_key, practice_id)
     if not answer_key:
         raise PracticeNotFound("Practice not found")

@@ -1,5 +1,16 @@
 import os
+from typing import Literal
+
 import httpx
+
+DetailLevel = Literal["short", "detailed"]
+SUMMARY_INSTRUCTIONS = {
+    "short": "Write a short, concise summary covering only the main ideas.",
+    "detailed": (
+        "Write a detailed, structured summary with explanations of the main topics. "
+        "Use clear paragraphs and key points."
+    ),
+}
 
 
 def ping() -> dict:
@@ -7,8 +18,9 @@ def ping() -> dict:
 
 
 async def generate_text(prompt: str, json_output: bool = False) -> str:
-    """Send one prompt to Gemini and return the text of the first answer.
+    """Send one prompt to Gemini and return the text of the answer.
 
+    Shared by the summaries (generate_summary) and the practice review.
     Raises an exception when the key is missing, the call fails or the answer
     is empty/blocked. Callers decide how to handle the failure.
     """
@@ -39,12 +51,19 @@ async def generate_text(prompt: str, json_output: bool = False) -> str:
         response.raise_for_status()
         data = response.json()
 
-    return data["candidates"][0]["content"]["parts"][0]["text"]
+    parts = data["candidates"][0]["content"]["parts"]
+    text = "\n".join(
+        part["text"] for part in parts
+        if not part.get("thought") and isinstance(part.get("text"), str)
+    ).strip()
+    if not text:
+        raise ValueError("Gemini returned no text")
+    return text
 
 
-async def generate_summary(text: str) -> str:
+async def generate_summary(text: str, detail_level: DetailLevel = "detailed") -> str:
     return await generate_text(
         "Summarize the following educational "
-        "material in Hebrew using clear paragraphs "
-        "and key points:\n\n" + text
+        "material in Hebrew. "
+        f"{SUMMARY_INSTRUCTIONS[detail_level]}\n\n{text}"
     )

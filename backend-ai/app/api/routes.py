@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from app.data import auth_client
 from app.data.supabase_client import SupabaseNotConfigured
 from app.services import ai_service, review_service
+from app.services.ai_service import DetailLevel
 import httpx
 
 router = APIRouter()
@@ -16,6 +17,7 @@ def ping():
 
 class SummaryRequest(BaseModel):
     text: str
+    detail_level: DetailLevel = "detailed"
 
 
 @router.post("/summary")
@@ -27,7 +29,7 @@ async def create_summary(request: SummaryRequest):
         )
 
     try:
-        summary = await ai_service.generate_summary(request.text)
+        summary = await ai_service.generate_summary(request.text, request.detail_level)
         return {"summary": summary}
 
     except httpx.TimeoutException:
@@ -66,13 +68,23 @@ async def review_practice(request: ReviewRequest, authorization: str = Header(de
 
     try:
         # Only a logged-in user may get a review: it contains the correct answers.
-        if scheme.lower() != "bearer" or not token.strip() or not auth_client.get_user(token.strip()):
+        user = (
+            auth_client.get_user(token.strip())
+            if scheme.lower() == "bearer" and token.strip()
+            else None
+        )
+        if not user or not user.get("id"):
             raise HTTPException(status_code=401, detail="Authentication required")
 
-        return await review_service.review_practice(request.practice_id, answers)
+        # Logged in is not enough: the user must be allowed to open THIS practice,
+        # otherwise anyone could read the correct answers of any practice.
+        return await review_service.review_practice(str(user["id"]), request.practice_id, answers)
 
     except review_service.PracticeNotFound:
         raise HTTPException(status_code=404, detail="Practice not found")
+
+    except review_service.PracticeAccessDenied:
+        raise HTTPException(status_code=403, detail="Access to this practice is not allowed")
 
     except review_service.InvalidAnswers as error:
         raise HTTPException(status_code=400, detail=str(error))

@@ -16,6 +16,9 @@ client = TestClient(app, headers={"Authorization": "Bearer test-token"})
 
 URL = "/api/ai/practice/review"
 
+# The fixture below replaces can_access_practice in the module; keep the real one for its own tests.
+REAL_CAN_ACCESS_PRACTICE = practice_repository.can_access_practice
+
 ANSWER_KEY = [
     {"id": "q1", "question_text": "What is 2 + 2?", "correct_answer": "4"},
     {"id": "q2", "question_text": "Capital of France?", "correct_answer": "Paris"},
@@ -35,6 +38,7 @@ def fake_environment(monkeypatch):
     monkeypatch.setenv("GOOGLE_AI_KEY", "fake-key")
     monkeypatch.setattr(practice_repository, "get_answer_key", lambda practice_id: ANSWER_KEY)
     monkeypatch.setattr(auth_client, "get_user", lambda token: {"id": "student-1"})
+    monkeypatch.setattr(practice_repository, "can_access_practice", lambda user_id, practice_id: True)
 
 
 @pytest.fixture
@@ -288,3 +292,60 @@ def test_invalid_token_returns_401(monkeypatch):
     monkeypatch.setattr(auth_client, "get_user", lambda token: None)
 
     assert client.post(URL, json=body(q1="4")).status_code == 401
+
+
+# ---------- access to the practice (task 197 review: 403) ----------
+
+def test_user_without_access_to_the_practice_gets_403_and_no_answers(monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        practice_repository, "can_access_practice",
+        lambda user_id, practice_id: asked.append((user_id, practice_id)) or False,
+    )
+
+    def answer_key_must_not_be_read(practice_id):
+        raise AssertionError("the answer key must not be read without access")
+
+    monkeypatch.setattr(practice_repository, "get_answer_key", answer_key_must_not_be_read)
+
+    response = client.post(URL, json=body(q1="3"))
+
+    assert response.status_code == 403
+    assert "correctAnswer" not in response.text
+    assert asked == [("student-1", "p1")]
+
+
+def test_user_with_access_to_the_practice_gets_the_review(gemini):
+    gemini.reply = explanations(q1="Because 2 + 2 is 4.")
+
+    response = client.post(URL, json=body(q1="3", q2="Paris", q3="Jupiter"))
+
+    assert response.status_code == 200
+    assert response.json()["wrongAnswers"][0]["questionId"] == "q1"
+
+
+def test_access_check_database_error_returns_502_not_access(monkeypatch):
+    def broken(user_id, practice_id):
+        raise httpx.ConnectError("db down")
+
+    monkeypatch.setattr(practice_repository, "can_access_practice", broken)
+
+    assert client.post(URL, json=body(q1="4")).status_code == 502
+
+
+def test_can_access_practice_requires_an_enrollment(monkeypatch):
+    def fake_select(table, query):
+        if table == "practices":
+            return [{"course_id": "c1"}]
+        return [{"user_id": "student-1"}] if "user_id=eq.student-1" in query else []
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+
+    assert REAL_CAN_ACCESS_PRACTICE("student-1", "p1") is True
+    assert REAL_CAN_ACCESS_PRACTICE("student-2", "p1") is False
+
+
+def test_can_access_practice_unknown_practice_is_not_allowed(monkeypatch):
+    monkeypatch.setattr(supabase_client, "select", lambda table, query: [])
+
+    assert REAL_CAN_ACCESS_PRACTICE("student-1", "nope") is False
