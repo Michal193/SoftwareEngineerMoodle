@@ -1,11 +1,11 @@
 from datetime import datetime
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
-from app.data.supabase_client import SupabaseNotConfigured
-from app.services import courses_service
+from app.data.supabase_client import SupabaseNotConfigured, SupabaseResponseError
+from app.services import authorization_service, courses_service
 
 router = APIRouter()
 
@@ -40,6 +40,67 @@ class MaterialResponse(BaseModel):
     created_at: datetime
 
 
+class MaterialDownloadResponse(BaseModel):
+    download_url: str
+    file_name: str
+    expires_in: int
+
+
+def get_current_student(
+    authorization: str | None = Header(default=None),
+) -> authorization_service.StudentPrincipal:
+    try:
+        return authorization_service.authenticate_student(authorization)
+    except authorization_service.StudentAuthenticationRequired:
+        raise HTTPException(
+            status_code=401,
+            detail="Student authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except authorization_service.AuthenticationProviderUnavailable:
+        raise HTTPException(status_code=503, detail="Student authentication is not configured")
+
+
+def get_current_lecturer(
+    authorization: str | None = Header(default=None),
+) -> authorization_service.LecturerPrincipal:
+    try:
+        return authorization_service.authenticate_lecturer(authorization)
+    except authorization_service.AuthenticationRequired:
+        raise HTTPException(
+            status_code=401,
+            detail="Lecturer authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except authorization_service.AuthenticationProviderUnavailable:
+        raise HTTPException(status_code=503, detail="Lecturer authentication is not configured")
+
+
+def _download_material(
+    course_id: str,
+    material_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> dict:
+    try:
+        return courses_service.create_material_download(course_id, material_id, student)
+    except courses_service.MaterialNotFound:
+        raise HTTPException(status_code=404, detail="Material not found")
+    except courses_service.InvalidMaterialPath:
+        raise HTTPException(status_code=400, detail="Material has an invalid storage path")
+    except courses_service.StudentNotEnrolled:
+        raise HTTPException(status_code=403, detail="Student is not enrolled in this course")
+    except authorization_service.EnrollmentAuthorizationUnavailable:
+        raise HTTPException(status_code=503, detail="Course enrollment verification is not configured")
+    except SupabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Supabase is not configured")
+    except SupabaseResponseError:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response")
+    except httpx.HTTPStatusError:
+        raise HTTPException(status_code=502, detail="Supabase request failed")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase")
+
+
 @router.get(
     "/ping",
     summary="Check the courses service",
@@ -58,23 +119,30 @@ def ping():
     description="Create a topic for a course using a non-empty title.",
     responses={
         400: {"description": "The title is empty or already exists in the course"},
+        401: {"description": "Lecturer authentication is required"},
+        403: {"description": "The lecturer is not authorized for this course"},
         502: {"description": "Supabase could not create the topic"},
-        503: {"description": "Supabase is not configured"},
+        503: {"description": "Supabase or lecturer authorization is not configured"},
     },
 )
-def create_topic(course_id: str, topic: TopicCreate):
+def create_topic(
+    course_id: str,
+    topic: TopicCreate,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+):
     """Create and return a topic belonging to the specified course."""
     title = topic.title.strip()
     if not title:
         raise HTTPException(status_code=400, detail=EMPTY_TOPIC_TITLE_DETAIL)
 
     try:
-        return courses_service.create_topic(course_id, title)
+        return courses_service.create_topic(course_id, title, lecturer)
+    except authorization_service.LecturerAccessDenied as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.LecturerAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
     except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc),
-        ) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
@@ -134,37 +202,38 @@ def list_materials(course_id: str):
     "/materials/{material_id}/topic",
     response_model=MaterialResponse,
     summary="Assign a topic to a material",
-    description="Assign an existing topic to a material when the topic belongs to the material's course.",
+    description="Assign an existing course topic to a material when the topic belongs to the material's course.",
     responses={
         400: {"description": "The topic ID is empty"},
+        401: {"description": "Lecturer authentication is required"},
+        403: {"description": "The lecturer is not authorized for this course"},
         404: {"description": "The material or topic was not found"},
         502: {"description": "Supabase could not update the material"},
-        503: {"description": "Supabase is not configured"},
+        503: {"description": "Supabase or lecturer authorization is not configured"},
     },
 )
-def assign_material_topic(material_id: str, assignment: TopicAssignment):
+def assign_material_topic(
+    material_id: str,
+    assignment: TopicAssignment,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+):
     """Assign an existing course topic to the specified learning material."""
     topic_id = assignment.topic_id.strip()
     if not topic_id:
         raise HTTPException(status_code=400, detail=EMPTY_TOPIC_ID_DETAIL)
 
     try:
-        return courses_service.assign_material_topic(material_id, topic_id)
+        return courses_service.assign_material_topic(material_id, topic_id, lecturer)
+    except authorization_service.LecturerAccessDenied as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.LecturerAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
     except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=EMPTY_TOPIC_ID_DETAIL,
-        ) from exc
+        raise HTTPException(status_code=400, detail=EMPTY_TOPIC_ID_DETAIL) from exc
     except courses_service.TopicNotFound as exc:
-        raise HTTPException(
-            status_code=404,
-            detail=TOPIC_NOT_FOUND_DETAIL,
-        ) from exc
+        raise HTTPException(status_code=404, detail=TOPIC_NOT_FOUND_DETAIL) from exc
     except courses_service.MaterialNotFound as exc:
-        raise HTTPException(
-            status_code=404,
-            detail=MATERIAL_NOT_FOUND_DETAIL,
-        ) from exc
+        raise HTTPException(status_code=404, detail=MATERIAL_NOT_FOUND_DETAIL) from exc
     except SupabaseNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
@@ -172,3 +241,15 @@ def assign_material_topic(material_id: str, assignment: TopicAssignment):
             status_code=502,
             detail="Failed to assign topic to material",
         ) from exc
+
+
+@router.get(
+    "/{course_id}/materials/{material_id}/download",
+    response_model=MaterialDownloadResponse,
+)
+def download_material(
+    course_id: str,
+    material_id: str,
+    student: authorization_service.StudentPrincipal = Depends(get_current_student),
+):
+    return _download_material(course_id, material_id, student)

@@ -2,6 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from app.services import ai_service
+from app.services.ai_service import DetailLevel
 import httpx
 
 router = APIRouter()
@@ -14,6 +15,7 @@ def ping():
 
 class SummaryRequest(BaseModel):
     text: str
+    detail_level: DetailLevel = "detailed"
 
 
 @router.post("/summary")
@@ -25,7 +27,7 @@ async def create_summary(request: SummaryRequest):
         )
 
     try:
-        summary = await ai_service.generate_summary(request.text)
+        summary = await ai_service.generate_summary(request.text, request.detail_level)
         return {"summary": summary}
 
     except httpx.TimeoutException:

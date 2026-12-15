@@ -11,6 +11,20 @@ alter table public.materials enable row level security;
 drop policy if exists "materials read" on public.materials;
 drop policy if exists "materials insert" on public.materials;
 drop policy if exists "materials update" on public.materials;
+drop policy if exists "materials delete" on public.materials;
+drop policy if exists "materials service role insert" on public.materials;
+drop policy if exists "materials service role update" on public.materials;
+drop policy if exists "materials service role delete" on public.materials;
+revoke insert, update, delete on public.materials from public, anon, authenticated;
+grant insert, update, delete on public.materials to service_role;
 create policy "materials read" on public.materials for select using (true);
-create policy "materials insert" on public.materials for insert with check (true);
-create policy "materials update" on public.materials for update using (true) with check (true);
+create policy "materials service role insert"
+  on public.materials for insert to service_role
+  with check (auth.role() = 'service_role');
+create policy "materials service role update"
+  on public.materials for update to service_role
+  using (auth.role() = 'service_role')
+  with check (auth.role() = 'service_role');
+create policy "materials service role delete"
+  on public.materials for delete to service_role
+  using (auth.role() = 'service_role');

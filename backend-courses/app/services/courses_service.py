@@ -1,8 +1,12 @@
 """Business layer for Course Content & Assignments. Add this team's logic here."""
 
+from pathlib import PurePosixPath
 from urllib.parse import urlencode
 
 from app.data import supabase_client
+from app.services import authorization_service
+
+MATERIAL_DOWNLOAD_TTL_SECONDS = 300
 
 
 class TopicNotFound(Exception):
@@ -13,11 +17,35 @@ class MaterialNotFound(Exception):
     pass
 
 
+class InvalidMaterialPath(Exception):
+    pass
+
+
+class StudentNotEnrolled(Exception):
+    pass
+
+
 def ping() -> dict:
     return {"domain": "courses", "pong": True}
 
 
-def create_topic(course_id: str, title: str) -> dict:
+def _require_lecturer_course_access(
+    course_id: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> None:
+    if authorization_service.verify_lecturer_course_access(
+        lecturer.lecturer_id,
+        course_id,
+    ) is not True:
+        raise authorization_service.LecturerAccessDenied
+
+
+def create_topic(
+    course_id: str,
+    title: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> dict:
+    _require_lecturer_course_access(course_id, lecturer)
     title = title.strip()
     if not title:
         raise ValueError("Topic title cannot be empty")
@@ -67,7 +95,11 @@ def list_materials(course_id: str) -> list[dict]:
     return supabase_client.select("materials", query)
 
 
-def assign_material_topic(material_id: str, topic_id: str) -> dict:
+def assign_material_topic(
+    material_id: str,
+    topic_id: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> dict:
     topic_id = topic_id.strip()
     if not topic_id:
         raise ValueError("Topic ID cannot be empty")
@@ -78,6 +110,8 @@ def assign_material_topic(material_id: str, topic_id: str) -> dict:
         raise MaterialNotFound
 
     material = materials[0]
+    _require_lecturer_course_access(material["course_id"], lecturer)
+
     topic_query = urlencode(
         {
             "select": "*",
@@ -98,3 +132,45 @@ def assign_material_topic(material_id: str, topic_id: str) -> dict:
     if not updated_materials:
         raise MaterialNotFound
     return updated_materials[0]
+
+
+def create_material_download(
+    course_id: str,
+    material_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> dict:
+    if authorization_service.verify_student_enrollment(student.student_id, course_id) is not True:
+        raise StudentNotEnrolled
+
+    material = supabase_client.get_material(material_id, course_id)
+    if material is None:
+        raise MaterialNotFound
+
+    storage_path = material.get("storage_path") or material.get("file_path")
+    if not isinstance(storage_path, str) or not storage_path or storage_path != storage_path.strip():
+        raise InvalidMaterialPath
+
+    path_segments = storage_path.split("/")
+    if (
+        storage_path.startswith("/")
+        or "\\" in storage_path
+        or any(segment in ("", ".", "..") for segment in path_segments)
+        or path_segments[0] == "course-materials"
+    ):
+        raise InvalidMaterialPath
+
+    file_name = material.get("file_name") or material.get("name") or PurePosixPath(storage_path).name
+    if not isinstance(file_name, str) or not file_name.strip():
+        raise InvalidMaterialPath
+
+    expires_in = MATERIAL_DOWNLOAD_TTL_SECONDS
+    download_url = supabase_client.create_signed_material_url(
+        storage_path,
+        expires_in,
+        student.access_token,
+    )
+    return {
+        "download_url": download_url,
+        "file_name": file_name,
+        "expires_in": expires_in,
+    }

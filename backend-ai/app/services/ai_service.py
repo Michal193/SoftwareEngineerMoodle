@@ -1,13 +1,24 @@
 
 import os
+from typing import Literal
+
 import httpx
+
+DetailLevel = Literal["short", "detailed"]
+SUMMARY_INSTRUCTIONS = {
+    "short": "Write a short, concise summary covering only the main ideas.",
+    "detailed": (
+        "Write a detailed, structured summary with explanations of the main topics. "
+        "Use clear paragraphs and key points."
+    ),
+}
 
 
 def ping() -> dict:
     return {"domain": "ai", "pong": True}
 
 
-async def generate_summary(text: str) -> str:
+async def generate_summary(text: str, detail_level: DetailLevel = "detailed") -> str:
     api_key = os.getenv("GOOGLE_AI_KEY")
 
     if not api_key:
@@ -27,8 +38,8 @@ async def generate_summary(text: str) -> str:
                     {
                         "text": (
                             "Summarize the following educational "
-                            "material in Hebrew using clear paragraphs "
-                            "and key points:\n\n" + text
+                            "material in Hebrew. "
+                            f"{SUMMARY_INSTRUCTIONS[detail_level]}\n\n{text}"
                         )
                     }
                 ]
@@ -46,4 +57,11 @@ async def generate_summary(text: str) -> str:
         response.raise_for_status()
         data = response.json()
 
-    return data["candidates"][0]["content"]["parts"][0]["text"]
+    parts = data["candidates"][0]["content"]["parts"]
+    summary = "\n".join(
+        part["text"] for part in parts
+        if not part.get("thought") and isinstance(part.get("text"), str)
+    ).strip()
+    if not summary:
+        raise ValueError("Gemini returned no summary text")
+    return summary
