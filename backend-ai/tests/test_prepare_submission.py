@@ -17,14 +17,19 @@ def url(submission_id="demo-1"):
     return f"/api/ai/submissions/{submission_id}/prepare"
 
 
-def login_as(monkeypatch, user):
+REAL_GET_PROFILE = auth_client.get_profile
+
+
+def login_as(monkeypatch, user, role="teaching_assistant", status="active"):
     monkeypatch.setattr(auth_client, "get_user", lambda token: user)
+    monkeypatch.setattr(auth_client, "get_profile",
+                        lambda token, user_id: {"role": role, "status": status})
 
 
 @pytest.fixture(autouse=True)
 def mock_submissions(monkeypatch):
     monkeypatch.setenv("SUBMISSIONS_MOCK", "true")
-    login_as(monkeypatch, {"app_metadata": {"role": "teaching_assistant"}})
+    login_as(monkeypatch, {"id": "user-1"})
 
 
 def test_reviewer_prepares_a_submission():
@@ -49,10 +54,55 @@ def test_invalid_token_is_rejected(monkeypatch):
 
 
 def test_student_is_rejected_even_with_fake_user_metadata(monkeypatch):
-    login_as(monkeypatch, {"app_metadata": {"role": "student"},
-                           "user_metadata": {"role": "lecturer"}})
+    login_as(monkeypatch, {"id": "user-1", "app_metadata": {"role": "lecturer"},
+                           "user_metadata": {"role": "lecturer"}}, role="student")
 
     assert client.post(url(), headers=AUTH).status_code == 403
+
+
+@pytest.mark.parametrize("role", ["teaching_assistant", "lecturer", "admin"])
+def test_staff_roles_from_core_are_allowed(monkeypatch, role):
+    login_as(monkeypatch, {"id": "user-1"}, role=role)
+
+    assert client.post(url(), headers=AUTH).status_code == 200
+
+
+def test_blocked_staff_is_rejected(monkeypatch):
+    login_as(monkeypatch, {"id": "user-1"}, role="lecturer", status="blocked")
+
+    assert client.post(url(), headers=AUTH).status_code == 403
+
+
+def test_user_without_profile_is_rejected(monkeypatch):
+    monkeypatch.setattr(auth_client, "get_profile", lambda token, user_id: None)
+
+    assert client.post(url(), headers=AUTH).status_code == 403
+
+
+def test_role_lookup_failure_fails_closed(monkeypatch):
+    def fail(token, user_id):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(auth_client, "get_profile", fail)
+
+    assert client.post(url(), headers=AUTH).status_code == 502
+
+
+def test_profile_is_read_with_the_users_own_token(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+    seen = {}
+
+    def fake_get(address, headers, timeout):
+        seen.update(address=address, headers=headers)
+        return httpx.Response(200, json=[{"role": "lecturer", "status": "active"}],
+                              request=httpx.Request("GET", address))
+
+    monkeypatch.setattr(auth_client.httpx, "get", fake_get)
+
+    assert REAL_GET_PROFILE("user-token", "user-1") == {"role": "lecturer", "status": "active"}
+    assert seen["address"].endswith("/rest/v1/profiles?select=role,status&id=eq.user-1")
+    assert seen["headers"] == {"apikey": "anon-key", "Authorization": "Bearer user-token"}
 
 
 def test_unknown_submission():

@@ -40,10 +40,11 @@ class UnreadableFile(Exception):
 def check_reviewer(token: str) -> None:
     """Only a teaching assistant, lecturer or admin may start a review."""
     user = auth_client.get_user(token) if token else None
-    if not user:
+    if not user or not user.get("id"):
         raise NotAuthenticated()
-    # app_metadata is set by the server only. user_metadata can be edited by the user.
-    if (user.get("app_metadata") or {}).get("role") not in ALLOWED_ROLES:
+    # The role comes from Core (public.profiles), never from the token's metadata.
+    profile = auth_client.get_profile(token, str(user["id"]))
+    if not profile or profile.get("status") != "active" or profile.get("role") not in ALLOWED_ROLES:
         raise NotAllowed()
 
 
