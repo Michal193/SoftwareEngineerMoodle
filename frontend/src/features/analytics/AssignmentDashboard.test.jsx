@@ -121,6 +121,55 @@ describe('AssignmentDashboard API integration', () => {
     })
   })
 
+  it('creates a new task via POST and displays it in the list', async () => {
+    const createdTask = {
+      id: 99,
+      title: 'Lab 4: Graphs',
+      course_id: 'CS301',
+      status: 'pending',
+      due_date: '2026-12-25T10:00:00.000Z',
+    }
+
+    globalThis.fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => createdTask,
+      })
+
+    render(<AssignmentDashboard token="test-jwt-token" />)
+
+    await screen.findByText(/no open assignments/i)
+
+    fireEvent.change(screen.getByLabelText(/title/i), {
+      target: { value: 'Lab 4: Graphs' },
+    })
+    fireEvent.change(screen.getByLabelText(/course/i), {
+      target: { value: 'CS301' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /add task/i }))
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('/api/analytics/tasks'),
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-jwt-token',
+            'Content-Type': 'application/json',
+          }),
+          body: expect.stringContaining('"title":"Lab 4: Graphs"'),
+        }),
+      )
+    })
+
+    expect(await screen.findByText('Lab 4: Graphs')).toBeInTheDocument()
+  })
+
   it('displays an error alert when fetching tasks fails', async () => {
     globalThis.fetch.mockResolvedValueOnce({
       ok: false,

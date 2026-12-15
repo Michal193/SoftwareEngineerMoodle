@@ -19,6 +19,17 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   const [error, setError] = useState(null);
   const [completingIds, setCompletingIds] = useState([]);
 
+  const [title, setTitle] = useState("");
+  const [newCourseId, setNewCourseId] = useState(courseId);
+  const [dueDate, setDueDate] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (courseId) {
+      setNewCourseId(courseId);
+    }
+  }, [courseId]);
+
   const authToken = resolveAuthToken(token);
 
   const fetchTasks = useCallback(async () => {
@@ -57,6 +68,63 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   useEffect(() => {
     fetchTasks();
   }, [fetchTasks]);
+
+  async function handleCreateTask(e) {
+    e.preventDefault();
+    const trimmedTitle = title.trim();
+    const trimmedCourseId = (newCourseId || courseId).trim();
+
+    if (!trimmedTitle || !trimmedCourseId) {
+      setError("Title and course ID are required to add a task.");
+      return;
+    }
+
+    setCreating(true);
+    setError(null);
+
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+
+      const payload = {
+        title: trimmedTitle,
+        course_id: trimmedCourseId,
+        status: "pending",
+      };
+      if (dueDate) {
+        payload.due_date = new Date(dueDate).toISOString();
+      }
+
+      const response = await fetch(`${SERVICES.analytics}/api/analytics/tasks`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || `Failed to create assignment (${response.status})`);
+      }
+
+      if (data && data.status !== "completed") {
+        setTasks((prev) => [data, ...prev]);
+      }
+
+      setTitle("");
+      if (!courseId) {
+        setNewCourseId("");
+      }
+      setDueDate("");
+    } catch (err) {
+      setError(err.message || "Unable to create assignment.");
+    } finally {
+      setCreating(false);
+    }
+  }
 
   async function handleCompleteTask(taskId) {
     if (completingIds.includes(taskId)) return;
@@ -124,6 +192,52 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
           {loading ? "Refreshing..." : "Refresh"}
         </button>
       </div>
+
+      <form
+        onSubmit={handleCreateTask}
+        aria-label="Add Task"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          marginBottom: 16,
+        }}
+      >
+        <label>
+          Title{" "}
+          <input
+            type="text"
+            name="title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Assignment title"
+            required
+          />
+        </label>
+        <label>
+          Course{" "}
+          <input
+            type="text"
+            name="course_id"
+            value={newCourseId}
+            onChange={(e) => setNewCourseId(e.target.value)}
+            placeholder="e.g. CS301"
+            required
+          />
+        </label>
+        <label>
+          Due Date{" "}
+          <input
+            type="datetime-local"
+            name="due_date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+          />
+        </label>
+        <button type="submit" disabled={creating}>
+          {creating ? "Adding..." : "Add Task"}
+        </button>
+      </form>
 
       <AssignmentList
         tasks={tasks}
