@@ -1,0 +1,46 @@
+"""Real Supabase password authentication with trusted PostgreSQL lockout state."""
+from app.data.login_store import login_connection, PostgresLoginStore
+from app.data.password_provider import SupabasePasswordProvider
+from app.services.auth_service import AuthenticationUnavailable, InvalidCredentials
+from app.services.login_attempts import authenticate_under_lock
+
+ROLES = {'student', 'lecturer', 'teaching_assistant', 'admin'}
+
+
+class SupabaseAuthRepository:
+    def authenticate_with_lockout(self, username: str, password: str, *, max_failures: int) -> dict:
+        if max_failures != 3:
+            raise AuthenticationUnavailable()
+        email = username.strip().lower()
+        rejected = False
+        with login_connection() as connection:
+            profile = connection.execute(
+                'select id, email, role, status from public.profiles where email=%s', (email,)
+            ).fetchone()
+            if not profile or profile['status'] != 'active':
+                rejected = True
+            else:
+                try:
+                    session = authenticate_under_lock(str(profile['id']), password,
+                        SupabasePasswordProvider(), PostgresLoginStore(connection), email=profile['email'])
+                except InvalidCredentials:
+                    # Must commit failed attempts before propagating the rejection.
+                    rejected = True
+                else:
+                    if session['user']['id'] != str(profile['id']):
+                        raise AuthenticationUnavailable()
+                    # Recheck current role/status after provider authentication.
+                    current = connection.execute(
+                        'select role, status from public.profiles where id=%s for share',
+                        (profile['id'],)).fetchone()
+                    if not current or current['status'] != 'active':
+                        # Roll back the counter reset when no session can be issued.
+                        raise InvalidCredentials()
+                    if current['role'] not in ROLES:
+                        raise AuthenticationUnavailable()
+                    session['user'] = {'id': str(profile['id']), 'username': profile['email'],
+                                       'role': current['role']}
+        # Connection context has committed; commit failure cannot return a session.
+        if rejected:
+            raise InvalidCredentials()
+        return session
