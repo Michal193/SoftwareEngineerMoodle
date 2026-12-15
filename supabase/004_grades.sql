@@ -12,12 +12,42 @@ create index if not exists idx_grades_student_course
   on public.grades (student_id, course_id);
 
 alter table public.grades enable row level security;
+
 drop policy if exists "grades read" on public.grades;
 drop policy if exists "grades insert" on public.grades;
 drop policy if exists "grades update" on public.grades;
-create policy "grades read" on public.grades for select using (true);
-create policy "grades insert" on public.grades for insert with check (true);
-create policy "grades update" on public.grades for update using (true);
+drop policy if exists "grades delete" on public.grades;
+drop policy if exists "students read own grades" on public.grades;
+drop policy if exists "service role inserts grades" on public.grades;
+drop policy if exists "service role updates grades" on public.grades;
+drop policy if exists "service role deletes grades" on public.grades;
+
+-- Authenticated students can only read their own grade rows
+create policy "students read own grades"
+  on public.grades
+  for select
+  to authenticated
+  using (auth.uid()::text = student_id);
+
+-- Only server / service_role can insert, update, or delete grades
+create policy "service role inserts grades"
+  on public.grades
+  for insert
+  to service_role
+  with check (true);
+
+create policy "service role updates grades"
+  on public.grades
+  for update
+  to service_role
+  using (true)
+  with check (true);
+
+create policy "service role deletes grades"
+  on public.grades
+  for delete
+  to service_role
+  using (true);
 
 create or replace function public.get_student_overall_average(p_student_id text)
 returns table (
@@ -26,6 +56,7 @@ returns table (
 )
 language sql
 stable
+security invoker
 as $$
   select
     round(avg(score)::numeric, 2) as overall_average,
@@ -48,6 +79,7 @@ returns table (
 )
 language sql
 stable
+security invoker
 as $$
   select
     course_id,
@@ -64,3 +96,9 @@ as $$
   group by course_id
   order by course_id;
 $$;
+
+revoke all on function public.get_student_overall_average(text) from public, anon;
+grant execute on function public.get_student_overall_average(text) to authenticated, service_role;
+
+revoke all on function public.get_course_grade_distribution(text) from public, anon;
+grant execute on function public.get_course_grade_distribution(text) to authenticated, service_role;
