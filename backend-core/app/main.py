@@ -2,9 +2,13 @@
 Layers: api/ (HTTP routes) -> services/ (business logic) -> data/ (Supabase access).
 """
 import os
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
+from app.api.auth_routes import router as auth_router
+from app.api.profile_routes import router as profile_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
 
@@ -16,6 +20,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/core")
+app.include_router(auth_router, prefix="/api/core")
+app.include_router(profile_router, prefix="/api/core")
+
+
+@app.middleware("http")
+async def private_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/api/core/auth/", "/api/core/profile")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    # Validation must never echo passwords, tokens or protected profile input.
+    return JSONResponse(status_code=422, content={"detail": "הקלט אינו תקין"})
 
 
 @app.get("/health")
