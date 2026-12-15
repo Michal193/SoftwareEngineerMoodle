@@ -40,6 +40,16 @@ def select(table: str, query: str = "select=*") -> list:
     return r.json()
 
 
+def create_assignment(row: dict) -> dict:
+    try:
+        rows = insert("assignments", row)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise SupabaseResponseError("Supabase returned an invalid assignment response")
+    return rows[0]
+
+
 def get_material(material_id: str, course_id: str) -> dict | None:
     query = urlencode({
         "select": "*",
