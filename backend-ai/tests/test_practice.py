@@ -1,12 +1,12 @@
 import asyncio
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 
 from app.api import practice_routes
-from app.data import courses_client, supabase_client
+from app.data import courses_client, practice_repository, supabase_client
 from app.main import app
 from app.services import practice_service
 
@@ -33,6 +33,7 @@ def questions(count):
 @pytest.fixture
 def provider(monkeypatch):
     outbound = []
+    attempts = {}
 
     async def authenticate(token):
         return {"student": STUDENT, "different-student": OTHER_STUDENT}.get(token)
@@ -42,9 +43,36 @@ def provider(monkeypatch):
         count = 10 if "exactly 10 " in prompt else 5
         return json.dumps({"questions": questions(count)}, ensure_ascii=False)
 
-    monkeypatch.setattr(practice_routes, "sessions", practice_service.PracticeSessions())
+    async def create(owner, course_id, topic_id, mode, source, items):
+        assert owner
+        assert (course_id, topic_id, source) == {
+            "demo": ("software", "requirements" if mode == "practice" else None, "demo"),
+            "course": ("c1", "t1", "course"),
+        }[source]
+        attempt_id = uuid4()
+        attempts[attempt_id] = (owner, items)
+        return attempt_id
+
+    async def submit(attempt_id, owner, answers):
+        assert isinstance(attempt_id, UUID)
+        if attempts[attempt_id][0] != owner:
+            raise practice_repository.PracticeNotFound
+        count = len(attempts[attempt_id][1])
+        if len(answers) != count:
+            raise practice_repository.InvalidAnswers
+        return {
+            "correct": count - 2, "percentage": round((count - 2) * 100 / count),
+            "wrongAnswers": [
+                {"studentAnswer": "", "explanation": None},
+                {"correctAnswer": "שתיים", "explanation": "הסבר 1"},
+            ],
+        }
+
+    monkeypatch.setattr(practice_routes, "rate_limiter", practice_service.PracticeRateLimiter())
     monkeypatch.setattr(supabase_client, "verified_user_id", authenticate)
     monkeypatch.setattr(practice_service.ai_service, "generate_text", generate)
+    monkeypatch.setattr(practice_repository, "create_attempt", create)
+    monkeypatch.setattr(practice_repository, "submit_attempt", submit)
     return outbound
 
 
@@ -176,18 +204,55 @@ def test_course_practice_uses_only_authorized_material_for_selected_topic(provid
     asyncio.run(scenario())
 
 
-def test_request_limit_and_practice_expiry_use_server_time():
+def test_request_limit_uses_server_time():
     now = [100.0]
-    sessions = practice_service.PracticeSessions(clock=lambda: now[0])
+    limiter = practice_service.PracticeRateLimiter(clock=lambda: now[0])
     for _ in range(10):
-        sessions.reserve_request(STUDENT)
+        limiter.reserve_request(STUDENT)
     with pytest.raises(practice_service.TooManyRequests):
-        sessions.reserve_request(STUDENT)
+        limiter.reserve_request(STUDENT)
     now[0] += 60
-    sessions.reserve_request(STUDENT)
+    limiter.reserve_request(STUDENT)
 
-    attempt = sessions.create(STUDENT, [practice_service.GeneratedQuestion(**row) for row in questions(5)])
-    assert sessions.grade(attempt["id"], STUDENT, [1] * 5)["wrongAnswers"] == []
-    now[0] += 7200
-    with pytest.raises(practice_service.PracticeNotFound):
-        sessions.grade(attempt["id"], STUDENT, [1] * 5)
+
+def test_missing_practice_storage_never_returns_a_successful_attempt(provider, monkeypatch):
+    async def unavailable(*args):
+        raise practice_repository.PracticeStorageUnavailable
+
+    monkeypatch.setattr(practice_repository, "create_attempt", unavailable)
+
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=PRACTICE)
+        assert response.status_code == 503
+        assert "questions" not in response.json()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("status", "code", "error"), [
+    (403, "PT403", practice_repository.PracticeAccessDenied),
+    (403, "42501", practice_repository.PracticeStorageUnavailable),
+    (404, "PT404", practice_repository.PracticeNotFound),
+    (404, "PGRST202", practice_repository.PracticeStorageUnavailable),
+    (422, "PT422", practice_repository.InvalidAnswers),
+])
+def test_repository_sends_only_the_server_credential(monkeypatch, status, code, error):
+    attempt_id = uuid4()
+
+    def handle(request):
+        assert request.url.path.endswith("/rpc/submit_practice_attempt")
+        assert request.headers["Authorization"] == "Bearer private-practice-key"
+        assert json.loads(request.content) == {
+            "p_attempt_id": str(attempt_id), "p_user_id": str(STUDENT), "p_answers": [1] * 5,
+        }
+        return httpx.Response(status, json={"code": code})
+
+    client_class = httpx.AsyncClient
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_AI_SERVICE_ROLE_KEY", "private-practice-key")
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client_class(
+        transport=httpx.MockTransport(handle), **kw,
+    ))
+    with pytest.raises(error):
+        asyncio.run(practice_repository.submit_attempt(attempt_id, STUDENT, [1] * 5))

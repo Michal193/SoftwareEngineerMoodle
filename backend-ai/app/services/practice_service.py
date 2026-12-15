@@ -1,9 +1,8 @@
 from collections import deque
-from dataclasses import dataclass
 from math import ceil
 from time import monotonic
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
@@ -57,28 +56,11 @@ class PracticeCapacityReached(Exception):
     pass
 
 
-class PracticeNotFound(Exception):
-    pass
-
-
-class InvalidAnswers(Exception):
-    pass
-
-
-@dataclass
-class Attempt:
-    owner: UUID
-    questions: list[GeneratedQuestion]
-    expires_at: float
-    result: dict | None = None
-
-
-class PracticeSessions:
-    """Bounded, private practice sessions for the single-worker demo deployment."""
+class PracticeRateLimiter:
+    """Bounded per-worker limit applied before calling the generation provider."""
 
     def __init__(self, clock=monotonic):
         self._clock = clock
-        self._attempts: dict[UUID, Attempt] = {}
         self._requests: dict[UUID, deque[float]] = {}
 
     def reserve_request(self, owner: UUID) -> None:
@@ -95,46 +77,12 @@ class PracticeSessions:
             raise TooManyRequests(ceil(60 - (now - timestamps[0])))
         timestamps.append(now)
 
-    def create(self, owner: UUID, questions: list[GeneratedQuestion]) -> dict:
-        now = self._clock()
-        for key, attempt in list(self._attempts.items()):
-            if attempt.expires_at <= now:
-                del self._attempts[key]
-        if len(self._attempts) >= 1000:
-            raise PracticeCapacityReached
-        attempt_id = uuid4()
-        self._attempts[attempt_id] = Attempt(owner, questions, now + 7200)
-        return {
-            "id": attempt_id,
-            "questions": [
-                {"id": index, "question": item.question, "options": item.options}
-                for index, item in enumerate(questions)
-            ],
-        }
 
-    def grade(self, attempt_id: UUID, owner: UUID, answers: list[int | None]) -> dict:
-        attempt = self._attempts.get(attempt_id)
-        if attempt is None or attempt.owner != owner or attempt.expires_at <= self._clock():
-            raise PracticeNotFound
-        if attempt.result is not None:
-            return attempt.result
-        if len(answers) != len(attempt.questions):
-            raise InvalidAnswers
-        wrong_answers = []
-        for index, (question, answer) in enumerate(zip(attempt.questions, answers)):
-            if answer == question.correct_option:
-                continue
-            wrong_answers.append({
-                "questionId": index,
-                "questionText": question.question,
-                "studentAnswer": "" if answer is None else question.options[answer],
-                "correctAnswer": question.options[question.correct_option],
-                "explanation": question.explanation,
-            })
-        count = len(attempt.questions)
-        correct = count - len(wrong_answers)
-        attempt.result = {
-            "correct": correct, "total": count, "percentage": round(correct * 100 / count),
-            "wrongAnswers": wrong_answers,
-        }
-        return attempt.result
+def public_attempt(attempt_id: UUID, questions: list[GeneratedQuestion]) -> dict:
+    return {
+        "id": attempt_id,
+        "questions": [
+            {"id": index, "question": item.question, "options": item.options}
+            for index, item in enumerate(questions)
+        ],
+    }

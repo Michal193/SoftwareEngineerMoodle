@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.student_content import Token
-from app.data import supabase_client
+from app.data import practice_repository, supabase_client
 from app.services import practice_service as service
 from app.services.practice_catalog import DEMO_COURSES
 from app.services import practice_materials
 
 router = APIRouter(prefix="/practice", tags=["practice"])
-sessions = service.PracticeSessions()
+rate_limiter = service.PracticeRateLimiter()
 
 
 async def require_principal(token: Token) -> UUID:
@@ -62,20 +62,28 @@ async def start_practice(body: StartPractice, owner: Principal, token: Token, re
         raise HTTPException(422, "A topic is required for practice")
     demo_source = get_demo_source(body) if body.source == "demo" else None
     try:
-        sessions.reserve_request(owner)
+        rate_limiter.reserve_request(owner)
         async with asyncio.timeout(29):
             source = demo_source
             if source is None:
                 source = await practice_materials.source_text(body.course_id, body.topic_id, token)
             questions = await service.generate_questions(source, service.QUESTION_COUNTS[body.mode])
+        attempt_id = await practice_repository.create_attempt(
+            owner, body.course_id, body.topic_id, body.mode, body.source,
+            [question.model_dump() for question in questions],
+        )
         response.headers["Cache-Control"] = "private, no-store"
-        return sessions.create(owner, questions)
+        return service.public_attempt(attempt_id, questions)
     except service.TooManyRequests as error:
         raise HTTPException(
             429, "Too many practice requests", headers={"Retry-After": str(error.retry_after)},
         ) from None
     except service.PracticeCapacityReached:
         raise HTTPException(503, "Practice service busy") from None
+    except practice_repository.PracticeAccessDenied:
+        raise HTTPException(403, "Course practice unavailable") from None
+    except practice_repository.PracticeStorageUnavailable:
+        raise HTTPException(503, "Practice storage unavailable") from None
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Practice generation timed out") from None
     except practice_materials.NoPracticeMaterial:
@@ -103,10 +111,12 @@ async def submit_practice(
     attempt_id: UUID, body: SubmitPractice, owner: Principal, response: Response,
 ):
     try:
-        result = sessions.grade(attempt_id, owner, body.answers)
-    except service.PracticeNotFound:
+        result = await practice_repository.submit_attempt(attempt_id, owner, body.answers)
+    except practice_repository.PracticeNotFound:
         raise HTTPException(404, "Practice session not found") from None
-    except service.InvalidAnswers:
+    except practice_repository.InvalidAnswers:
         raise HTTPException(422, "Answer count does not match the question count") from None
+    except practice_repository.PracticeStorageUnavailable:
+        raise HTTPException(503, "Practice storage unavailable") from None
     response.headers["Cache-Control"] = "private, no-store"
     return result

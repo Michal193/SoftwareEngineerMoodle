@@ -128,6 +128,7 @@ services:
       - GOOGLE_AI_KEY=${GOOGLE_AI_KEY}
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
+      - SUPABASE_AI_SERVICE_ROLE_KEY=${SUPABASE_AI_SERVICE_ROLE_KEY:-}
     depends_on:
       - backend-core
     networks:
