@@ -5,16 +5,20 @@ from fastapi.testclient import TestClient
 from app.api import routes
 from app.data import supabase_client
 from app.main import app
+from app.services import authorization_service
 
 client = TestClient(app)
+_authenticate_lecturer = authorization_service.authenticate_lecturer
 
 
 def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_error=None):
     stored_rows = []
     uploads = []
     deletions = []
+    supabase_calls = []
 
     def select(table, query="select=*"):
+        supabase_calls.append(("select", table))
         if table == "topics":
             return topics or []
         if table == "materials":
@@ -22,11 +26,13 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
         raise AssertionError(f"Unexpected table: {table}")
 
     def upload_storage_object(bucket, path, content, content_type):
+        supabase_calls.append(("upload_storage_object", bucket))
         if storage_error:
             raise storage_error
         uploads.append((bucket, path, content, content_type))
 
     def insert(table, row):
+        supabase_calls.append(("insert", table))
         if insert_error:
             raise insert_error
         assert table == "materials"
@@ -34,25 +40,41 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
         return [row]
 
     def delete_storage_object(bucket, path):
+        supabase_calls.append(("delete_storage_object", bucket))
         deletions.append((bucket, path))
 
+    monkeypatch.setattr(
+        authorization_service,
+        "authenticate_lecturer",
+        lambda authorization: authorization_service.LecturerPrincipal(
+            lecturer_id="lecturer-1",
+            access_token="lecturer-token",
+        ),
+    )
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_course_lecturer",
+        lambda lecturer_id, course_id: True,
+    )
     monkeypatch.setattr(supabase_client, "select", select)
     monkeypatch.setattr(supabase_client, "upload_storage_object", upload_storage_object)
     monkeypatch.setattr(supabase_client, "insert", insert)
     monkeypatch.setattr(supabase_client, "delete_storage_object", delete_storage_object)
-    return stored_rows, uploads, deletions
+    return stored_rows, uploads, deletions, supabase_calls
 
 
 def post_pdf(course_id="course-1", content=b"%PDF-1.7\n", **kwargs):
+    headers = kwargs.pop("headers", {"Authorization": "Bearer lecturer-token"})
     return client.post(
         f"/api/courses/{course_id}/materials",
         data={"title": "Lecture notes", **kwargs.pop("data", {})},
         files={"file": kwargs.pop("file", ("notes.pdf", content, "application/pdf"))},
+        headers=headers,
     )
 
 
 def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
-    stored_rows, uploads, _ = install_supabase_mocks(monkeypatch)
+    stored_rows, uploads, _, _ = install_supabase_mocks(monkeypatch)
 
     response = post_pdf(course_id="not-checked-here")
 
@@ -69,8 +91,63 @@ def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
     assert stored_rows[0]["file_size_bytes"] == len(b"%PDF-1.7\n")
 
 
+@pytest.mark.parametrize(
+    ("failure", "expected_status"),
+    [
+        ("unauthenticated", 401),
+        ("identity_provider", 503),
+        ("lecturer_provider", 503),
+        ("not_course_lecturer", 403),
+    ],
+)
+def test_upload_rejects_unauthorized_caller_before_supabase(
+    monkeypatch, failure, expected_status
+):
+    _, _, _, supabase_calls = install_supabase_mocks(monkeypatch)
+
+    def authenticate_lecturer(authorization):
+        if failure == "unauthenticated":
+            raise authorization_service.LecturerAuthenticationRequired
+        if failure == "identity_provider":
+            raise authorization_service.LecturerAuthenticationUnavailable
+        return authorization_service.LecturerPrincipal(
+            lecturer_id="user-1",
+            access_token="user-token",
+        )
+
+    def verify_course_lecturer(lecturer_id, course_id):
+        if failure == "lecturer_provider":
+            raise authorization_service.LecturerAuthorizationUnavailable
+        return failure != "not_course_lecturer"
+
+    monkeypatch.setattr(
+        authorization_service,
+        "authenticate_lecturer",
+        authenticate_lecturer,
+    )
+    if failure == "unauthenticated":
+        monkeypatch.setattr(
+            authorization_service,
+            "authenticate_lecturer",
+            _authenticate_lecturer,
+        )
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_course_lecturer",
+        verify_course_lecturer,
+    )
+
+    headers = {} if failure == "unauthenticated" else {
+        "Authorization": "Bearer user-token",
+    }
+    response = post_pdf(headers=headers)
+
+    assert response.status_code == expected_status
+    assert supabase_calls == []
+
+
 def test_uploaded_material_appears_in_course_list(monkeypatch):
-    stored_rows, _, _ = install_supabase_mocks(monkeypatch)
+    stored_rows, _, _, _ = install_supabase_mocks(monkeypatch)
     upload_response = post_pdf()
     assert upload_response.status_code == 201
 
@@ -91,7 +168,7 @@ def test_upload_accepts_file_at_configured_size_limit(monkeypatch):
 
 def test_upload_rejects_file_over_size_limit(monkeypatch):
     monkeypatch.setattr(routes, "MAX_FILE_SIZE", 4)
-    _, uploads, _ = install_supabase_mocks(monkeypatch)
+    _, uploads, _, _ = install_supabase_mocks(monkeypatch)
 
     response = post_pdf(content=b"12345")
 
@@ -101,7 +178,7 @@ def test_upload_rejects_file_over_size_limit(monkeypatch):
 
 
 def test_upload_rejects_empty_file(monkeypatch):
-    _, uploads, _ = install_supabase_mocks(monkeypatch)
+    _, uploads, _, _ = install_supabase_mocks(monkeypatch)
 
     response = post_pdf(content=b"")
 
@@ -111,7 +188,7 @@ def test_upload_rejects_empty_file(monkeypatch):
 
 
 def test_upload_rejects_empty_title(monkeypatch):
-    _, uploads, _ = install_supabase_mocks(monkeypatch)
+    _, uploads, _, _ = install_supabase_mocks(monkeypatch)
 
     response = client.post(
         "/api/courses/course-1/materials",
@@ -158,7 +235,7 @@ def test_upload_accepts_allowlisted_file_types(monkeypatch, filename, content_ty
 
 
 def test_upload_accepts_topic_belonging_to_course(monkeypatch):
-    stored_rows, _, _ = install_supabase_mocks(
+    stored_rows, _, _, _ = install_supabase_mocks(
         monkeypatch,
         topics=[{"id": "topic-1"}],
     )
@@ -179,7 +256,7 @@ def test_upload_accepts_topic_belonging_to_course(monkeypatch):
 def test_upload_rejects_disallowed_or_mismatched_file_type(
     monkeypatch, filename, content_type
 ):
-    _, uploads, _ = install_supabase_mocks(monkeypatch)
+    _, uploads, _, _ = install_supabase_mocks(monkeypatch)
 
     response = post_pdf(
         file=(filename, b"file bytes", content_type),
@@ -190,7 +267,7 @@ def test_upload_rejects_disallowed_or_mismatched_file_type(
 
 
 def test_upload_rejects_blank_course_id(monkeypatch):
-    _, uploads, _ = install_supabase_mocks(monkeypatch)
+    _, uploads, _, _ = install_supabase_mocks(monkeypatch)
 
     response = post_pdf(course_id="%20")
 
@@ -199,7 +276,7 @@ def test_upload_rejects_blank_course_id(monkeypatch):
 
 
 def test_upload_rejects_topic_from_another_course(monkeypatch):
-    _, uploads, _ = install_supabase_mocks(monkeypatch, topics=[])
+    _, uploads, _, _ = install_supabase_mocks(monkeypatch, topics=[])
 
     response = post_pdf(data={"topic_id": "topic-other-course"})
 
@@ -212,7 +289,7 @@ def test_storage_failure_does_not_create_metadata(monkeypatch):
         "storage unavailable",
         request=httpx.Request("POST", "https://supabase.example/storage"),
     )
-    stored_rows, _, _ = install_supabase_mocks(monkeypatch, storage_error=error)
+    stored_rows, _, _, _ = install_supabase_mocks(monkeypatch, storage_error=error)
 
     response = post_pdf()
 
@@ -225,7 +302,7 @@ def test_metadata_failure_removes_uploaded_object(monkeypatch):
         "database unavailable",
         request=httpx.Request("POST", "https://supabase.example/rest/v1/materials"),
     )
-    stored_rows, uploads, deletions = install_supabase_mocks(
+    stored_rows, uploads, deletions, _ = install_supabase_mocks(
         monkeypatch,
         insert_error=error,
     )

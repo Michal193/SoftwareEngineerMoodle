@@ -1,12 +1,15 @@
 """Business logic for course topics and learning materials."""
 
 from datetime import datetime, timezone
+from pathlib import PurePosixPath
 from urllib.parse import urlencode
 from uuid import uuid4
 
 from app.data import supabase_client
+from app.services import authorization_service
 
 MATERIALS_BUCKET = "course-materials"
+MATERIAL_DOWNLOAD_TTL_SECONDS = 300
 
 
 class TopicNotFound(Exception):
@@ -14,6 +17,18 @@ class TopicNotFound(Exception):
 
 
 class MaterialUploadError(ValueError):
+    pass
+
+
+class MaterialNotFound(Exception):
+    pass
+
+
+class InvalidMaterialPath(Exception):
+    pass
+
+
+class StudentNotEnrolled(Exception):
     pass
 
 
@@ -50,7 +65,12 @@ def upload_material(
     file_name: str,
     content_type: str,
     content: bytes,
+    authorization: str | None,
 ) -> dict:
+    lecturer = authorization_service.authenticate_lecturer(authorization)
+    if authorization_service.verify_course_lecturer(lecturer.lecturer_id, course_id) is not True:
+        raise authorization_service.CourseLecturerForbidden
+
     clean_course_id = course_id.strip()
     clean_title = title.strip()
     if not clean_course_id:
@@ -107,3 +127,45 @@ def upload_material(
             ) from cleanup_error
         raise
     return rows[0]
+
+
+def create_material_download(
+    course_id: str,
+    material_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> dict:
+    if authorization_service.verify_student_enrollment(student.student_id, course_id) is not True:
+        raise StudentNotEnrolled
+
+    material = supabase_client.get_material(material_id, course_id)
+    if material is None:
+        raise MaterialNotFound
+
+    storage_path = material.get("storage_path") or material.get("file_path")
+    if not isinstance(storage_path, str) or not storage_path or storage_path != storage_path.strip():
+        raise InvalidMaterialPath
+
+    path_segments = storage_path.split("/")
+    if (
+        storage_path.startswith("/")
+        or "\\" in storage_path
+        or any(segment in ("", ".", "..") for segment in path_segments)
+        or path_segments[0] == "course-materials"
+    ):
+        raise InvalidMaterialPath
+
+    file_name = material.get("file_name") or material.get("name") or PurePosixPath(storage_path).name
+    if not isinstance(file_name, str) or not file_name.strip():
+        raise InvalidMaterialPath
+
+    expires_in = MATERIAL_DOWNLOAD_TTL_SECONDS
+    download_url = supabase_client.create_signed_material_url(
+        storage_path,
+        expires_in,
+        student.access_token,
+    )
+    return {
+        "download_url": download_url,
+        "file_name": file_name,
+        "expires_in": expires_in,
+    }
