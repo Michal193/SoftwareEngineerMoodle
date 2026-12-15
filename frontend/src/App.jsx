@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
 import AISummary from './features/ai/AISummary.jsx'
-import { useEffect, useState } from 'react'
-import { SERVICES } from './api.js'
-import AISummary from './features/ai/AISummary.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
@@ -65,8 +62,8 @@ export default function App() {
         <ul>{rows.map(r => <li key={r.id}>{r.author}: {r.message} ({new Date(r.created_at).toLocaleString('he-IL')})</li>)}</ul>
       </section>
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
-       <AISummary />
-       <GradeDashboard />
+      <AISummary />
+      <GradeDashboard />
     </main>
   )
 }
