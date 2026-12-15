@@ -13,9 +13,29 @@ create index if not exists idx_tasks_student_course
   on public.tasks (student_id, course_id);
 
 alter table public.tasks enable row level security;
+
 drop policy if exists "tasks read" on public.tasks;
 drop policy if exists "tasks insert" on public.tasks;
 drop policy if exists "tasks update" on public.tasks;
-create policy "tasks read" on public.tasks for select using (true);
-create policy "tasks insert" on public.tasks for insert with check (true);
-create policy "tasks update" on public.tasks for update using (true);
+drop policy if exists "tasks delete" on public.tasks;
+drop policy if exists "tasks select own" on public.tasks;
+drop policy if exists "tasks insert own" on public.tasks;
+drop policy if exists "tasks update own" on public.tasks;
+drop policy if exists "tasks delete own" on public.tasks;
+
+create policy "tasks select own"
+  on public.tasks for select
+  using (auth.uid()::text = student_id);
+
+create policy "tasks insert own"
+  on public.tasks for insert
+  with check (auth.uid()::text = student_id);
+
+create policy "tasks update own"
+  on public.tasks for update
+  using (auth.uid()::text = student_id)
+  with check (auth.uid()::text = student_id);
+
+create policy "tasks delete own"
+  on public.tasks for delete
+  using (auth.uid()::text = student_id);
