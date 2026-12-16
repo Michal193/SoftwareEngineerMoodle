@@ -1,0 +1,61 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import AIPractice from './AIPractice.jsx'
+
+const catalog = [{
+  id: 'software',
+  title: 'הנדסת תוכנה',
+  topics: [{ id: 'requirements', title: 'דרישות ובדיקות' }],
+}]
+const questions = Array.from({ length: 10 }, (_, id) => ({
+  id, question: `שאלת מבחן ${id}`, options: ['אפשרות א', 'אפשרות ב'],
+}))
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('starts an exam, keeps answers while navigating and displays private results', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(catalog))
+    .mockResolvedValueOnce(Response.json({ id: 'exam-1', questions }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({
+      correct: 1, total: 10, percentage: 10,
+      wrongAnswers: [{
+        questionId: 1, questionText: 'שאלת מבחן 1', studentAnswer: '',
+        correctAnswer: 'אפשרות א', explanation: 'הסבר מהחומר',
+      }],
+    }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<AIPractice session={{ access_token: 'student' }} onSessionExpired={vi.fn()} />)
+  await screen.findByRole('option', { name: 'הנדסת תוכנה' })
+  fireEvent.change(screen.getByLabelText('סוג התרגול'), { target: { value: 'exam' } })
+  fireEvent.change(screen.getByLabelText('קורס'), { target: { value: 'software' } })
+  fireEvent.click(screen.getByRole('button', { name: 'יצירת שאלות' }))
+  fireEvent.click(await screen.findByRole('radio', { name: 'אפשרות ב' }))
+  fireEvent.click(screen.getByRole('button', { name: 'שאלה הבאה' }))
+  expect(screen.getByText('שאלה 2 מתוך 10')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'שאלה קודמת' }))
+  expect(screen.getByRole('radio', { name: 'אפשרות ב' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'הגשת תשובות' }))
+  expect(await screen.findByText('1 מתוך 10 תשובות נכונות · 10%')).toBeVisible()
+  expect(screen.getByText('הסבר מהחומר')).toBeVisible()
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    course_id: 'software', topic_id: null, mode: 'exam',
+  })
+  expect(JSON.parse(fetcher.mock.calls[2][1].body).answers).toEqual([1, ...Array(9).fill(null)])
+})
+
+it('displays rate limiting during topic practice and allows retry', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(catalog))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<AIPractice session={{ access_token: 'student' }} onSessionExpired={vi.fn()} />)
+  await screen.findByRole('option', { name: 'הנדסת תוכנה' })
+  fireEvent.change(screen.getByLabelText('קורס'), { target: { value: 'software' } })
+  const button = screen.getByRole('button', { name: 'יצירת שאלות' })
+  expect(button).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('נושא'), { target: { value: 'requirements' } })
+  fireEvent.click(button)
+  expect(await screen.findByRole('alert')).toHaveTextContent('מגבלת בקשות התרגול')
+  expect(button).toBeEnabled()
+})

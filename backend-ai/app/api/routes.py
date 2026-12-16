@@ -1,11 +1,12 @@
+import asyncio
 
-from fastapi import APIRouter, Header, HTTPException, Path
-from pydantic import BaseModel
-from app.data import submission_repository
-from app.data.supabase_client import SupabaseNotConfigured
-from app.services import ai_service, submission_service
-from app.services.ai_service import DetailLevel
 import httpx
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+from app.api.student_content import Token
+from app.data import courses_client
+from app.services import ai_service
+from app.services.ai_service import DetailLevel
 
 router = APIRouter()
 
@@ -20,6 +21,12 @@ class SummaryRequest(BaseModel):
     detail_level: DetailLevel = "detailed"
 
 
+class CourseSummaryRequest(BaseModel):
+    course_id: str = Field(min_length=1, max_length=100)
+    material_id: str = Field(min_length=1, max_length=100)
+    detail_level: DetailLevel = "detailed"
+
+
 @router.post("/summary")
 async def create_summary(request: SummaryRequest):
     if not request.text.strip():
@@ -28,11 +35,16 @@ async def create_summary(request: SummaryRequest):
             detail="Text cannot be empty"
         )
 
+    return await summarize(request.text, request.detail_level)
+
+
+async def summarize(text: str, detail_level: DetailLevel):
     try:
-        summary = await ai_service.generate_summary(request.text, request.detail_level)
+        async with asyncio.timeout(29):
+            summary = await ai_service.generate_summary(text, detail_level)
         return {"summary": summary}
 
-    except httpx.TimeoutException:
+    except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(
             status_code=504,
             detail="AI service timeout"
@@ -45,40 +57,23 @@ async def create_summary(request: SummaryRequest):
         )
 
 
-@router.post("/submissions/{submission_id}/prepare")
-def prepare_submission(
-    submission_id: str = Path(pattern=r"^[A-Za-z0-9-]{1,64}$"),
-    authorization: str = Header(default=""),
-):
-    """Task 141: get the submitted file and prepare it for analysis.
-
-    The text itself is not returned: it stays on the server.
-    """
-    scheme, _, token = authorization.partition(" ")
-    token = token.strip() if scheme.lower() == "bearer" else ""
-
+@router.post("/summary/course")
+async def create_course_summary(request: CourseSummaryRequest, token: Token):
     try:
-        prepared = submission_service.prepare_submission(submission_id, token)
-    except submission_service.NotAuthenticated:
-        raise HTTPException(status_code=401, detail="Authentication required")
-    except (submission_service.NotAllowed, submission_repository.SubmissionForbidden):
-        raise HTTPException(status_code=403, detail="Not allowed to review this submission")
-    except submission_repository.SubmissionNotFound:
-        raise HTTPException(status_code=404, detail="Submission not found")
-    except submission_service.FileTooLarge:
-        raise HTTPException(status_code=413, detail="File is too large to analyze")
-    except submission_service.UnsupportedFile:
-        raise HTTPException(status_code=415, detail="Unsupported file type. Use txt, docx or pdf")
-    except submission_service.UnreadableFile:
-        raise HTTPException(status_code=422, detail="The file is empty or cannot be read")
-    except SupabaseNotConfigured:
-        raise HTTPException(status_code=503, detail="Database is not configured")
-    except httpx.HTTPError:
-        raise HTTPException(status_code=502, detail="Failed to retrieve the submission")
-
-    return {
-        "submissionId": submission_id,
-        "fileName": prepared["file_name"],
-        "characters": len(prepared["text"]),
-        "status": "ready",
-    }
+        async with asyncio.timeout(29):
+            data = await courses_client.get(
+                courses_client.material_url(request.course_id, request.material_id), token,
+            )
+            text = data["text"]
+            if not isinstance(text, str) or not text.strip() or len(text) > 50000:
+                raise ValueError("Invalid learning material")
+            return await summarize(text, request.detail_level)
+    except (TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, "AI service timeout") from None
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        if status in (401, 403, 404, 413, 415, 422):
+            raise HTTPException(status, "Course material cannot be summarized") from None
+        raise HTTPException(503, "Course materials unavailable") from None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise HTTPException(503, "Course materials unavailable") from None

@@ -3,13 +3,16 @@
 Nothing is saved or changed, and nothing is sent to the AI here. Before any AI
 call the text must go through the anonymization of task 142.
 """
+import asyncio
 import io
 import zipfile
 from xml.etree import ElementTree
 
 from pypdf import PdfReader
 
-from app.data import auth_client, submission_repository
+import httpx
+
+from app.data import submission_repository, supabase_client
 
 ALLOWED_ROLES = {"teaching_assistant", "lecturer", "admin"}
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -39,11 +42,19 @@ class UnreadableFile(Exception):
 
 def check_reviewer(token: str) -> None:
     """Only a teaching assistant, lecturer or admin may start a review."""
-    user = auth_client.get_user(token) if token else None
-    if not user or not user.get("id"):
+    user_id = asyncio.run(supabase_client.verified_user_id(token))
+    if user_id is None:
         raise NotAuthenticated()
     # The role comes from Core (public.profiles), never from the token's metadata.
-    profile = auth_client.get_profile(token, str(user["id"]))
+    try:
+        rows = supabase_client.select_as_user("profiles", token, {
+            "select": "role,status", "id": f"eq.{user_id}", "limit": 1,
+        })
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 401:
+            raise NotAuthenticated() from None
+        raise
+    profile = rows[0] if len(rows) == 1 and isinstance(rows[0], dict) else None
     if not profile or profile.get("status") != "active" or profile.get("role") not in ALLOWED_ROLES:
         raise NotAllowed()
 
