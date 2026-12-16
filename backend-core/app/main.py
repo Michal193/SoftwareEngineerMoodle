@@ -1,14 +1,32 @@
 """backend-core - Core & User Management.
 Layers: api/ (HTTP routes) -> services/ (business logic) -> data/ (Supabase access).
 """
+import asyncio
 import os
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
+from app.api.auth_routes import router as auth_router
+from app.api.profile_routes import router as profile_router
+from app.services import backup_scheduler
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
 
-app = FastAPI(title="backend-core", description="Core & User Management")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start background jobs when the server starts, stop them when it stops."""
+    task = asyncio.create_task(backup_scheduler.backup_loop()) if backup_scheduler.is_enabled() else None
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="backend-core", description="Core & User Management", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -16,6 +34,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/core")
+app.include_router(auth_router, prefix="/api/core")
+app.include_router(profile_router, prefix="/api/core")
+
+
+@app.middleware("http")
+async def private_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/api/core/auth/", "/api/core/profile")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    # Validation must never echo passwords, tokens or protected profile input.
+    return JSONResponse(status_code=422, content={"detail": "הקלט אינו תקין"})
 
 
 @app.get("/health")
