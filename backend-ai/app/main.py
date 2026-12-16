@@ -5,6 +5,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
+from app.api.saved_summaries import router as saved_summaries_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-ai")
 
@@ -16,6 +17,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/ai")
+app.include_router(saved_summaries_router, prefix="/api/ai")
 
 
 @app.get("/health")
