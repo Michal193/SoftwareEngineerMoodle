@@ -1,0 +1,53 @@
+// #238: the dashboard shown right after login. It depends only on session.user.role,
+// and lists only the screens that role is allowed to open.
+// `screen` values are the ones App.jsx already knows.
+export const ROLE_DASHBOARDS = {
+  student: {
+    title: 'לוח בקרה – סטודנט',
+    items: [
+      ['grades', 'לוח ציונים'],
+      ['summary', 'סיכום חומר לימודי'],
+      ['saved-summaries', 'סיכומים שמורים'],
+      ['practice', 'תרגול וסימולציה'],
+      ['suggestions', 'משוב על מטלות'],
+      ['assignments', 'מטלות קורס'],
+      ['student-tasks', 'רשימת המשימות שלי'],
+      ['profile', 'הפרופיל שלי'],
+    ],
+  },
+  lecturer: {
+    title: 'לוח בקרה – מרצה',
+    items: [['assignments', 'מטלות קורס'], ['profile', 'הפרופיל שלי']],
+  },
+  teaching_assistant: {
+    title: 'לוח בקרה – מתרגל',
+    items: [['assignments', 'מטלות קורס'], ['profile', 'הפרופיל שלי']],
+  },
+  admin: {
+    title: 'לוח בקרה – אדמין',
+    items: [['profile', 'הפרופיל שלי']],
+  },
+}
+
+export default function RoleDashboard({ session, onNavigate, onSignOut }) {
+  const dashboard = ROLE_DASHBOARDS[session.user.role]
+
+  // Never guess a default role (same rule as the backend, #237).
+  if (!dashboard) {
+    return <main>
+      <h1>עמוד הבית</h1>
+      <p role="alert">לא זוהה תפקיד לחשבון. יש לפנות למנהל המערכת.</p>
+      <button onClick={onSignOut}>סיום ההתחברות במסך זה</button>
+    </main>
+  }
+
+  return <main>
+    <h1>{dashboard.title}</h1>
+    <p>שלום {session.user.username}, התחברת בהצלחה.</p>
+    <ul>
+      {dashboard.items.map(([screen, label]) =>
+        <li key={screen}><button onClick={() => onNavigate(screen)}>{label}</button></li>)}
+    </ul>
+    <button onClick={onSignOut}>סיום ההתחברות במסך זה</button>
+  </main>
+}

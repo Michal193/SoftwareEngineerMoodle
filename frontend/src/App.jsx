@@ -10,6 +10,7 @@ import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
+import RoleDashboard from './features/core/RoleDashboard.jsx'
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -69,9 +70,8 @@ export default function App() {
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
-      <main><AssignmentDashboard token={session.access_token} /></main> : session ? <main>
-      <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
-      <button onClick={endSession}>סיום ההתחברות במסך זה</button>
-    </main> : <LoginForm onLogin={setSession} />}
+      <main><AssignmentDashboard token={session.access_token} /></main> : session ?
+      <RoleDashboard session={session} onNavigate={navigate} onSignOut={endSession} /> :
+      <LoginForm onLogin={setSession} />}
   </div>
 }
