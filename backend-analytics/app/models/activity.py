@@ -34,3 +34,16 @@ class ActivityLog(BaseModel):
     activity_type: ActivityType
     metadata: Optional[dict[str, Any]] = None
     created_at: datetime
+
+
+class MaterialEngagementMetric(BaseModel):
+    material_id: str
+    material_title: Optional[str] = None
+    unique_viewers: int
+    total_views: int
+    average_dwell_seconds: float
+
+
+class CourseEngagementSummary(BaseModel):
+    course_id: str
+    materials: list[MaterialEngagementMetric]

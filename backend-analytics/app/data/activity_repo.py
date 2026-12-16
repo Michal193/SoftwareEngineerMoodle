@@ -1,3 +1,4 @@
+from urllib.parse import quote
 from typing import Any, Optional
 
 from app.data import supabase_client
@@ -8,6 +9,26 @@ ACTIVITY_LOGS_TABLE = "student_activity_logs"
 
 class ActivityLogPersistenceError(Exception):
     pass
+
+
+def list_course_activity(
+    course_id: str,
+    user_token: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    encoded_course_id = quote(course_id, safe="")
+    rows = supabase_client.select(
+        ACTIVITY_LOGS_TABLE,
+        query=(
+            "select=student_id,material_id,activity_type,metadata"
+            f"&course_id=eq.{encoded_course_id}"
+        ),
+        user_token=user_token,
+    )
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ActivityLogPersistenceError(
+            "Supabase returned an invalid activity log response"
+        )
+    return rows
 
 
 def insert_activity_log(
