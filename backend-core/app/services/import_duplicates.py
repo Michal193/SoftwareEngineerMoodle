@@ -37,27 +37,44 @@ def normalize_national_id(raw: str) -> str:
     return value
 
 
-def find_duplicates(rows: list[dict], existing_ids: set[str]) -> dict[int, Duplicate]:
+def find_duplicates(rows: list[dict], existing_ids: set[str],
+                    valid_rows: set[int] | None = None) -> dict[int, Duplicate]:
     """Return {row_number: Duplicate} for every row that must be skipped.
 
     rows: [{"row_number": 2, "national_id": "908301666"}, ...] with IDs
-          already normalized (normalize_national_id).
+          already normalized (normalize_national_id). Rows whose ID itself is
+          invalid should not be passed (there is nothing to compare).
     existing_ids: national IDs that are already in the system.
+    valid_rows: row numbers that passed validation (Shira's check, AB#205).
+          None means all rows are valid.
 
-    The FIRST time an ID appears in the file it is kept; later rows with the
-    same ID are duplicates. If the ID already exists in the system, every row
-    with it is skipped.
+    Which row is kept when an ID appears more than once in the file
+    (decided with Shira, CSV-contract.md):
+      the first VALID row with that ID is kept, so an error in another row
+      never blocks a person who has a correct row. Only if every row with that
+      ID has an error, the first row in the file counts as the original.
+    If the ID already exists in the system, every row with it is a duplicate.
+    A row with an error that is also a duplicate stays "rejected"; the caller
+    adds the duplicate reason to its list of problems.
     """
-    duplicates: dict[int, Duplicate] = {}
-    first_seen: dict[str, int] = {}   # national_id -> first row number with it
+    if valid_rows is None:
+        valid_rows = {row["row_number"] for row in rows}
 
+    # The row we keep for each ID: the first valid one, else the first one
+    kept: dict[str, int] = {}
+    for row in rows:
+        national_id, row_number = row["national_id"], row["row_number"]
+        if row_number in valid_rows and (
+                national_id not in kept or kept[national_id] not in valid_rows):
+            kept[national_id] = row_number
+        kept.setdefault(national_id, row_number)
+
+    duplicates: dict[int, Duplicate] = {}
     for row in rows:
         row_number, national_id = row["row_number"], row["national_id"]
         if national_id in existing_ids:
             duplicates[row_number] = Duplicate(row_number, national_id, EXISTS_IN_SYSTEM)
-        elif national_id in first_seen:
+        elif kept[national_id] != row_number:
             duplicates[row_number] = Duplicate(
-                row_number, national_id, DUPLICATE_IN_FILE, first_row=first_seen[national_id])
-        else:
-            first_seen[national_id] = row_number
+                row_number, national_id, DUPLICATE_IN_FILE, first_row=kept[national_id])
     return duplicates

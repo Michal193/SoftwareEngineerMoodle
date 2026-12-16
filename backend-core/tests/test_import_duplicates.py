@@ -76,6 +76,36 @@ def test_leading_zero_and_full_id_are_the_same_person():
     assert find_duplicates(rows, existing_ids=set())[3].first_row == 2
 
 
+# ---------- which row is kept when one row has an error (decided with Shira) ----------
+
+def test_valid_row_is_kept_even_if_an_earlier_row_with_the_same_id_has_an_error():
+    rows = [{"row_number": 3, "national_id": "131860918"},    # bad email -> rejected
+            {"row_number": 11, "national_id": "131860918"}]   # valid
+    result = find_duplicates(rows, existing_ids=set(), valid_rows={11})
+    assert list(result) == [3]                     # row 11 is imported
+    assert result[3].reason == DUPLICATE_IN_FILE and result[3].first_row == 11
+
+
+def test_first_valid_row_wins_among_several():
+    rows = [{"row_number": n, "national_id": "131860918"} for n in (2, 5, 9)]
+    result = find_duplicates(rows, existing_ids=set(), valid_rows={5, 9})
+    assert sorted(result) == [2, 9]
+    assert result[2].first_row == 5 and result[9].first_row == 5
+
+
+def test_if_every_row_has_an_error_the_first_row_is_the_original():
+    rows = [{"row_number": 2, "national_id": "131860918"},
+            {"row_number": 4, "national_id": "131860918"}]
+    result = find_duplicates(rows, existing_ids=set(), valid_rows=set())
+    assert list(result) == [4] and result[4].first_row == 2
+
+
+def test_row_with_error_that_exists_in_system_is_still_reported_as_existing():
+    rows = [{"row_number": 12, "national_id": "757491188"}]
+    result = find_duplicates(rows, existing_ids={"757491188"}, valid_rows=set())
+    assert result[12].reason == EXISTS_IN_SYSTEM   # caller adds it to the row's errors
+
+
 # ---------- Shira's fixtures ----------
 
 def test_fixture_skips_exactly_the_expected_rows():
