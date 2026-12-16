@@ -11,6 +11,7 @@ import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
+import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -55,6 +56,7 @@ export default function App() {
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
     {notice && <p role="status">{notice}</p>}
+    <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
     {screen === 'grades' && session?.user.role === 'student' ?
       <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
       screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
@@ -73,5 +75,6 @@ export default function App() {
       <main><AssignmentDashboard token={session.access_token} /></main> : session ?
       <RoleDashboard session={session} onNavigate={navigate} onSignOut={endSession} /> :
       <LoginForm onLogin={setSession} />}
+    </ProtectedRoute>
   </div>
 }
