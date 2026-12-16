@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
 import AISummary from './features/ai/AISummary.jsx'
+import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -62,6 +63,8 @@ export default function App() {
       </section>
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
        <AISummary />
+      {/* // TODO: replace temporary lecturer view with Team Core role routing. */}
+      <AssignmentSubmissionsSection />
     </main>
   )
 }
