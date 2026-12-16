@@ -4,6 +4,7 @@ import json
 
 from fastapi.testclient import TestClient
 
+from app import backup_cli
 from app.main import app
 from app.services import backup_service
 
@@ -41,35 +42,27 @@ def test_exactly_one_full_page_stops(monkeypatch):
     assert len(backup_service.read_all_rows("full_page")) == 1000
 
 
-def test_manual_backup_is_disabled_by_default(monkeypatch, tmp_path):
+def test_there_is_no_http_endpoint_for_backup():
+    """Until the admin check exists (AB#240), a backup must not be startable over HTTP."""
+    assert client.post("/api/core/backup/run").status_code == 404
+
+
+def test_cli_writes_json_file(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
-    monkeypatch.delenv("BACKUP_MANUAL_ENABLED", raising=False)
     monkeypatch.setattr(backup_service.db, "select", fake_select)
 
-    r = client.post("/api/core/backup/run")
+    assert backup_cli.main() == 0
 
-    assert r.status_code == 403
-    assert list(tmp_path.glob("backup_*.json")) == []   # nothing was written
-
-
-def test_backup_endpoint_writes_json_file(monkeypatch, tmp_path):
-    monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
-    monkeypatch.setenv("BACKUP_MANUAL_ENABLED", "true")
-    monkeypatch.setattr(backup_service.db, "select", fake_select)
-
-    r = client.post("/api/core/backup/run")
-
-    assert r.status_code == 200
-    assert r.json()["rows_per_table"] == {"infra_checks": 2}
+    assert "infra_checks: 2 rows" in capsys.readouterr().out
     files = list(tmp_path.glob("backup_*.json"))
     assert len(files) == 1
     saved = json.loads(files[0].read_text(encoding="utf-8"))
     assert saved["tables"]["infra_checks"][0]["message"] == "שלום"
 
 
-def test_backup_without_keys_returns_503(monkeypatch, tmp_path):
+def test_cli_without_keys_fails_and_writes_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv("BACKUP_DIR", str(tmp_path))
-    monkeypatch.setenv("BACKUP_MANUAL_ENABLED", "true")
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_KEY", raising=False)
-    assert client.post("/api/core/backup/run").status_code == 503
+    assert backup_cli.main() == 1
+    assert list(tmp_path.glob("backup_*.json")) == []

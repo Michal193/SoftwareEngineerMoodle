@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import httpx
 from app.data.supabase_client import SupabaseNotConfigured
-from app.services import backup_service, infra_check
+from app.services import infra_check
 
 router = APIRouter()
 
@@ -36,12 +36,3 @@ def post_check(body: CheckIn):
 @router.get("/infra-check")
 def get_checks():
     return _wrap(lambda: infra_check.latest_checks())
-
-
-@router.post("/backup/run")
-def run_backup():
-    """Run a backup now (manual trigger, AB#210).
-    Off by default (BACKUP_MANUAL_ENABLED). Replace with an admin-only check after AB#240."""
-    if not backup_service.manual_backup_enabled():
-        raise HTTPException(status_code=403, detail="Manual backup is disabled")
-    return _wrap(lambda: backup_service.run_backup())

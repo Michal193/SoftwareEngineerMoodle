@@ -3,7 +3,6 @@
 A backup is a "snapshot": all rows of every table in BACKUP_TABLES,
 taken at one moment and saved by the data layer (backup_storage).
 """
-import os
 from datetime import datetime, timezone
 
 from app.data import backup_storage
@@ -15,11 +14,6 @@ BACKUP_TABLES = ["infra_checks"]
 
 # Supabase returns at most 1,000 rows per request, so a table is read page by page.
 PAGE_SIZE = 1000
-
-
-def manual_backup_enabled() -> bool:
-    """The manual endpoint is off unless BACKUP_MANUAL_ENABLED=true (until admin-only check, AB#240)."""
-    return os.getenv("BACKUP_MANUAL_ENABLED", "false").lower() == "true"
 
 
 def read_all_rows(table: str) -> list[dict]:
