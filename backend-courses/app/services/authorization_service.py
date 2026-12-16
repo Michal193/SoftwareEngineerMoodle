@@ -73,11 +73,6 @@ def verify_student_enrollment(student: StudentPrincipal, course_id: str) -> bool
     return bool(rows)
 
 
-    # This service has no verified identity-provider contract on this branch.
-    # Replace this adapter once the Core authentication contract is available.
-    raise AuthenticationProviderUnavailable
-
-
 def authenticate_lecturer(authorization: str | None) -> LecturerPrincipal:
     if not authorization:
         raise LecturerAuthenticationRequired
