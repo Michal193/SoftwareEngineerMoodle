@@ -54,6 +54,7 @@ services:
     volumes:
       - ./backend-core/app:/app/app
       - ./backend-core/tests:/app/tests
+      - ./backups:/app/backups   # backup files (Task #210), git-ignored
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"

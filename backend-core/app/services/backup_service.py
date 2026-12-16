@@ -1,0 +1,52 @@
+"""Business layer for daily backups (User Story #111, Task #210).
+
+A backup is a "snapshot": all rows of every table in BACKUP_TABLES,
+taken at one moment and saved by the data layer (backup_storage).
+"""
+from datetime import datetime, timezone
+
+from app.data import backup_storage
+from app.data import supabase_client as db
+
+# Tables to back up. Each table must have an "id" column (used to read it page by page).
+# Add "profiles" once the backend can read all of it (blocked by profiles RLS, see docs/backup.md).
+BACKUP_TABLES = ["infra_checks"]
+
+# Supabase returns at most 1,000 rows per request, so a table is read page by page.
+PAGE_SIZE = 1000
+
+
+def read_all_rows(table: str) -> list[dict]:
+    """Read EVERY row of a table, PAGE_SIZE rows at a time, in a stable order (by id).
+
+    Without paging, a table with more than 1,000 rows would be cut silently,
+    and a backup that is missing rows without any error is worse than no backup.
+    """
+    rows: list[dict] = []
+    while True:
+        page = db.select(table, f"select=*&order=id.asc&limit={PAGE_SIZE}&offset={len(rows)}")
+        rows.extend(page)
+        if len(page) < PAGE_SIZE:   # the last page is not full -> we have everything
+            return rows
+
+
+def create_snapshot(tables: list[str] | None = None) -> dict:
+    """Read all rows of each table. Nothing is written yet."""
+    tables = tables or BACKUP_TABLES
+    return {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "tables": {name: read_all_rows(name) for name in tables},
+    }
+
+
+def run_backup(tables: list[str] | None = None) -> dict:
+    """Take a snapshot, save it, and return a short summary."""
+    snapshot = create_snapshot(tables)
+    # 2026-12-01T10:15:30 -> 2026-12-01T10-15-30 (":" is not allowed in Windows file names)
+    stamp = snapshot["created_at"][:19].replace(":", "-")
+    file_path = backup_storage.save_snapshot(snapshot, f"backup_{stamp}.json")
+    return {
+        "file": file_path,
+        "created_at": snapshot["created_at"],
+        "rows_per_table": {name: len(rows) for name, rows in snapshot["tables"].items()},
+    }
