@@ -1,9 +1,10 @@
 -- Task 157: approval and editing status of the AI feedback (US 87).
 -- Run in Supabase -> SQL Editor. Safe to re-run.
--- DEPENDS ON public.profiles (id, role, status) - tasks 218/220. Run that migration first.
+-- DEPENDS ON 004_profiles.sql and 202612140002_course_memberships.sql. Run them first.
 --
 -- Access model (the database enforces it, the backend only uses the anon key + the user's token):
---   * An active lecturer / teaching assistant can read all feedback, create drafts, edit, approve, reject.
+--   * An active lecturer / teaching assistant of a course (course_memberships) can read, create, edit,
+--     approve and reject the feedback of that course only.
 --   * A student reads only her own APPROVED feedback.
 --   * Approved feedback is final. Editing a rejected feedback puts it back to 'pending'.
 --   * reviewed_by / reviewed_at are filled by the database, a client cannot choose them.
@@ -11,6 +12,7 @@
 create table if not exists public.ai_feedback (
   id bigint generated always as identity primary key,
   student_id uuid not null references public.profiles(id) on delete cascade,
+  course_id text not null references public.course_catalog(id) on delete cascade,
   assignment_id text not null check (length(btrim(assignment_id)) between 1 and 100),
   submission_id text not null unique check (length(btrim(submission_id)) between 1 and 100),
   feedback_text text not null check (length(btrim(feedback_text)) between 1 and 5000),
@@ -29,19 +31,24 @@ comment on table public.ai_feedback is 'AI feedback drafts reviewed by the teach
 
 create index if not exists ai_feedback_student_idx on public.ai_feedback (student_id);
 create index if not exists ai_feedback_status_idx on public.ai_feedback (status);
+create index if not exists ai_feedback_course_idx on public.ai_feedback (course_id);
 
--- security invoker: reads only the caller's own profile row, through the profiles RLS.
-create or replace function public.is_teaching_staff()
+-- security invoker: reads only the caller's own profile and membership rows, through their RLS.
+create or replace function public.is_course_staff(p_course_id text)
 returns boolean language sql stable security invoker set search_path = '' as $$
   select exists (
-    select 1 from public.profiles
-    where id = auth.uid()
-      and role in ('lecturer', 'teaching_assistant')
-      and status = 'active'
+    select 1
+    from public.course_memberships m
+    join public.profiles p on p.id = m.user_id
+    where m.course_id = p_course_id
+      and m.user_id = auth.uid()
+      and m.role in ('lecturer', 'teaching_assistant')
+      and p.role in ('lecturer', 'teaching_assistant')
+      and p.status = 'active'
   );
 $$;
-revoke all on function public.is_teaching_staff() from public, anon;
-grant execute on function public.is_teaching_staff() to authenticated;
+revoke all on function public.is_course_staff(text) from public, anon;
+grant execute on function public.is_course_staff(text) to authenticated;
 
 create or replace function public.ai_feedback_before_update()
 returns trigger language plpgsql set search_path = '' as $$
@@ -77,19 +84,19 @@ alter table public.ai_feedback enable row level security;
 revoke all on table public.ai_feedback from anon, authenticated;
 grant select on table public.ai_feedback to authenticated;
 -- Column grants: status cannot be chosen at creation, the reviewer columns can never be written.
-grant insert (student_id, assignment_id, submission_id, feedback_text, score)
+grant insert (student_id, course_id, assignment_id, submission_id, feedback_text, score)
   on public.ai_feedback to authenticated;
 grant update (feedback_text, score, status) on public.ai_feedback to authenticated;
 
 drop policy if exists "ai_feedback read" on public.ai_feedback;
 create policy "ai_feedback read" on public.ai_feedback for select to authenticated
-  using (public.is_teaching_staff() or (student_id = (select auth.uid()) and status = 'approved'));
+  using (public.is_course_staff(course_id) or (student_id = (select auth.uid()) and status = 'approved'));
 
 drop policy if exists "ai_feedback staff insert" on public.ai_feedback;
 create policy "ai_feedback staff insert" on public.ai_feedback for insert to authenticated
-  with check (public.is_teaching_staff() and status = 'pending');
+  with check (public.is_course_staff(course_id) and status = 'pending');
 
 drop policy if exists "ai_feedback staff update" on public.ai_feedback;
 create policy "ai_feedback staff update" on public.ai_feedback for update to authenticated
-  using (public.is_teaching_staff())
-  with check (public.is_teaching_staff());
+  using (public.is_course_staff(course_id))
+  with check (public.is_course_staff(course_id));

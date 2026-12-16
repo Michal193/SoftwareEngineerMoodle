@@ -2,11 +2,14 @@
 from typing import Literal
 from uuid import UUID
 
+import asyncio
+
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.data import auth_client
+from app.api.student_content import require_token
+from app.data import supabase_client
 from app.data.supabase_client import SupabaseNotConfigured
 from app.services import feedback_service as service
 
@@ -21,6 +24,7 @@ class _Body(BaseModel):
 
 class DraftRequest(_Body):
     student_id: UUID
+    course_id: str = Field(min_length=1, max_length=100)
     assignment_id: str = Field(min_length=1, max_length=100)
     submission_id: str = Field(min_length=1, max_length=100)
     feedback_text: str = Field(min_length=1, max_length=5000)
@@ -39,15 +43,14 @@ class EditRequest(_Body):
         return self
 
 
-def current_token(authorization: str = Header(default="")) -> str:
-    scheme, _, token = authorization.partition(" ")
-    token = token.strip()
+def current_token(token: str = Depends(require_token)) -> str:
     try:
-        if scheme.lower() != "bearer" or not token or not auth_client.get_user(token):
-            raise HTTPException(status_code=401, detail="Authentication required")
+        if asyncio.run(supabase_client.verified_user_id(token)) is None:
+            raise HTTPException(status_code=401, detail="Authentication required",
+                                headers={"WWW-Authenticate": "Bearer"})
     except SupabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Database is not configured")
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError, KeyError):
         raise HTTPException(status_code=502, detail="Authentication service unavailable")
     return token
 

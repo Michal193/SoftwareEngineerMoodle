@@ -4,8 +4,10 @@ Layers: api/ (HTTP routes) -> services/ (business logic) -> data/ (Supabase acce
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.feedback_routes import router as feedback_router
 from app.api.routes import router
+from app.api.practice_routes import router as practice_router
+from app.api.student_content import router as student_content_router
+from app.api.feedback_routes import router as feedback_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-ai")
 
@@ -17,6 +19,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/ai")
+app.include_router(practice_router, prefix="/api/ai")
+app.include_router(student_content_router, prefix="/api/ai")
 app.include_router(feedback_router, prefix="/api/ai")
 
 
