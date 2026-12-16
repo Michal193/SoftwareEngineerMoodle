@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 import httpx
 from app.data.supabase_client import SupabaseNotConfigured
 from app.data.role_repository import InvalidAccessToken
 from app.services import infra_check, role_service
+from app.api.rbac import require_roles
 
 router = APIRouter()
 
@@ -59,3 +60,16 @@ def get_my_role(authorization: str | None = Header(default=None)):
         # Explicit error (not 404/empty body) so the frontend can show a clear message.
         raise HTTPException(status_code=403,
                             detail={"code": "ROLE_NOT_ASSIGNED", "message": str(e)})
+
+
+# --- #240: endpoints protected by role guards (also used to test unauthorized access, #257) ---
+@router.get("/admin/ping")
+def admin_ping(role: str = Depends(require_roles("admin"))):
+    """Admin only."""
+    return {"ok": True, "role": role}
+
+
+@router.get("/staff/ping")
+def staff_ping(role: str = Depends(require_roles("lecturer", "teaching_assistant", "admin"))):
+    """Lecturers, teaching assistants and admins - students get 403."""
+    return {"ok": True, "role": role}
