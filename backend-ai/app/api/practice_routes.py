@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.student_content import Token
 from app.data import practice_repository, supabase_client
+from app.services import explanation_service
 from app.services import practice_service as service
 from app.services.practice_catalog import DEMO_COURSES
 from app.services import practice_materials
@@ -119,4 +120,4 @@ async def submit_practice(
     except practice_repository.PracticeStorageUnavailable:
         raise HTTPException(503, "Practice storage unavailable") from None
     response.headers["Cache-Control"] = "private, no-store"
-    return result
+    return await explanation_service.add_explanations(result, owner)
