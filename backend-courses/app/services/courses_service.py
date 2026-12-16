@@ -74,7 +74,7 @@ def create_material_download(
     material_id: str,
     student: authorization_service.StudentPrincipal,
 ) -> dict:
-    if authorization_service.verify_student_enrollment(student.student_id, course_id) is not True:
+    if authorization_service.verify_student_enrollment(student, course_id) is not True:
         raise StudentNotEnrolled
 
     material = supabase_client.get_material(material_id, course_id)

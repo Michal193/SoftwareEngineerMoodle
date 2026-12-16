@@ -125,9 +125,11 @@ services:
       - SERVICE_NAME=backend-ai
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
+      - COURSES_SERVICE_URL=http://backend-courses:8001
       - GOOGLE_AI_KEY=${GOOGLE_AI_KEY}
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
+      - SUPABASE_AI_SERVICE_ROLE_KEY=${SUPABASE_AI_SERVICE_ROLE_KEY:-}
     depends_on:
       - backend-core
     networks:
