@@ -1,7 +1,7 @@
 """Data layer: the ai_feedback table (task 157).
 
 Every request is sent with the anon key AND the user's own token, so the RLS
-policies of supabase/007_ai_feedback.sql decide what she may read or change.
+policies of supabase/202612160002_ai_feedback.sql decide what she may read or change.
 """
 import httpx
 
@@ -16,8 +16,8 @@ def _request(method: str, path: str, token: str, **kwargs):
     return response.json()
 
 
-def is_teaching_staff(token: str) -> bool:
-    return _request("post", "rpc/is_teaching_staff", token, json={}) is True
+def is_course_staff(token: str, course_id: str) -> bool:
+    return _request("post", "rpc/is_course_staff", token, json={"p_course_id": course_id}) is True
 
 
 def list_feedback(token: str, filters: dict) -> list:

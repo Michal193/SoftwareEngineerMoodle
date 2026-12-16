@@ -8,14 +8,17 @@ from app.main import app
 client = TestClient(app)
 AUTH = {"Authorization": "Bearer good-token"}
 STUDENT_ID = "11111111-1111-1111-1111-111111111111"
-DRAFT = {"student_id": STUDENT_ID, "assignment_id": "a1", "submission_id": "s1",
+USER_ID = "22222222-2222-2222-2222-222222222222"
+DRAFT = {"student_id": STUDENT_ID, "course_id": "course-a", "assignment_id": "a1", "submission_id": "s1",
          "feedback_text": "Good work"}
 
 
 class FakeSupabase:
     def __init__(self):
         self.staff = True
-        self.rows = [{"id": 1, "status": "pending", "score": 80, "feedback_text": "draft"}]
+        self.rows = [{"id": 1, "course_id": "course-a", "status": "pending", "score": 80,
+                      "feedback_text": "draft"}]
+        self.staff_checks = []
         self.writes = []
         self.write_status = 200
         self.saved = True
@@ -26,13 +29,14 @@ class FakeSupabase:
     def get(self, url, headers=None, params=None, timeout=None):
         if url.endswith("/auth/v1/user"):
             ok = headers["Authorization"] == "Bearer good-token"
-            return self.reply(200 if ok else 401, {"id": "u1"})
+            return self.reply(200 if ok else 401, {"id": USER_ID})
         assert headers["Authorization"] == "Bearer good-token"  # RLS needs the user's token
         wanted = params.get("id")
         return self.reply(200, [r for r in self.rows if wanted in (None, f"eq.{r['id']}")])
 
     def post(self, url, headers=None, json=None, timeout=None):
-        if url.endswith("/rpc/is_teaching_staff"):
+        if url.endswith("/rpc/is_course_staff"):
+            self.staff_checks.append(json["p_course_id"])
             return self.reply(200, self.staff)
         return self.write(json)
 
@@ -49,6 +53,11 @@ def db(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "http://supabase")
     monkeypatch.setenv("SUPABASE_KEY", "anon")
     fake = FakeSupabase()
+
+    async def async_get(self, url, headers=None):
+        return fake.get(url, headers=headers)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", async_get)
     for name in ("get", "post", "patch"):
         monkeypatch.setattr(httpx, name, getattr(fake, name))
     return fake
@@ -87,6 +96,24 @@ def test_student_cannot_write(db):
               client.post("/api/ai/feedback/1/approve", headers=AUTH),
               client.post("/api/ai/feedback/1/reject", headers=AUTH)):
         assert r.status_code == 403
+    assert db.writes == []
+
+
+def test_staff_is_checked_against_the_course_of_the_feedback(db):
+    client.post("/api/ai/feedback/1/approve", headers=AUTH)
+    assert db.staff_checks == ["course-a"]
+
+
+def test_feedback_of_another_course_is_hidden(db):
+    db.rows = []  # RLS returns nothing to staff of another course
+    assert client.get("/api/ai/feedback/1", headers=AUTH).status_code == 404
+    assert client.post("/api/ai/feedback/1/approve", headers=AUTH).status_code == 404
+    assert db.writes == []
+
+
+def test_draft_needs_a_course(db):
+    body = {k: v for k, v in DRAFT.items() if k != "course_id"}
+    assert client.post("/api/ai/feedback", json=body, headers=AUTH).status_code == 422
     assert db.writes == []
 
 

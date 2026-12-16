@@ -23,7 +23,7 @@ class SaveFailed(Exception):
 
 
 def list_feedback(token: str, status: str | None = None, submission_id: str | None = None) -> list:
-    # No role check: RLS gives staff everything and a student only her approved feedback.
+    # No role check: RLS gives staff the feedback of their courses and a student only her approved feedback.
     filters = {}
     if status:
         filters["status"] = f"eq.{status}"
@@ -39,13 +39,13 @@ def get_feedback(token: str, feedback_id: int) -> dict:
     return rows[0]
 
 
-def _require_staff(token: str) -> None:
-    if not repository.is_teaching_staff(token):
+def _require_staff(token: str, course_id: str) -> None:
+    if not repository.is_course_staff(token, course_id):
         raise NotTeachingStaff
 
 
 def create_draft(token: str, draft: dict) -> dict:
-    _require_staff(token)
+    _require_staff(token, draft["course_id"])
     return _saved(repository.insert_feedback(token, draft))
 
 
@@ -66,9 +66,9 @@ def reject(token: str, feedback_id: int) -> dict:
 
 
 def _require_open(token: str, feedback_id: int) -> dict:
-    """Staff only, and the feedback exists and is not approved yet."""
-    _require_staff(token)
+    """The feedback exists, the user is staff of its course, and it is not approved yet."""
     feedback = get_feedback(token, feedback_id)
+    _require_staff(token, feedback["course_id"])
     if feedback["status"] == "approved":
         raise AlreadyApproved
     return feedback

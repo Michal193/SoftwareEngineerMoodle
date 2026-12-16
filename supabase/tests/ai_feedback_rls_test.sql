@@ -1,12 +1,13 @@
--- Test of 007_ai_feedback.sql. Run it after the migration, in the SQL Editor or psql.
+-- Test of 202612160002_ai_feedback.sql. Run it after the migration, in the SQL Editor or psql.
 -- Everything happens in one transaction that is rolled back: no data is changed.
--- Needs at least 2 rows in public.profiles.
+-- Needs at least 3 rows in public.profiles.
 begin;
 
 do $$
 declare
   staff_id uuid;
   student uuid;
+  other_staff uuid;
   fid bigint;
   n int;
   r public.ai_feedback;
@@ -14,8 +15,17 @@ begin
   select id into staff_id from public.profiles order by id limit 1;
   select id into student from public.profiles where id <> staff_id order by id limit 1;
   if student is null then
-    raise exception 'TEST SETUP: public.profiles needs at least 2 users';
+    raise exception 'TEST SETUP: public.profiles needs at least 3 users';
   end if;
+  select id into other_staff from public.profiles where id not in (staff_id, student) order by id limit 1;
+  if other_staff is null then
+    raise exception 'TEST SETUP: public.profiles needs at least 3 users';
+  end if;
+  update public.profiles set role = 'lecturer', status = 'active' where id = other_staff;
+  insert into public.course_catalog (id, title) values ('rls-test-a', 'A'), ('rls-test-b', 'B');
+  delete from public.course_memberships where user_id in (staff_id, other_staff);
+  insert into public.course_memberships (course_id, user_id, role) values
+    ('rls-test-a', staff_id, 'teaching_assistant'), ('rls-test-b', other_staff, 'lecturer');
   update public.profiles set role = 'teaching_assistant', status = 'active' where id = staff_id;
   update public.profiles set role = 'student', status = 'active' where id = student;
 
@@ -23,8 +33,25 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', staff_id, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', staff_id::text, true);
   set local role authenticated;
-  insert into public.ai_feedback (student_id, assignment_id, submission_id, feedback_text)
-    values (student, 'rls-test', 'rls-test-157', 'draft') returning id into fid;
+  insert into public.ai_feedback (student_id, course_id, assignment_id, submission_id, feedback_text)
+    values (student, 'rls-test-a', 'rls-test', 'rls-test-157', 'draft') returning id into fid;
+
+  -- A lecturer of another course cannot read, change or create feedback in this course
+  perform set_config('request.jwt.claims', json_build_object('sub', other_staff, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', other_staff::text, true);
+  select count(*) into n from public.ai_feedback where id = fid;
+  if n <> 0 then raise exception 'FAIL: staff of another course sees the feedback'; end if;
+  update public.ai_feedback set score = 1 where id = fid;
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL: staff of another course updated the feedback'; end if;
+  begin
+    insert into public.ai_feedback (student_id, course_id, assignment_id, submission_id, feedback_text)
+      values (student, 'rls-test-a', 'rls-test', 'rls-test-157-other', 'x');
+    raise exception 'FAIL: staff of another course created a feedback';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', staff_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', staff_id::text, true);
 
   -- Approving without a score must fail
   begin
@@ -42,8 +69,8 @@ begin
   get diagnostics n = row_count;
   if n <> 0 then raise exception 'FAIL: student updated a feedback'; end if;
   begin
-    insert into public.ai_feedback (student_id, assignment_id, submission_id, feedback_text)
-      values (student, 'rls-test', 'rls-test-157-student', 'x');
+    insert into public.ai_feedback (student_id, course_id, assignment_id, submission_id, feedback_text)
+      values (student, 'rls-test-a', 'rls-test', 'rls-test-157-student', 'x');
     raise exception 'FAIL: student created a feedback';
   exception when insufficient_privilege then null;
   end;
