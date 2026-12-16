@@ -35,8 +35,8 @@ docker compose exec backend-core python -m app.backup_cli
 |---|---|---|
 | `profiles` | 004 | חוסם א'. ה-`id` הוא uuid שמקושר ל-`auth.users`, אז שחזור דורש גם את משתמשי ה-Auth |
 | `audit_log` | 202612160001 | חוסם א'. סגורה לכל התפקידים, אפשר לגבות רק בחיבור ישיר (אפשרות 1) |
-| `login_attempts` | 005 | **אין עמודת `id`** (המפתח הוא `user_id`). צריך לאפשר מיון לפי עמודה אחרת ב-`read_all_rows` |
-| `assignments` | 007 | ה-`id` הוא text ולא מספר רץ. בשחזור לדלג על `setval` לטבלה כזו |
+| `login_attempts` | 005 | אין עמודת `id` (המפתח הוא `user_id`). ✅ הקוד מוכן: `ORDER_COLUMNS` ב-`backup_service.py` קורא אותה לפי `user_id`, והשחזור מדלג על מונה ה-id |
+| `assignments` | 007 | ה-`id` הוא text ולא מספר רץ. ✅ הקוד מוכן: השחזור מקדם מונה רק כשיש מונה (נבדק על PostgreSQL 16) |
 | `grades`, `tasks`, `notifications`, `notification_preferences`, `improvement_suggestions` | 002–004 | `id` מספרי, מתאים לקוד הקיים. לבדוק RLS של כל אחת (שייכות לצוותים אחרים) |
 | טבלאות חדשות מ-PR-ים פתוחים (summaries, materials, submissions...) | | להוסיף אחרי שימוזגו |
 

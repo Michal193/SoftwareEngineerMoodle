@@ -57,6 +57,27 @@ def _dollar_quoted(text: str) -> str:
     return f"${tag}${text}${tag}$"
 
 
+def _move_id_counter_sql(name: str) -> str:
+    """SQL that moves the id counter past the restored ids.
+
+    Only tables with a numeric "id" that has a counter (identity/serial) need it.
+    Other tables are skipped safely: no "id" column (login_attempts), or an "id"
+    without a counter (assignments, where id is text). The SQL runs through
+    "execute", so PostgreSQL does not check max(id) for a table that has no such id.
+    """
+    return (
+        "do $restore$ declare seq text; begin\n"
+        "  if exists (select 1 from information_schema.columns\n"
+        f"             where table_schema = 'public' and table_name = '{name}' and column_name = 'id') then\n"
+        f"    seq := pg_get_serial_sequence('public.{name}', 'id');\n"
+        "    if seq is not null then\n"
+        f"      execute format('select setval(%L, greatest((select max(id) from public.{name}), 1))', seq);\n"
+        "    end if;\n"
+        "  end if;\n"
+        "end $restore$;"
+    )
+
+
 def snapshot_to_sql(snapshot: dict, tables: list[str] | None = None) -> str:
     """SQL that puts the rows of the backup back into their tables.
 
@@ -64,7 +85,8 @@ def snapshot_to_sql(snapshot: dict, tables: list[str] | None = None) -> str:
     - Rows keep their original ids (overriding system value).
     - Rows that already exist are left untouched (on conflict do nothing),
       so running the script twice does not create duplicates.
-    - The id counter is moved past the restored ids, so new rows do not collide.
+    - The id counter is moved past the restored ids, so new rows do not collide
+      (tables without a numeric id counter are skipped, see _move_id_counter_sql).
     """
     validate_snapshot(snapshot)
     names = tables or list(snapshot["tables"])
@@ -89,9 +111,7 @@ def snapshot_to_sql(snapshot: dict, tables: list[str] | None = None) -> str:
             f"insert into public.{name} overriding system value",
             f"  select * from jsonb_populate_recordset(null::public.{name}, {_dollar_quoted(payload)}::jsonb)",
             "  on conflict do nothing;",
-            f"select setval(pg_get_serial_sequence('public.{name}', 'id'),"
-            f" greatest((select max(id) from public.{name}), 1))",
-            f"  where pg_get_serial_sequence('public.{name}', 'id') is not null;",
+            _move_id_counter_sql(name),
         ]
     lines.append("commit;")
     return "\n".join(lines) + "\n"

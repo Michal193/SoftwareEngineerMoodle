@@ -40,7 +40,20 @@ def test_sql_is_one_transaction_keeps_ids_and_skips_existing_rows():
     assert sql.splitlines()[3] == "begin;" and sql.rstrip().endswith("commit;")
     assert "overriding system value" in sql      # original ids are kept
     assert "on conflict do nothing" in sql       # running twice adds no duplicates
-    assert "setval(pg_get_serial_sequence('public.infra_checks', 'id')" in sql
+    assert "pg_get_serial_sequence('public.infra_checks', 'id')" in sql   # id counter moves on
+
+
+def test_id_counter_step_is_safe_for_tables_without_a_numeric_id():
+    """login_attempts has no "id" column and assignments has a text id.
+    The counter step must check first, and run max(id) only through execute."""
+    snapshot = {"created_at": "2026-12-16T01:00:00+00:00",
+                "tables": {"login_attempts": [{"user_id": "u1", "failed_count": 2}],
+                           "assignments": [{"id": "a-1", "title": "תרגיל 1"}]}}
+    sql = restore_service.snapshot_to_sql(snapshot)
+    assert "column_name = 'id'" in sql                  # checks that an id column exists
+    assert "if seq is not null" in sql                  # and that it has a counter
+    assert "\nselect setval" not in sql                 # no direct setval that would fail
+    assert sql.count("do $restore$") == 2
 
 
 def test_text_that_looks_like_the_quote_tag_does_not_break_the_sql():
