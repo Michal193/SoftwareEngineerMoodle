@@ -1,5 +1,5 @@
 -- Test for public.audit_log (AB#206 + the basic protection of AB#213, US 84).
--- Run in Supabase -> SQL Editor AFTER 004_profiles.sql and 006_audit_log.sql.
+-- Run in Supabase -> SQL Editor AFTER 004_profiles.sql and 202612160001_audit_log.sql.
 --
 -- Result:
 --   * "Success. No rows returned"  -> every check passed.
