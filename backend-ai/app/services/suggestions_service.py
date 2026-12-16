@@ -25,7 +25,19 @@ class SuggestionsUnavailable(Exception):
     """The AI could not give a usable answer. The caller can try again."""
 
 
-def build_prompt(review_input: dict) -> str:
+SUGGESTIONS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            field: {"type": "string"} for field in ("section", *REQUIRED_FIELDS)
+        },
+        "required": list(REQUIRED_FIELDS),
+    },
+}
+
+
+def build_instruction() -> str:
     return (
         "You are a teaching assistant. Analyze the student's submission according to the "
         "assignment instructions and the grading criteria. List the mistakes or points that "
@@ -35,8 +47,7 @@ def build_prompt(review_input: dict) -> str:
         "Return ONLY a JSON array of objects: "
         '{"section": "<the criterion or part it refers to>", "problem": "<what is wrong>", '
         '"explanation": "<why>", "suggestion": "<how to improve>"}.\n'
-        "Return [] if nothing needs improvement.\n\n"
-        "Data:\n" + json.dumps(review_input, ensure_ascii=False)
+        "Return [] if nothing needs improvement."
     )
 
 
@@ -84,7 +95,11 @@ async def generate_suggestions(
     )
 
     try:
-        text = await ai_service.generate_text(build_prompt(review_input), json_output=True)
+        text = await ai_service.generate_text(
+            build_instruction(),
+            json_schema=SUGGESTIONS_SCHEMA,
+            source=json.dumps(review_input, ensure_ascii=False),
+        )
         return parse_suggestions(text)
     except Exception as error:  # log the type only: no student data in the logs
         logger.warning("AI suggestions unavailable: %s", type(error).__name__)

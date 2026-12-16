@@ -19,8 +19,8 @@ def run(submission="my answer", instructions="do it", criteria="Clarity", identi
 def fake_ai(monkeypatch, answer=None, error=None):
     calls = []
 
-    async def fake_generate_text(prompt, json_output=False):
-        calls.append((prompt, json_output))
+    async def fake_generate_text(instruction, *, json_schema=None, source=None):
+        calls.append((source, json_schema))
         if error:
             raise error
         return answer
@@ -32,9 +32,26 @@ def fake_ai(monkeypatch, answer=None, error=None):
 def test_returns_structured_suggestions(monkeypatch):
     calls = fake_ai(monkeypatch, json.dumps([GOOD]))
     assert run() == [GOOD]
-    prompt, json_output = calls[0]
-    assert json_output is True
-    assert "my answer" in prompt and "do it" in prompt and "Clarity" in prompt
+    source, json_schema = calls[0]
+    assert json_schema == suggestions_service.SUGGESTIONS_SCHEMA
+    assert "my answer" in source and "do it" in source and "Clarity" in source
+
+
+def test_works_with_the_real_ai_service(monkeypatch):
+    """Only HTTP is faked, so a change in generate_text's signature breaks this test."""
+    sent = {}
+
+    async def fake_post(self, url, headers, json):
+        sent.update(json)
+        answer = {"candidates": [{"content": {"parts": [{"text": "[]"}]}}]}
+        return httpx.Response(200, json=answer, request=httpx.Request("POST", url))
+
+    monkeypatch.setenv("GOOGLE_AI_KEY", "test-key")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    assert run() == []
+    assert "my answer" in sent["contents"][0]["parts"][0]["text"]
+    assert sent["generationConfig"]["responseMimeType"] == "application/json"
 
 
 def test_student_identifiers_never_reach_the_ai(monkeypatch):

@@ -1,10 +1,17 @@
 """Data layer: thin wrapper over the Supabase REST API (PostgREST).
 Keys come only from environment variables (.env) - never hard-code them."""
 import os
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+from uuid import UUID
+
 import httpx
 
 
 class SupabaseNotConfigured(Exception):
+    pass
+
+
+class SupabaseResponseError(Exception):
     pass
 
 
@@ -32,3 +39,136 @@ def select(table: str, query: str = "select=*") -> list:
     r = httpx.get(f"{url}/rest/v1/{table}?{query}", headers=_headers(key), timeout=10)
     r.raise_for_status()
     return r.json()
+
+
+def create_assignment(row: dict) -> dict:
+    try:
+        rows = insert("assignments", row)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise SupabaseResponseError("Supabase returned an invalid assignment response")
+    return rows[0]
+
+
+def get_material(material_id: str, course_id: str) -> dict | None:
+    query = urlencode({
+        "select": "*",
+        "id": f"eq.{material_id}",
+        "course_id": f"eq.{course_id}",
+        "limit": "1",
+    })
+    try:
+        rows = select("materials", query)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid material response") from exc
+    if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
+        raise SupabaseResponseError("Supabase returned an invalid material response")
+    return rows[0] if rows else None
+
+
+def get_authenticated_user(token: str) -> str | None:
+    url, key = _config()
+    response = httpx.get(
+        f"{url}/auth/v1/user",
+        headers={"apikey": key, "Authorization": f"Bearer {token}"},
+        timeout=5,
+    )
+    if response.status_code in (401, 403):
+        return None
+    response.raise_for_status()
+    try:
+        return str(UUID(response.json()["id"]))
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise SupabaseResponseError("Auth did not return a valid user") from error
+
+
+def select_as_user(table: str, token: str, params: dict) -> list[dict]:
+    url, key = _config()
+    response = httpx.get(
+        f"{url}/rest/v1/{table}",
+        headers={"apikey": key, "Authorization": f"Bearer {token}"},
+        params=params,
+        timeout=5,
+    )
+    response.raise_for_status()
+    try:
+        rows = response.json()
+    except ValueError as error:
+        raise SupabaseResponseError("Invalid course data") from error
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise SupabaseResponseError("Invalid course data")
+    return rows
+
+
+class MaterialFileTooLarge(Exception):
+    pass
+
+
+def download_material_bytes(signed_url: str, max_bytes: int) -> bytes:
+    # The URL already passed the signing adapter's same-host check.
+    with httpx.stream("GET", signed_url, timeout=8, follow_redirects=False) as response:
+        response.raise_for_status()
+        content = bytearray()
+        for chunk in response.iter_bytes(chunk_size=65536):
+            if len(content) + len(chunk) > max_bytes:
+                raise MaterialFileTooLarge
+            content.extend(chunk)
+    return bytes(content)
+
+
+def create_signed_material_url(storage_path: str, expires_in: int, access_token: str) -> str:
+    url, key = _config()
+    encoded_path = "/".join(quote(segment, safe="") for segment in storage_path.split("/"))
+    endpoint = f"{url}/storage/v1/object/sign/course-materials/{encoded_path}"
+    headers = _headers(key)
+    headers["Authorization"] = f"Bearer {access_token}"
+    response = httpx.post(
+        endpoint,
+        json={"expiresIn": expires_in},
+        headers=headers,
+        timeout=10,
+    )
+    response.raise_for_status()
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signing response") from exc
+
+    if not isinstance(payload, dict):
+        raise SupabaseResponseError("Supabase returned an invalid signing response")
+    signed_url = payload.get("signedURL") or payload.get("signedUrl")
+    if not isinstance(signed_url, str) or not signed_url:
+        raise SupabaseResponseError("Supabase signing response did not contain a signed URL")
+
+    try:
+        parsed = urlsplit(signed_url)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
+    if parsed.scheme or parsed.netloc:
+        base = urlsplit(url)
+        try:
+            same_host = parsed.hostname == base.hostname and parsed.port == base.port
+        except ValueError as exc:
+            raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
+        if (
+            parsed.scheme != "https"
+            or base.scheme != "https"
+            or parsed.scheme != base.scheme
+            or not same_host
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise SupabaseResponseError("Supabase returned an unexpected signed URL")
+        return signed_url
+
+    if parsed.path.startswith("/storage/v1/"):
+        path = parsed.path
+    elif parsed.path.startswith("/"):
+        path = f"/storage/v1{parsed.path}"
+    else:
+        path = f"/storage/v1/{parsed.path}"
+
+    base = urlsplit(url)
+    return urlunsplit((base.scheme, base.netloc, path, parsed.query, parsed.fragment))
