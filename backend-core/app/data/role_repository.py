@@ -1,8 +1,11 @@
-"""Data layer for user roles (#237, #240). Supabase access only - no business logic here."""
+"""Data layer for user roles (#237, #240). Supabase access only - no business logic here.
+
+The role lives in public.profiles (migration 004, owned by the team) - we never create
+a second roles table."""
+from uuid import UUID
 import httpx
 from app.data import supabase_client as db
 
-TABLE = "user_roles"
 PROFILES = "profiles"
 
 
@@ -10,27 +13,18 @@ class InvalidAccessToken(Exception):
     """Supabase rejected the user's access_token (expired / malformed / wrong project)."""
 
 
-def fetch_role_rows(access_token: str) -> list:
-    """Return the role row(s) the user is allowed to see.
+def fetch_profile_rows(access_token: str, user_id: str) -> list:
+    """Return the caller's own profiles row (role + status), or [] if there is none.
 
-    We do NOT filter by user_id: the request runs with the user's own access_token,
-    and the RLS policy on user_roles returns only that user's row (or an empty list
-    if no role was assigned)."""
+    The request runs with the user's own access_token, so RLS (profiles_read_own) lets
+    her/him read only her/his own row; the id filter is an extra, explicit constraint."""
     try:
-        return db.select(TABLE, "select=role&limit=1", access_token=access_token)
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code == 401:
-            raise InvalidAccessToken("Invalid or expired access token") from e
-        raise
-
-
-def fetch_profile_rows(access_token: str) -> list:
-    """Return the caller's own profiles row (role + status) - the same source the login uses (#240).
-
-    RLS (profiles_read_own) lets a signed-in user read only her/his own row, so we never
-    filter by a user id that the client could fake."""
+        uid = str(UUID(user_id))
+    except (ValueError, AttributeError, TypeError):
+        raise InvalidAccessToken("Invalid user id") from None
     try:
-        return db.select(PROFILES, "select=role,status&limit=1", access_token=access_token)
+        return db.select(PROFILES, f"select=role,status&id=eq.{uid}&limit=1",
+                         access_token=access_token)
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 401:
             raise InvalidAccessToken("Invalid or expired access token") from e

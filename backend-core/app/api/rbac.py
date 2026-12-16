@@ -7,10 +7,11 @@ Usage:
 import httpx
 from fastapi import Header, HTTPException
 from app.data.supabase_client import SupabaseNotConfigured
+from app.data.identity_repository import IdentityUnavailable
 from app.data.role_repository import InvalidAccessToken
 from app.services import role_service
 
-ALL_ROLES = ("student", "lecturer", "teaching_assistant", "admin")
+ALL_ROLES = role_service.ROLES
 
 
 def bearer_token(authorization: str | None) -> str:
@@ -44,6 +45,8 @@ def require_roles(*allowed_roles: str):
         except role_service.RoleForbidden as e:
             raise HTTPException(status_code=403,
                                 detail={"code": "FORBIDDEN_ROLE", "message": str(e)})
+        except IdentityUnavailable:
+            raise HTTPException(status_code=503, detail="Identity service unavailable")
         except SupabaseNotConfigured as e:
             raise HTTPException(status_code=503, detail=str(e))
         except httpx.HTTPError:

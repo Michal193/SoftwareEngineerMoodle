@@ -3,18 +3,26 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.api.rbac import require_roles
-from app.data import role_repository
+from app.data import identity_repository, role_repository
 from app.data.role_repository import InvalidAccessToken
 
 client = TestClient(app)
 ADMIN_URL = "/api/core/admin/ping"
 STAFF_URL = "/api/core/staff/ping"
 AUTH = {"Authorization": "Bearer user-token-123"}
+UID = "11111111-2222-3333-4444-555555555555"
+
+
+@pytest.fixture(autouse=True)
+def signed_in_user(monkeypatch):
+    """The auth provider recognises the token and says it belongs to UID."""
+    monkeypatch.setattr(identity_repository.SupabaseIdentityRepository, "current_user",
+                        lambda self, token: {"id": UID})
 
 
 def as_profile(monkeypatch, role, status="active"):
     monkeypatch.setattr(role_repository, "fetch_profile_rows",
-                        lambda token: [{"role": role, "status": status}])
+                        lambda token, user_id: [{"role": role, "status": status}])
 
 
 def test_admin_can_open_admin_endpoint(monkeypatch):
@@ -53,7 +61,7 @@ def test_unknown_role_in_db_is_rejected(monkeypatch):
 
 
 def test_user_without_profile_gets_explicit_error(monkeypatch):
-    monkeypatch.setattr(role_repository, "fetch_profile_rows", lambda token: [])
+    monkeypatch.setattr(role_repository, "fetch_profile_rows", lambda token, user_id: [])
     r = client.get(ADMIN_URL, headers=AUTH)
     assert r.status_code == 403 and r.json()["detail"]["code"] == "ROLE_NOT_ASSIGNED"
 
@@ -67,13 +75,14 @@ def test_malformed_token_returns_401():
 
 
 def test_invalid_token_returns_401(monkeypatch):
-    def reject(token):
+    def reject(token, user_id):
         raise InvalidAccessToken("Invalid or expired access token")
     monkeypatch.setattr(role_repository, "fetch_profile_rows", reject)
     assert client.get(ADMIN_URL, headers=AUTH).status_code == 401
 
 
 def test_without_supabase_keys_returns_503(monkeypatch):
+    monkeypatch.undo()  # use the real identity check, which needs the Supabase keys
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_KEY", raising=False)
     assert client.get(ADMIN_URL, headers=AUTH).status_code == 503
