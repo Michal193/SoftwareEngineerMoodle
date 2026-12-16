@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import AISummary from './features/ai/AISummary.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
+import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
@@ -40,6 +41,7 @@ export default function App() {
       {session && <button onClick={() => navigate('profile')}>הפרופיל שלי</button>}{' '}
       {session && <button onClick={() => navigate('summary')}>סיכום חומר לימודי</button>}{' '}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('grades')}>לוח ציונים</button>}{' '}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -49,6 +51,8 @@ export default function App() {
       <ProfileForm session={session} onSessionExpired={endSession} /> : screen === 'summary' && session ?
       <main><AISummary session={session} /></main> : screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
+      screen === 'student-tasks' && session?.user.role === 'student' ?
+      <main><AssignmentDashboard token={session.access_token} /></main> :
       screen === 'grades' && session?.user.role === 'student' ?
       <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> : session ? <main>
       <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
