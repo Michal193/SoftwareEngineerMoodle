@@ -30,6 +30,10 @@ class AuthenticatedUser:
     token: str
 
 
+class CourseEnrollmentVerificationUnavailable(Exception):
+    pass
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> AuthenticatedUser:
@@ -65,6 +69,43 @@ def get_current_user(
             detail="Invalid user identity",
         )
     return AuthenticatedUser(user_id=str(user_id), token=token)
+
+
+def verify_student_course_enrollment(
+    student_id: str,
+    course_id: str,
+    user_token: str,
+) -> bool:
+    """Fail closed until Core/Courses exposes an authoritative enrollment check."""
+    raise CourseEnrollmentVerificationUnavailable
+
+
+def require_student_course_enrollment(
+    current_user: AuthenticatedUser,
+    course_id: str,
+) -> None:
+    try:
+        enrolled = verify_student_course_enrollment(
+            current_user.user_id,
+            course_id,
+            current_user.token,
+        )
+    except (
+        CourseEnrollmentVerificationUnavailable,
+        SupabaseNotConfigured,
+        httpx.HTTPError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course enrollment verification unavailable",
+        ) from exc
+
+    if enrolled is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Student is not enrolled in this course",
+        )
+
 
 # Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
 # ("student", "lecturer", "teaching_assistant", "admin").
@@ -211,12 +252,15 @@ def create_activity_log(
     payload: ActivityLogCreate,
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
+    require_student_course_enrollment(current_user, payload.course_id)
     try:
         return activity_service.log_student_activity(
             payload,
             authenticated_student_id=current_user.user_id,
             user_token=current_user.token,
         )
+    except activity_service.ActivityStudentMismatch as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except activity_service.InvalidActivity as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SupabaseNotConfigured as exc:

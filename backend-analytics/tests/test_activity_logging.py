@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
+from app.api import routes
 from app.api.routes import router
 from app.data import supabase_client
 from app.data.supabase_client import UnauthorizedUser
@@ -32,6 +33,15 @@ def auth_as_student_a(monkeypatch):
     monkeypatch.setattr(supabase_client, "get_user_from_token", fake_get_user)
 
 
+@pytest.fixture
+def enrolled_student(monkeypatch):
+    monkeypatch.setattr(
+        routes,
+        "verify_student_course_enrollment",
+        lambda student_id, course_id, user_token: True,
+    )
+
+
 def _activity_row(row: dict) -> dict:
     return {
         "id": 17,
@@ -44,6 +54,7 @@ def _activity_row(row: dict) -> dict:
 def test_log_activity_records_authenticated_student(
     monkeypatch,
     auth_as_student_a,
+    enrolled_student,
     activity_type,
 ):
     captured = {}
@@ -64,7 +75,7 @@ def test_log_activity_records_authenticated_student(
             "material_id": "material-7",
             "activity_type": activity_type,
             "metadata": {"source": "course_page"},
-            "student_id": STUDENT_B,
+            "student_id": STUDENT_A,
         },
     )
 
@@ -111,3 +122,79 @@ def test_unauthenticated_activity_logging_is_rejected(monkeypatch):
     )
 
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "identity_field",
+    [
+        {"student_id": STUDENT_B},
+        {"metadata": {"student_id": STUDENT_B}},
+    ],
+)
+def test_activity_logging_rejects_student_identity_spoofing(
+    monkeypatch,
+    auth_as_student_a,
+    enrolled_student,
+    identity_field,
+):
+    monkeypatch.setattr(
+        supabase_client,
+        "insert",
+        lambda *args, **kwargs: pytest.fail("spoofed activity must not be inserted"),
+    )
+
+    response = client.post(
+        "/api/analytics/activity",
+        headers={"Authorization": "Bearer token-a"},
+        json={
+            "course_id": "CS101",
+            "activity_type": "course_view",
+            **identity_field,
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_activity_logging_rejects_unverified_course_enrollment(
+    monkeypatch,
+    auth_as_student_a,
+):
+    monkeypatch.setattr(
+        routes,
+        "verify_student_course_enrollment",
+        lambda student_id, course_id, user_token: False,
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "insert",
+        lambda *args, **kwargs: pytest.fail("unenrolled activity must not be inserted"),
+    )
+
+    response = client.post(
+        "/api/analytics/activity",
+        headers={"Authorization": "Bearer token-a"},
+        json={"course_id": "CS101", "activity_type": "course_view"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_activity_logging_fails_closed_when_enrollment_verification_is_unavailable(
+    monkeypatch,
+    auth_as_student_a,
+):
+    monkeypatch.setattr(
+        supabase_client,
+        "insert",
+        lambda *args, **kwargs: pytest.fail("unverified activity must not be inserted"),
+    )
+
+    response = client.post(
+        "/api/analytics/activity",
+        headers={"Authorization": "Bearer token-a"},
+        json={"course_id": "CS101", "activity_type": "course_view"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Course enrollment verification unavailable"

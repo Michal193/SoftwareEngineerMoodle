@@ -16,6 +16,7 @@ class ActivityLogCreate(BaseModel):
     material_id: Optional[str] = None
     activity_type: ActivityType
     metadata: Optional[dict[str, Any]] = None
+    student_id: Optional[str] = None
 
     @field_validator("course_id")
     @classmethod
