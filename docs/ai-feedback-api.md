@@ -6,7 +6,7 @@ Service `backend-ai` (port 8002). Toutes les requêtes exigent `Authorization: B
 |---|---|---|
 | `GET /api/ai/feedback?status=&submission_id=` | connecté | liste (le staff voit les feedbacks de ses cours, une étudiante seulement ses feedbacks approuvés) |
 | `GET /api/ai/feedback/{id}` | connecté | un feedback |
-| `POST /api/ai/feedback` | staff | crée un brouillon `pending` (`student_id`, `course_id`, `assignment_id`, `submission_id`, `feedback_text`, `score` optionnel) |
+| `POST /api/ai/feedback` | staff | crée un brouillon `pending`, seulement pour une étudiante inscrite au cours, sinon 403 (`student_id`, `course_id`, `assignment_id`, `submission_id`, `feedback_text`, `score` optionnel) |
 | `PATCH /api/ai/feedback/{id}` | staff | modifie `feedback_text` et/ou `score` (0 à 100) |
 | `POST /api/ai/feedback/{id}/approve` | staff | approuve (score obligatoire), définitif |
 | `POST /api/ai/feedback/{id}/reject` | staff | rejette |
