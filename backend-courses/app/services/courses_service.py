@@ -1,7 +1,9 @@
 """Business layer for Course Content & Assignments. Add this team's logic here."""
 
+from datetime import datetime
 from pathlib import PurePosixPath
 from urllib.parse import urlencode
+from uuid import uuid4
 
 from app.data import supabase_client
 from app.services import authorization_service
@@ -25,6 +27,10 @@ class StudentNotEnrolled(Exception):
     pass
 
 
+class InvalidAssignment(Exception):
+    pass
+
+
 def ping() -> dict:
     return {"domain": "courses", "pong": True}
 
@@ -37,7 +43,7 @@ def _require_lecturer_course_access(
         lecturer.lecturer_id,
         course_id,
     ) is not True:
-        raise authorization_service.LecturerAccessDenied
+        raise authorization_service.LecturerNotAuthorized
 
 
 def create_topic(
@@ -134,12 +140,45 @@ def assign_material_topic(
     return updated_materials[0]
 
 
+def create_assignment(
+    course_id: str,
+    assignment: dict,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> dict:
+    _require_lecturer_course_access(course_id, lecturer)
+
+    title = assignment.get("title")
+    instructions = assignment.get("instructions")
+    due_date = assignment.get("due_date")
+    if not isinstance(title, str) or not title.strip():
+        raise InvalidAssignment("title must not be blank")
+    if not isinstance(instructions, str) or not instructions.strip():
+        raise InvalidAssignment("instructions must not be blank")
+    if not isinstance(due_date, datetime):
+        raise InvalidAssignment("due_date must be a datetime")
+
+    topic_id = assignment.get("topic_id")
+    if topic_id is not None and not isinstance(topic_id, str):
+        raise InvalidAssignment("topic_id must be a string")
+
+    row = {
+        "id": str(uuid4()),
+        "course_id": course_id,
+        "topic_id": topic_id,
+        "title": title.strip(),
+        "instructions": instructions.strip(),
+        "due_date": due_date.isoformat(),
+        "created_by": lecturer.lecturer_id,
+    }
+    return supabase_client.create_assignment(row)
+
+
 def create_material_download(
     course_id: str,
     material_id: str,
     student: authorization_service.StudentPrincipal,
 ) -> dict:
-    if authorization_service.verify_student_enrollment(student.student_id, course_id) is not True:
+    if authorization_service.verify_student_enrollment(student, course_id) is not True:
         raise StudentNotEnrolled
 
     material = supabase_client.get_material(material_id, course_id)

@@ -348,7 +348,7 @@ def test_lecturer_authorization_provider_unavailable_fails_closed(
         authorization_service,
         "verify_lecturer_course_access",
         lambda *_: (_ for _ in ()).throw(
-            authorization_service.LecturerAuthorizationUnavailable()
+            authorization_service.EnrollmentAuthorizationUnavailable()
         ),
     )
     monkeypatch.setattr(

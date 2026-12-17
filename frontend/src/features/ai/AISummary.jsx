@@ -1,6 +1,6 @@
-
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { SERVICES } from '../../api.js'
+import { useCourseLibrary } from './useCourseLibrary.js'
 
 const detailLevelLabels = {
   short: 'סיכום קצר',
@@ -38,35 +38,39 @@ const courses = [
   }
 ]
 
-export default function AISummary() {
+export default function AISummary({ session, onSessionExpired }) {
+  const [source, setSource] = useState('demo')
   const [courseId, setCourseId] = useState('')
   const [materialId, setMaterialId] = useState('')
   const [detailLevel, setDetailLevel] = useState('')
   const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
+  const [saveStatus, setSaveStatus] = useState('')
+  const savingRef = useRef(false)
+  const saving = saveStatus === 'saving'
 
-  const selectedCourse = courses.find(
+  const library = useCourseLibrary(source === 'course', session, courseId, onSessionExpired)
+  const availableCourses = source === 'demo' ? courses : library.courses
+  const selectedCourse = availableCourses.find(
     course => course.id === courseId
   )
 
-  const materials = selectedCourse?.materials || []
+  const materials = source === 'demo' ? selectedCourse?.materials ?? [] : library.materials
 
   function handleCourseChange(event) {
     setCourseId(event.target.value)
     setMaterialId('')
-    setSummary(null)
     setError('')
   }
 
   function handleMaterialChange(event) {
     setMaterialId(event.target.value)
-    setSummary(null)
     setError('')
   }
 
   async function handleGenerateSummary() {
-    if (!courseId || !materialId || !detailLevel || loading) return
+    if (!courseId || !materialId || !detailLevel || loading || savingRef.current) return
 
     setLoading(true)
     setError('')
@@ -80,11 +84,28 @@ export default function AISummary() {
         throw new Error('Material not found')
       }
 
-      const response = await fetch(`${SERVICES.ai}/api/ai/summary`, {
+      const base = `${SERVICES.ai}/api/ai/summary`
+      const detail = { detail_level: detailLevel }
+      const fromCourse = source === 'course'
+      const response = await fetch(fromCourse ? `${base}/course` : base, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: material.text, detail_level: detailLevel })
+        signal: AbortSignal.timeout(30000),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(fromCourse && { Authorization: `Bearer ${session.access_token}` }),
+        },
+        body: JSON.stringify(fromCourse ?
+          { ...detail, course_id: courseId, material_id: materialId } : { ...detail, text: material.text })
       })
+
+      if (response.status === 401 && onSessionExpired) {
+        onSessionExpired()
+        return
+      }
+      if ([413, 415, 422].includes(response.status) && fromCourse) {
+        setError('לא ניתן לקרוא את החומר. בחרי קובץ טקסט או PDF עם טקסט שניתן לסמן.')
+        return
+      }
 
       if (response.status === 504) {
         setError('יצירת הסיכום ארכה זמן רב מדי. ניתן לנסות שוב.')
@@ -96,12 +117,60 @@ export default function AISummary() {
       if (typeof generatedSummary !== 'string' || !generatedSummary.trim()) {
         throw new Error('Summary response is empty')
       }
-      setSummary({ text: generatedSummary, detailLevel })
+      setSummary({
+        id: crypto.randomUUID(),
+        source,
+        text: generatedSummary,
+        detailLevel,
+        courseId,
+        materialId,
+        courseName: selectedCourse.name ?? selectedCourse.title,
+        materialName: material.name ?? material.title
+      })
+      setSaveStatus('')
 
-    } catch {
-      setError('אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
+    } catch (exception) {
+      setError(exception.name === 'TimeoutError'
+        ? 'יצירת הסיכום ארכה זמן רב מדי. ניתן לנסות שוב.'
+        : 'אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function saveSummary() {
+    if (savingRef.current || saveStatus === 'saved' || !summary || !session?.access_token) return
+    savingRef.current = true
+    setSaveStatus('saving')
+
+    try {
+      const response = await fetch(`${SERVICES.ai}/api/ai/summaries/${summary.source}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          id: summary.id,
+          course_id: summary.courseId,
+          material_id: summary.materialId,
+          summary: summary.text,
+          detail_level: summary.detailLevel,
+        }),
+      })
+      if (response.status === 401 && onSessionExpired) {
+        onSessionExpired()
+        return
+      }
+      if (response.status !== 201 || (await response.json()).id !== summary.id) {
+        throw new Error('Summary save was not confirmed')
+      }
+      setSaveStatus('saved')
+    } catch {
+      setSaveStatus('error')
+    } finally {
+      savingRef.current = false
     }
   }
 
@@ -110,7 +179,23 @@ export default function AISummary() {
       <h2>סיכום חומר לימודי באמצעות AI</h2>
 
       <p>בחרו קורס וחומר לימודי ליצירת סיכום.</p>
-      <p>חומרי הלימוד במסך זה הם להדגמה.</p>
+      {session && <p><label>מקור חומר הלימוד{' '}
+        <select value={source} disabled={loading || saving} onChange={event => {
+          setSource(event.target.value)
+          setCourseId('')
+          setMaterialId('')
+          setError('')
+        }}>
+          <option value="demo">חומרי הדגמה</option>
+          <option value="course">הקורסים שלי</option>
+        </select>
+      </label></p>}
+      {source === 'demo' && <p>חומרי הלימוד במסך זה הם להדגמה.</p>}
+      {library.error && <><p role="alert">לא ניתן לטעון את חומרי הקורס כרגע.</p>
+        <button onClick={library.reload}>ניסיון חוזר</button></>}
+      {library.loading && !library.error && <p role="status">טוען חומרי קורס…</p>}
+      {source === 'course' && !library.loading && !library.error && !availableCourses.length &&
+        <p>אין קורסים רשומים להצגה.</p>}
 
       <div>
         <label htmlFor="course">בחירת קורס: </label>
@@ -123,9 +208,9 @@ export default function AISummary() {
         >
           <option value="">בחרו קורס</option>
 
-          {courses.map(course => (
+          {availableCourses.map(course => (
             <option key={course.id} value={course.id}>
-              {course.name}
+              {course.name ?? course.title}
             </option>
           ))}
         </select>
@@ -146,7 +231,7 @@ export default function AISummary() {
 
           {materials.map(material => (
             <option key={material.id} value={material.id}>
-              {material.name}
+              {material.name ?? material.title}
             </option>
           ))}
         </select>
@@ -174,7 +259,7 @@ export default function AISummary() {
       <button
         type="button"
         onClick={handleGenerateSummary}
-        disabled={loading || !courseId || !materialId || !detailLevel}
+        disabled={loading || saving || !courseId || !materialId || !detailLevel}
       >
         {loading ? 'מייצר סיכום...' : 'יצירת סיכום'}
       </button>
@@ -190,7 +275,13 @@ export default function AISummary() {
       {summary && (
         <div>
           <h3>{detailLevelLabels[summary.detailLevel]}</h3>
+          <p>{summary.courseName} / {summary.materialName}</p>
           <p style={{ whiteSpace: 'pre-wrap' }}>{summary.text}</p>
+          {session && <button type="button" onClick={saveSummary}
+            disabled={loading || saving || saveStatus === 'saved'}>שמירת סיכום</button>}
+          {saving && <p role="status">שומר סיכום…</p>}
+          {saveStatus === 'saved' && <p role="status">הסיכום נשמר בהצלחה.</p>}
+          {saveStatus === 'error' && <p role="alert">לא ניתן לשמור את הסיכום. אפשר לנסות שוב.</p>}
         </div>
       )}
     </section>

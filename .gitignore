@@ -225,3 +225,6 @@ __marimo__/
 .idea/
 # Claude Code personal settings (the shared .claude/settings.json IS committed)
 .claude/settings.local.json
+
+# Backup snapshots contain real user data - never commit them (Task #210)
+backups/

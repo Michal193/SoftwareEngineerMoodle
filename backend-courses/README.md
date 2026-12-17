@@ -17,8 +17,8 @@ commit real credentials.
 
 Run these SQL migrations in Supabase, in order:
 
-1. `supabase/002_team1_topics.sql`
-2. `supabase/003_team1_materials.sql`
+1. `supabase/202612170001_team1_topics.sql`
+2. `supabase/202612170002_team1_materials.sql`
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
