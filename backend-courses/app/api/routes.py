@@ -1,7 +1,16 @@
 from datetime import datetime
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, field_validator
 
 from app.data.supabase_client import SupabaseNotConfigured, SupabaseResponseError
@@ -9,6 +18,25 @@ from app.services import authorization_service, courses_service
 
 router = APIRouter()
 
+MAX_FILE_SIZE = 25 * 1024 * 1024
+UPLOAD_READ_SIZE = 1024 * 1024
+ALLOWED_CONTENT_TYPES = {
+    ".pdf": {"application/pdf"},
+    ".doc": {"application/msword"},
+    ".docx": {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    ".ppt": {"application/vnd.ms-powerpoint"},
+    ".pptx": {
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    },
+    ".xls": {"application/vnd.ms-excel"},
+    ".xlsx": {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    },
+    ".txt": {"text/plain"},
+    ".csv": {"text/csv", "text/plain", "application/vnd.ms-excel"},
+}
 EMPTY_TOPIC_TITLE_DETAIL = "חובה להזין שם לנושא"
 EMPTY_TOPIC_ID_DETAIL = "חובה לבחור נושא תקין"
 TOPIC_NOT_FOUND_DETAIL = "הנושא המבוקש לא נמצא"
@@ -158,6 +186,77 @@ def _create_assignment(
 def ping():
     """Return a simple courses-domain health response."""
     return courses_service.ping()
+
+
+@router.post(
+    "/{course_id}/materials",
+    response_model=MaterialResponse,
+    status_code=201,
+)
+async def upload_material(
+    course_id: str,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+    title: str = Form(...),
+    file: UploadFile = File(...),
+    topic_id: str | None = Form(None),
+):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    if not title.strip():
+        raise HTTPException(status_code=400, detail="Material title is required")
+
+    file_name = (file.filename or "").strip()
+    if not file_name or file_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="A file with a name is required")
+    extension = "." + file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+    expected_types = ALLOWED_CONTENT_TYPES.get(extension)
+    if expected_types is None:
+        raise HTTPException(status_code=400, detail="This file type is not allowed")
+    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type not in expected_types:
+        raise HTTPException(
+            status_code=400,
+            detail="The file extension does not match its content type",
+        )
+
+    content = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_READ_SIZE)
+        if not chunk:
+            break
+        content.extend(chunk)
+        if len(content) > MAX_FILE_SIZE:
+            raise HTTPException(status_code=413, detail="The file exceeds the 25 MiB limit")
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+
+    try:
+        return courses_service.upload_material(
+            course_id=course_id,
+            title=title,
+            topic_id=topic_id,
+            file_name=file_name,
+            content_type=content_type,
+            content=bytes(content),
+            lecturer=lecturer,
+        )
+    except authorization_service.LecturerNotAuthorized as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
+    except courses_service.MaterialUploadError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except courses_service.TopicNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="The selected topic was not found in this course",
+        ) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Courses storage is not configured") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Failed to store the uploaded material") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post(

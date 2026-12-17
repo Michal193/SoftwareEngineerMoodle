@@ -19,11 +19,26 @@ Run these SQL migrations in Supabase, in order:
 
 1. `supabase/202612170001_team1_topics.sql`
 2. `supabase/202612170002_team1_materials.sql`
+3. `supabase/202612170003_team1_material_storage.sql`
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
-materials to topics. The current read/insert/update policies are permissive
-demo policies; they do not provide user- or course-based authorization.
+materials to topics. The topic and material table policies are permissive demo
+policies; they do not provide user- or course-based authorization. The storage
+migration keeps the `course-materials` bucket private and limits upload and
+cleanup-delete access to the configured authenticated uploader identity.
+
+For uploads, create a dedicated Supabase Auth user and assign this server-managed
+app metadata claim:
+
+```json
+{"storage_role": "course_materials_uploader"}
+```
+
+Set `SUPABASE_STORAGE_USER_EMAIL` and `SUPABASE_STORAGE_USER_PASSWORD` in the
+courses service's local `.env` file. Docker Compose loads those credentials only
+for `backend-courses`; do not put them in the shared root `.env`. The service
+returns HTTP `503` if the uploader credentials or required claim are missing.
 
 ## Run with Docker
 
@@ -142,8 +157,7 @@ Example:
 `GET /api/courses/{course_id}/materials`
 
 Returns a JSON array ordered by `created_at` in ascending order. An empty
-course returns an empty array. The material-upload workflow creates the
-records; this service only lists and assigns existing materials.
+course returns an empty array.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -173,6 +187,25 @@ Example:
 
 The list endpoints return HTTP `503` when Supabase is not configured and
 HTTP `502` for a Supabase HTTP error.
+
+### Upload a material
+
+`POST /api/courses/{course_id}/materials` accepts multipart form data with a
+`title`, an optional `topic_id`, and a `file`. Uploads are limited to 25 MiB
+and to the supported document and text formats shown by the frontend form.
+The request requires an authenticated lecturer authorized for the course;
+missing authentication returns `401`, unavailable authentication or course
+authorization returns `503`, and other course users receive `403`.
+
+The file is uploaded to the private `course-materials` bucket and its metadata
+is saved to the `materials` table. If saving the metadata fails, the uploaded
+object is removed.
+
+### Download a material
+
+`GET /api/courses/{course_id}/materials/{material_id}/download` requires an
+authenticated student enrolled in the course and returns a short-lived signed
+URL. The material lookup is scoped to the requested course.
 
 ### Assign a topic to a material
 

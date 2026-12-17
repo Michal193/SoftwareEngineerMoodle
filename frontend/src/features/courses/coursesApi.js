@@ -1,4 +1,4 @@
-import { SERVICES } from '../../api'
+import { SERVICES } from '../../api.js'
 
 async function request(path, options) {
   const url = `${SERVICES.courses}${path}`
@@ -10,7 +10,6 @@ async function request(path, options) {
   }
 
   const data = await response.json().catch(() => null)
-
   if (!response.ok) {
     const detail = data?.detail
     throw new Error(detail ? String(detail) : `בקשת השרת נכשלה (${response.status})`)
@@ -39,6 +38,38 @@ export function getMaterials(courseId) {
     `/api/courses/${encodeURIComponent(courseId)}/materials`,
     'חומרי לימוד',
   )
+}
+
+export const getCourseTopics = getTopics
+export const getCourseMaterials = getMaterials
+
+export function uploadMaterial(courseId, { title, topicId, file, accessToken }) {
+  const formData = new FormData()
+  formData.append('title', title)
+  if (topicId) {
+    formData.append('topic_id', topicId)
+  }
+  formData.append('file', file)
+
+  return request(
+    `/api/courses/${encodeURIComponent(courseId)}/materials`,
+    {
+      method: 'POST',
+      body: formData,
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+    },
+  ).then((material) => {
+    if (
+      !material ||
+      typeof material !== 'object' ||
+      Array.isArray(material) ||
+      typeof material.id !== 'string' ||
+      typeof material.title !== 'string'
+    ) {
+      throw new Error('שירות הקורסים החזיר תשובת העלאה לא תקינה')
+    }
+    return material
+  })
 }
 
 export function createTopic(courseId, title) {

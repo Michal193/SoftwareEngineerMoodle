@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
@@ -11,6 +10,7 @@ import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
+import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -38,6 +38,7 @@ export default function App() {
     setNotice(message)
     setScreen('login')
   }
+
   return <div dir="rtl">
     <nav aria-label="ניווט ראשי">
       <button onClick={() => navigate('login')}>{session ? 'עמוד הבית' : 'התחברות'}</button>{' '}
@@ -69,7 +70,7 @@ export default function App() {
       screen === 'suggestions' && session ?
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={endSession} /> :
       screen === 'courses' && session ?
-      <main><CoursesWorkspace /></main> :
+      <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?

@@ -5,10 +5,11 @@ import {
   getMaterials,
   getTopics,
 } from './coursesApi'
+import UploadMaterialForm from './UploadMaterialForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
-export default function CoursesWorkspace() {
+export default function CoursesWorkspace({ session }) {
   // TODO: Replace the manual course ID with the course-selection API when it is available.
   const [courseId, setCourseId] = useState('course-1')
   // TODO: Replace this temporary toggle with the signed-in user's role from the auth integration.
@@ -159,6 +160,12 @@ export default function CoursesWorkspace() {
             </form>
             {topicError && <p style={{ color: 'crimson' }}>שגיאה: {topicError}</p>}
           </section>
+
+          <UploadMaterialForm
+            courseId={courseId.trim()}
+            accessToken={session?.access_token}
+            onUploadSuccess={loadCourseContent}
+          />
 
           <section style={{ ...box, marginTop: 16 }}>
             <h3>שיוך חומר לנושא</h3>
