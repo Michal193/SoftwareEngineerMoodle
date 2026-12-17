@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 
+import httpx
+
+from app.data import supabase_client
+
 
 class StudentAuthenticationRequired(Exception):
     pass
@@ -45,9 +49,28 @@ def authenticate_student(authorization: str | None) -> StudentPrincipal:
     ):
         raise StudentAuthenticationRequired
 
-    # This service has no verified identity-provider contract on this branch.
-    # Replace this adapter once the Core authentication contract is available.
-    raise AuthenticationProviderUnavailable
+    token = token.strip()
+    try:
+        student_id = supabase_client.get_authenticated_user(token)
+    except (supabase_client.SupabaseNotConfigured, supabase_client.SupabaseResponseError, httpx.HTTPError):
+        raise AuthenticationProviderUnavailable from None
+    if student_id is None:
+        raise StudentAuthenticationRequired
+    return StudentPrincipal(student_id, token)
+
+
+def verify_student_enrollment(student: StudentPrincipal, course_id: str) -> bool:
+    try:
+        rows = supabase_client.select_as_user("course_memberships", student.access_token, {
+            "select": "course_id",
+            "course_id": f"eq.{course_id}",
+            "user_id": f"eq.{student.student_id}",
+            "role": "eq.student",
+            "limit": 1,
+        })
+    except (supabase_client.SupabaseNotConfigured, supabase_client.SupabaseResponseError, httpx.HTTPError):
+        raise EnrollmentAuthorizationUnavailable from None
+    return bool(rows)
 
 
 def authenticate_lecturer(authorization: str | None) -> LecturerPrincipal:
@@ -63,11 +86,6 @@ def authenticate_lecturer(authorization: str | None) -> LecturerPrincipal:
     # This service has no verified identity-provider contract on this branch.
     # Replace this adapter once the Core authentication contract is available.
     raise AuthenticationProviderUnavailable
-
-
-def verify_student_enrollment(student_id: str, course_id: str) -> bool:
-    # Fail closed until the enrollment source is provided by the Core service.
-    raise EnrollmentAuthorizationUnavailable
 
 
 def verify_lecturer_course_access(lecturer_id: str, course_id: str) -> bool:
