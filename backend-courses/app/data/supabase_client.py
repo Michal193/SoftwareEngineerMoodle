@@ -23,22 +23,47 @@ def _config():
 
 
 def _headers(key):
-    return {"apikey": key, "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json", "Prefer": "return=representation"}
+    return {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Prefer": "return=representation",
+    }
 
 
 def insert(table: str, row: dict) -> list:
     url, key = _config()
-    r = httpx.post(f"{url}/rest/v1/{table}", json=row, headers=_headers(key), timeout=10)
-    r.raise_for_status()
-    return r.json()
+    response = httpx.post(
+        f"{url}/rest/v1/{table}",
+        json=row,
+        headers=_headers(key),
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def select(table: str, query: str = "select=*") -> list:
     url, key = _config()
-    r = httpx.get(f"{url}/rest/v1/{table}?{query}", headers=_headers(key), timeout=10)
-    r.raise_for_status()
-    return r.json()
+    response = httpx.get(
+        f"{url}/rest/v1/{table}?{query}",
+        headers=_headers(key),
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def update(table: str, row: dict, query: str) -> list:
+    url, key = _config()
+    response = httpx.patch(
+        f"{url}/rest/v1/{table}?{query}",
+        json=row,
+        headers=_headers(key),
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def create_assignment(row: dict) -> dict:
@@ -52,12 +77,14 @@ def create_assignment(row: dict) -> dict:
 
 
 def get_material(material_id: str, course_id: str) -> dict | None:
-    query = urlencode({
-        "select": "*",
-        "id": f"eq.{material_id}",
-        "course_id": f"eq.{course_id}",
-        "limit": "1",
-    })
+    query = urlencode(
+        {
+            "select": "*",
+            "id": f"eq.{material_id}",
+            "course_id": f"eq.{course_id}",
+            "limit": "1",
+        }
+    )
     try:
         rows = select("materials", query)
     except ValueError as exc:

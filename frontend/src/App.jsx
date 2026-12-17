@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
@@ -50,6 +51,7 @@ export default function App() {
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -66,6 +68,8 @@ export default function App() {
       <AIPractice key={session.user.id} session={session} onSessionExpired={endSession} /> :
       screen === 'suggestions' && session ?
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      screen === 'courses' && session ?
+      <main><CoursesWorkspace /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
