@@ -54,6 +54,7 @@ services:
     volumes:
       - ./backend-core/app:/app/app
       - ./backend-core/tests:/app/tests
+      - ./backups:/app/backups   # backup files (Task #210), git-ignored
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
@@ -62,6 +63,8 @@ services:
     environment:
       - PORT=8000
       - SERVICE_NAME=backend-core
+      # Supply in the launching shell; never share this secret with frontend.
+      - LOGIN_DATABASE_URL=${LOGIN_DATABASE_URL:-}
       - WATCHFILES_FORCE_POLLING=true
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
@@ -124,9 +127,11 @@ services:
       - SERVICE_NAME=backend-ai
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
+      - COURSES_SERVICE_URL=http://backend-courses:8001
       - GOOGLE_AI_KEY=${GOOGLE_AI_KEY}
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
+      - SUPABASE_AI_SERVICE_ROLE_KEY=${SUPABASE_AI_SERVICE_ROLE_KEY:-}
     depends_on:
       - backend-core
     networks:

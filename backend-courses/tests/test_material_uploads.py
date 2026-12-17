@@ -8,7 +8,13 @@ from app.main import app
 from app.services import authorization_service
 
 client = TestClient(app)
-_authenticate_lecturer = authorization_service.authenticate_lecturer
+
+
+@pytest.fixture(autouse=True)
+def clear_auth_overrides():
+    app.dependency_overrides.clear()
+    yield
+    app.dependency_overrides.clear()
 
 
 def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_error=None):
@@ -43,17 +49,14 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
         supabase_calls.append(("delete_storage_object", bucket))
         deletions.append((bucket, path))
 
-    monkeypatch.setattr(
-        authorization_service,
-        "authenticate_lecturer",
-        lambda authorization: authorization_service.LecturerPrincipal(
-            lecturer_id="lecturer-1",
-            access_token="lecturer-token",
-        ),
+    lecturer = authorization_service.LecturerPrincipal(
+        lecturer_id="lecturer-1",
+        access_token="lecturer-token",
     )
+    app.dependency_overrides[routes.get_current_lecturer] = lambda: lecturer
     monkeypatch.setattr(
         authorization_service,
-        "verify_course_lecturer",
+        "verify_lecturer_course_access",
         lambda lecturer_id, course_id: True,
     )
     monkeypatch.setattr(supabase_client, "select", select)
@@ -75,6 +78,15 @@ def post_pdf(course_id="course-1", content=b"%PDF-1.7\n", **kwargs):
 
 def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
     stored_rows, uploads, _, _ = install_supabase_mocks(monkeypatch)
+    authorization_checks = []
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_lecturer_course_access",
+        lambda lecturer_id, course_id: authorization_checks.append(
+            (lecturer_id, course_id)
+        )
+        or True,
+    )
 
     response = post_pdf(course_id="not-checked-here")
 
@@ -89,6 +101,7 @@ def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
     assert uploads[0][2] == b"%PDF-1.7\n"
     assert stored_rows[0]["storage_path"] == uploads[0][1]
     assert stored_rows[0]["file_size_bytes"] == len(b"%PDF-1.7\n")
+    assert authorization_checks == [("lecturer-1", "not-checked-here")]
 
 
 @pytest.mark.parametrize(
@@ -104,20 +117,22 @@ def test_upload_rejects_unauthorized_caller_before_supabase(
     monkeypatch, failure, expected_status
 ):
     _, _, _, supabase_calls = install_supabase_mocks(monkeypatch)
+    if failure in {"unauthenticated", "identity_provider"}:
+        app.dependency_overrides.clear()
 
     def authenticate_lecturer(authorization):
         if failure == "unauthenticated":
             raise authorization_service.LecturerAuthenticationRequired
         if failure == "identity_provider":
-            raise authorization_service.LecturerAuthenticationUnavailable
+            raise authorization_service.AuthenticationProviderUnavailable
         return authorization_service.LecturerPrincipal(
             lecturer_id="user-1",
             access_token="user-token",
         )
 
-    def verify_course_lecturer(lecturer_id, course_id):
+    def verify_lecturer_course_access(lecturer_id, course_id):
         if failure == "lecturer_provider":
-            raise authorization_service.LecturerAuthorizationUnavailable
+            raise authorization_service.EnrollmentAuthorizationUnavailable
         return failure != "not_course_lecturer"
 
     monkeypatch.setattr(
@@ -125,17 +140,17 @@ def test_upload_rejects_unauthorized_caller_before_supabase(
         "authenticate_lecturer",
         authenticate_lecturer,
     )
-    if failure == "unauthenticated":
-        monkeypatch.setattr(
-            authorization_service,
-            "authenticate_lecturer",
-            _authenticate_lecturer,
-        )
     monkeypatch.setattr(
         authorization_service,
-        "verify_course_lecturer",
-        verify_course_lecturer,
+        "verify_lecturer_course_access",
+        verify_lecturer_course_access,
     )
+    if failure == "not_course_lecturer":
+        student = authorization_service.LecturerPrincipal(
+            lecturer_id="student-1",
+            access_token="student-token",
+        )
+        app.dependency_overrides[routes.get_current_lecturer] = lambda: student
 
     headers = {} if failure == "unauthenticated" else {
         "Authorization": "Bearer user-token",
@@ -390,6 +405,16 @@ def test_upload_endpoint_returns_503_without_storage_credentials(monkeypatch):
     monkeypatch.setenv("SUPABASE_KEY", "anon-key")
     monkeypatch.delenv("SUPABASE_STORAGE_USER_EMAIL", raising=False)
     monkeypatch.delenv("SUPABASE_STORAGE_USER_PASSWORD", raising=False)
+    lecturer = authorization_service.LecturerPrincipal(
+        lecturer_id="lecturer-1",
+        access_token="lecturer-token",
+    )
+    app.dependency_overrides[routes.get_current_lecturer] = lambda: lecturer
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_lecturer_course_access",
+        lambda lecturer_id, course_id: True,
+    )
 
     response = post_pdf()
 

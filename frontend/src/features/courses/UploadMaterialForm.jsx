@@ -5,7 +5,7 @@ import {
   uploadMaterial,
 } from './coursesApi';
 
-export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
+export default function UploadMaterialForm({ courseId, accessToken, onUploadSuccess }) {
   const [topics, setTopics] = useState([]);
   const [materials, setMaterials] = useState([]);
   const [topicId, setTopicId] = useState('');
@@ -121,6 +121,7 @@ export default function UploadMaterialForm({ courseId, onUploadSuccess }) {
         title: title.trim(),
         topicId,
         file,
+        accessToken,
       });
     } catch (err) {
       setErrorMessage(err.message || 'אירעה שגיאה בהעלאת הקובץ. נסי שוב.');
