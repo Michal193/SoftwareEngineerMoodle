@@ -5,6 +5,7 @@ import SavedSummaries from './features/ai/SavedSummaries.jsx'
 import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
+import CourseAnalyticsDashboard from './features/analytics/CourseAnalyticsDashboard.jsx'
 import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
@@ -50,6 +51,7 @@ export default function App() {
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -68,6 +70,8 @@ export default function App() {
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={endSession} /> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
+      screen === 'course-analytics' && session?.user.role === 'lecturer' ?
+      <CourseAnalyticsDashboard token={session.access_token} /> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
       <main><AssignmentDashboard token={session.access_token} /></main> : session ? <main>
       <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
