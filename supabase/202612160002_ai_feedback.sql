@@ -1,6 +1,7 @@
 -- Task 157: approval and editing status of the AI feedback (US 87).
 -- Run in Supabase -> SQL Editor. Safe to re-run.
--- DEPENDS ON 004_profiles.sql and 202612140002_course_memberships.sql. Run them first.
+-- DEPENDS ON 004_profiles.sql (public.profiles) and 202612140002_course_memberships.sql
+-- (public.course_catalog, public.course_memberships). Run them first.
 --
 -- Access model (the database enforces it, the backend only uses the anon key + the user's token):
 --   * An active lecturer / teaching assistant of a course (course_memberships) can read, create, edit,
@@ -50,6 +51,21 @@ $$;
 revoke all on function public.is_course_staff(text) from public, anon;
 grant execute on function public.is_course_staff(text) to authenticated;
 
+-- security definer: course_memberships RLS hides the student's row from the staff.
+-- Returns only a boolean, and always false if the caller is not staff of this course.
+create or replace function public.is_student_of_my_course(p_course_id text, p_student_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.is_course_staff(p_course_id) and exists (
+    select 1
+    from public.course_memberships m
+    where m.course_id = p_course_id
+      and m.user_id = p_student_id
+      and m.role = 'student'
+  );
+$$;
+revoke all on function public.is_student_of_my_course(text, uuid) from public, anon;
+grant execute on function public.is_student_of_my_course(text, uuid) to authenticated;
+
 create or replace function public.ai_feedback_before_update()
 returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -94,7 +110,7 @@ create policy "ai_feedback read" on public.ai_feedback for select to authenticat
 
 drop policy if exists "ai_feedback staff insert" on public.ai_feedback;
 create policy "ai_feedback staff insert" on public.ai_feedback for insert to authenticated
-  with check (public.is_course_staff(course_id) and status = 'pending');
+  with check (public.is_student_of_my_course(course_id, student_id) and status = 'pending');
 
 drop policy if exists "ai_feedback staff update" on public.ai_feedback;
 create policy "ai_feedback staff update" on public.ai_feedback for update to authenticated

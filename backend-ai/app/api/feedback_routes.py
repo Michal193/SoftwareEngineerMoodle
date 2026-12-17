@@ -72,6 +72,9 @@ def _run(action, *args):
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 409:
             raise HTTPException(status_code=409, detail="Submission already has feedback, or unknown student")
+        if error.response.status_code == 403:
+            raise HTTPException(status_code=403,
+                                detail="Not allowed. Check that the student is enrolled in this course")
         raise HTTPException(status_code=502, detail="Database request failed, nothing was saved")
     except (service.SaveFailed, httpx.HTTPError):
         raise HTTPException(status_code=502, detail="Database request failed, nothing was saved")

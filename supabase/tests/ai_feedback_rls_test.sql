@@ -23,15 +23,36 @@ begin
   end if;
   update public.profiles set role = 'lecturer', status = 'active' where id = other_staff;
   insert into public.course_catalog (id, title) values ('rls-test-a', 'A'), ('rls-test-b', 'B');
-  delete from public.course_memberships where user_id in (staff_id, other_staff);
+  delete from public.course_memberships where user_id in (staff_id, other_staff, student);
   insert into public.course_memberships (course_id, user_id, role) values
-    ('rls-test-a', staff_id, 'teaching_assistant'), ('rls-test-b', other_staff, 'lecturer');
+    ('rls-test-a', staff_id, 'teaching_assistant'), ('rls-test-b', other_staff, 'lecturer'),
+    ('rls-test-b', student, 'student');
   update public.profiles set role = 'teaching_assistant', status = 'active' where id = staff_id;
   update public.profiles set role = 'student', status = 'active' where id = student;
 
   -- Staff creates a draft
   perform set_config('request.jwt.claims', json_build_object('sub', staff_id, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', staff_id::text, true);
+  set local role authenticated;
+
+  -- Staff cannot create feedback for a student who is not enrolled in the course (she is only in B)
+  begin
+    insert into public.ai_feedback (student_id, course_id, assignment_id, submission_id, feedback_text)
+      values (student, 'rls-test-a', 'rls-test', 'rls-test-157-not-enrolled', 'x');
+    raise exception 'FAIL: feedback created for a student who is not enrolled in the course';
+  exception when insufficient_privilege then null;
+  end;
+  -- ... nor for someone who is in the course but not as a student
+  begin
+    insert into public.ai_feedback (student_id, course_id, assignment_id, submission_id, feedback_text)
+      values (staff_id, 'rls-test-a', 'rls-test', 'rls-test-157-not-student', 'x');
+    raise exception 'FAIL: feedback created for a course member who is not a student';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- Once she is enrolled in the course, the same staff can create it
+  reset role;
+  insert into public.course_memberships (course_id, user_id, role) values ('rls-test-a', student, 'student');
   set local role authenticated;
   insert into public.ai_feedback (student_id, course_id, assignment_id, submission_id, feedback_text)
     values (student, 'rls-test-a', 'rls-test', 'rls-test-157', 'draft') returning id into fid;

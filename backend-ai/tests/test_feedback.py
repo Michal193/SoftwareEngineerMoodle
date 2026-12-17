@@ -75,11 +75,22 @@ def test_list_and_get(db):
     assert client.get("/api/ai/feedback/2", headers=AUTH).status_code == 404
 
 
-def test_edit_approve_reject(db):
+def test_edit_and_approve(db):
     assert client.patch("/api/ai/feedback/1", json={"score": 95}, headers=AUTH).status_code == 200
     assert client.post("/api/ai/feedback/1/approve", headers=AUTH).json()["status"] == "approved"
+    assert db.writes == [{"score": 95}, {"status": "approved"}]
+
+
+def test_reject(db):
     assert client.post("/api/ai/feedback/1/reject", headers=AUTH).json()["status"] == "rejected"
-    assert db.writes == [{"score": 95}, {"status": "approved"}, {"status": "rejected"}]
+    assert db.writes == [{"status": "rejected"}]
+
+
+def test_draft_for_a_student_not_enrolled_in_the_course(db):
+    db.write_status = 403  # what Supabase answers when the insert policy refuses the row
+    r = client.post("/api/ai/feedback", json=DRAFT, headers=AUTH)
+    assert r.status_code == 403
+    assert "enrolled" in r.json()["detail"]
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer bad"}, {"Authorization": "good-token"}])
