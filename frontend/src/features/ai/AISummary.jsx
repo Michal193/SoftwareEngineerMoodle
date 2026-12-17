@@ -38,13 +38,13 @@ const courses = [
   }
 ]
 
-export default function AISummary({ session, onSessionExpired }) {
+export default function AISummary({ session, onSessionExpired, onSaveSessionExpired, draft, onDiscardDraft }) {
   const [source, setSource] = useState('demo')
   const [courseId, setCourseId] = useState('')
   const [materialId, setMaterialId] = useState('')
   const [detailLevel, setDetailLevel] = useState('')
   const [loading, setLoading] = useState(false)
-  const [summary, setSummary] = useState(null)
+  const [generated, setGenerated] = useState(null)
   const [error, setError] = useState('')
   const [saveStatus, setSaveStatus] = useState('')
   const savingRef = useRef(false)
@@ -57,6 +57,10 @@ export default function AISummary({ session, onSessionExpired }) {
   )
 
   const materials = source === 'demo' ? selectedCourse?.materials ?? [] : library.materials
+  const canRestoreDraft = draft && !loading && draft.source === source && draft.courseId === courseId &&
+    selectedCourse && (source === 'demo' || (!library.loading && !library.error)) &&
+    materials.some(material => material.id === draft.materialId)
+  const summary = generated ?? (canRestoreDraft ? draft : null)
 
   function handleCourseChange(event) {
     setCourseId(event.target.value)
@@ -117,7 +121,7 @@ export default function AISummary({ session, onSessionExpired }) {
       if (typeof generatedSummary !== 'string' || !generatedSummary.trim()) {
         throw new Error('Summary response is empty')
       }
-      setSummary({
+      setGenerated({
         id: crypto.randomUUID(),
         source,
         text: generatedSummary,
@@ -127,6 +131,7 @@ export default function AISummary({ session, onSessionExpired }) {
         courseName: selectedCourse.name ?? selectedCourse.title,
         materialName: material.name ?? material.title
       })
+      onDiscardDraft?.()
       setSaveStatus('')
 
     } catch (exception) {
@@ -159,12 +164,20 @@ export default function AISummary({ session, onSessionExpired }) {
           detail_level: summary.detailLevel,
         }),
       })
+      if (response.status === 401 && onSaveSessionExpired) {
+        onSaveSessionExpired(summary)
+        return
+      }
       if (response.status === 401 && onSessionExpired) {
         onSessionExpired()
         return
       }
       if (response.status !== 201 || (await response.json()).id !== summary.id) {
         throw new Error('Summary save was not confirmed')
+      }
+      if (summary === draft) {
+        setGenerated(summary)
+        onDiscardDraft?.()
       }
       setSaveStatus('saved')
     } catch {
@@ -204,7 +217,7 @@ export default function AISummary({ session, onSessionExpired }) {
           id="course"
           value={courseId}
           onChange={handleCourseChange}
-          disabled={loading}
+          disabled={loading || saving}
         >
           <option value="">בחרו קורס</option>
 
