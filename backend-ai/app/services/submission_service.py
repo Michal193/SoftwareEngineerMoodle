@@ -53,6 +53,9 @@ def check_reviewer(token: str) -> None:
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 401:
             raise NotAuthenticated() from None
+        if error.response.status_code == 403:
+            # Core refused to show this profile: the user is not allowed, so answer 403 (not 502).
+            raise NotAllowed() from None
         raise
     profile = rows[0] if len(rows) == 1 and isinstance(rows[0], dict) else None
     if not profile or profile.get("status") != "active" or profile.get("role") not in ALLOWED_ROLES:

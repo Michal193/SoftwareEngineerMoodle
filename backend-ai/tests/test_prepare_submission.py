@@ -91,6 +91,18 @@ def test_profile_is_read_with_the_users_own_token(monkeypatch):
     assert seen["params"]["id"] == f"eq.{USER_ID}"
 
 
+@pytest.mark.parametrize("core_status, expected", [(401, 401), (403, 403)])
+def test_profile_lookup_refusal_keeps_its_meaning(monkeypatch, core_status, expected):
+    def refuse(*args):
+        request = httpx.Request("GET", "https://example.supabase.co/rest/v1/profiles")
+        raise httpx.HTTPStatusError(
+            "refused", request=request, response=httpx.Response(core_status, request=request)
+        )
+
+    monkeypatch.setattr(supabase_client, "select_as_user", refuse)
+    assert client.post(url(), headers=AUTH).status_code == expected
+
+
 def test_role_lookup_failure_fails_closed(monkeypatch):
     def fail(*args):
         raise httpx.ConnectError("down")
