@@ -19,10 +19,13 @@ export default function SubmissionFeedbackPanel({
   attachments = [],
   onOpenAttachment,
 }) {
-  const lecturerComments = feedbackItems.filter(
+  const safeFeedbackItems = Array.isArray(feedbackItems) ? feedbackItems : [];
+  const safeAttachments = Array.isArray(attachments) ? attachments : [];
+
+  const lecturerComments = safeFeedbackItems.filter(
     (item) => item.author_type === "lecturer" || item.authorType === "lecturer"
   );
-  const aiFeedbackItems = feedbackItems.filter(
+  const aiFeedbackItems = safeFeedbackItems.filter(
     (item) => item.author_type === "ai" || item.authorType === "ai" || Boolean(item.ai_insights)
   );
 
@@ -131,11 +134,11 @@ export default function SubmissionFeedbackPanel({
         className="mt-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4"
       >
         <h3 className="mb-3 text-sm font-semibold text-slate-800">קבצי משוב מצורפים</h3>
-        {attachments.length === 0 ? (
+        {safeAttachments.length === 0 ? (
           <p className="text-sm text-slate-500">לא צורפו קבצי משוב למטלה זו.</p>
         ) : (
           <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
-            {attachments.map((file, index) => {
+            {safeAttachments.map((file, index) => {
               const sizeLabel = formatFileSize(file.size_bytes ?? file.sizeBytes);
               const fileName = file.file_name ?? file.fileName ?? "קובץ מצורף";
               return (
