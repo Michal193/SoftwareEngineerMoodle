@@ -12,6 +12,7 @@ import ProfileForm from './features/profile/ProfileForm.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
+import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -39,6 +40,7 @@ export default function App() {
     setNotice(message)
     setScreen('login')
   }
+
   return <div dir="rtl">
     <nav aria-label="ניווט ראשי">
       <button onClick={() => navigate('login')}>{session ? 'עמוד הבית' : 'התחברות'}</button>{' '}
@@ -52,6 +54,7 @@ export default function App() {
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -69,6 +72,8 @@ export default function App() {
       <AIPractice key={session.user.id} session={session} onSessionExpired={endSession} /> :
       screen === 'suggestions' && session ?
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      screen === 'courses' && session ?
+      <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?

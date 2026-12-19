@@ -11,21 +11,22 @@ export const ROLE_DASHBOARDS = {
       ['practice', 'תרגול וסימולציה'],
       ['suggestions', 'משוב על מטלות'],
       ['assignments', 'מטלות קורס'],
+      ['courses', 'נושאים וחומרי לימוד'],
       ['student-tasks', 'רשימת המשימות שלי'],
       ['profile', 'הפרופיל שלי'],
     ],
   },
   lecturer: {
     title: 'לוח בקרה – מרצה',
-    items: [['assignments', 'מטלות קורס'], ['profile', 'הפרופיל שלי']],
+    items: [['assignments', 'מטלות קורס'], ['courses', 'נושאים וחומרי לימוד'], ['profile', 'הפרופיל שלי']],
   },
   teaching_assistant: {
     title: 'לוח בקרה – מתרגל',
-    items: [['assignments', 'מטלות קורס'], ['profile', 'הפרופיל שלי']],
+    items: [['assignments', 'מטלות קורס'], ['courses', 'נושאים וחומרי לימוד'], ['profile', 'הפרופיל שלי']],
   },
   admin: {
     title: 'לוח בקרה – אדמין',
-    items: [['profile', 'הפרופיל שלי']],
+    items: [['courses', 'נושאים וחומרי לימוד'], ['profile', 'הפרופיל שלי']],
   },
 }
 

@@ -42,6 +42,20 @@ def test_exactly_one_full_page_stops(monkeypatch):
     assert len(backup_service.read_all_rows("full_page")) == 1000
 
 
+def test_table_without_id_is_read_by_its_own_key(monkeypatch):
+    """login_attempts has no "id" column, so its pages are ordered by user_id."""
+    queries = []
+
+    def recording_select(table, query="select=*"):
+        queries.append(query)
+        return [{"user_id": "u1"}]
+
+    monkeypatch.setattr(backup_service.db, "select", recording_select)
+    assert backup_service.read_all_rows("login_attempts") == [{"user_id": "u1"}]
+    assert "order=user_id.asc" in queries[0]
+    assert backup_service.order_column("infra_checks") == "id"
+
+
 def test_there_is_no_http_endpoint_for_backup():
     """Until the admin check exists (AB#240), a backup must not be startable over HTTP."""
     assert client.post("/api/core/backup/run").status_code == 404
