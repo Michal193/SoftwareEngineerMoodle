@@ -9,7 +9,7 @@ from app.api.profile_routes import Identity, current_identity
 from app.data.account_repository import SupabaseAccountRepository
 from app.services import user_admin
 
-BLOCKED_DETAIL = "החשבון חסום. לפרטים יש לפנות למנהל המערכת."
+BLOCKED_DETAIL = "חשבונך נחסם, פנה למזכירות"  # wording from the AC of story 82
 
 
 def get_account_repository():

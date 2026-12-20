@@ -17,7 +17,7 @@ async function call(path, session, options = {}) {
   }
   if (response.status === 401) throw new SessionEndedError('ההתחברות הסתיימה. יש להתחבר מחדש.')
   if (response.status === 403 && response.headers.get('X-Account-Status') === 'blocked') {
-    throw new SessionEndedError('החשבון חסום. לפרטים יש לפנות למנהל המערכת.')
+    throw new SessionEndedError('חשבונך נחסם, פנה למזכירות')
   }
   let data = null
   try { data = await response.json() } catch { /* no body */ }

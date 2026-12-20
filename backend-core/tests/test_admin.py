@@ -186,7 +186,7 @@ def test_blocked_user_loses_profile_access_on_next_request(setup):
         setup.update(status="blocked")
         response = client.get("/api/core/profile", headers=AUTH)
         assert response.status_code == 403
-        assert "חסום" in response.json()["detail"]
+        assert response.json()["detail"] == "חשבונך נחסם, פנה למזכירות"
     finally:
         app.dependency_overrides.pop(get_profile_repository, None)
 
