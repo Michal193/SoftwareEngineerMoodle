@@ -1,9 +1,396 @@
-from fastapi import APIRouter
-from app.services import analytics_service
+import hmac
+import logging
+import os
+from dataclasses import dataclass
+from typing import Optional
+from uuid import UUID
 
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, field_validator
+
+from app.data import supabase_client
+from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
+from app.models.task import Task, TaskCreate, TaskStatus
+from app.services import analytics_service, notifications_service
+
+logger = logging.getLogger(__name__)
 router = APIRouter()
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@dataclass
+class AuthenticatedUser:
+    user_id: str
+    token: str
+
+
+def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> AuthenticatedUser:
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+        )
+    token = credentials.credentials
+    try:
+        user = supabase_client.get_user_from_token(token)
+    except UnauthorizedUser as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        ) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service unavailable",
+        ) from exc
+    except Exception:
+        logger.exception("Unexpected error verifying user token")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error",
+        )
+
+    user_id = user.get("id")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid user identity",
+        )
+    return AuthenticatedUser(user_id=str(user_id), token=token)
+
+# Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
+# ("student", "lecturer", "teaching_assistant", "admin").
+# Kept documented here for future cross-service REST integration with backend-core and backend-courses.
+CORE_AUTHORITATIVE_ROLES = ("student", "lecturer", "teaching_assistant", "admin")
+
+
+class GradeNotificationCreate(BaseModel):
+    user_id: UUID
+    course_id: str | None = None
+    assignment_id: str | None = None
+    course_name: str | None = None
+    assignment_title: str | None = None
+    grade: int | float | str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    message: str | None = Field(default=None, min_length=1, max_length=1000)
+    link_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("link_url")
+    @classmethod
+    def validate_relative_link_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not cleaned.startswith("/") or cleaned.startswith("//"):
+            raise ValueError("link_url must be a relative internal path starting with '/'")
+        return cleaned
+
+
+class NotificationOut(BaseModel):
+    id: int
+    user_id: str
+    notification_type: str
+    title: str
+    message: str
+    link_url: str | None = None
+    course_id: str | None = None
+    assignment_id: str | None = None
+    grade: str | None = None
+    is_read: bool
+    read_at: str | None = None
+    created_at: str
+
+
+class GradeNotificationResponse(BaseModel):
+    created: bool
+    skipped: bool
+    reason: str | None = None
+    notification: NotificationOut | None = None
+
+
+def _wrap(fn):
+    try:
+        return fn()
+    except SupabaseNotConfigured as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=502, detail=f"Supabase error: {e.response.text}")
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Cannot reach Supabase: {e}")
+
+
+def get_bearer_token(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    return token
+
+
+def get_authenticated_user(token: str = Depends(get_bearer_token)) -> dict:
+    user = _wrap(lambda: supabase_client.get_authenticated_user(token))
+    if not user or not user.get("id"):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return user
+
+
+def get_current_user_id(user: dict = Depends(get_authenticated_user)) -> str:
+    try:
+        return str(UUID(str(user["id"])))
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid user identity in token")
+
+
+def _get_configured_internal_service_key() -> str | None:
+    key = os.getenv("INTERNAL_SERVICE_KEY", "").strip()
+    if not key or "your_" in key.lower():
+        return None
+    return key
+
+
+def require_internal_service_key(
+    x_internal_service_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Enforce fail-closed service-to-service authorization for grade notification creation.
+
+    Core stores authoritative roles ('student', 'lecturer', 'teaching_assistant', 'admin')
+    in Core's public.profiles table rather than JWT app_metadata.role, and neither Core's
+    role-lookup REST endpoint nor Courses' course/lecturer/enrollment APIs exist yet.
+    Per CLAUDE.md service boundaries, backend-analytics must never query public.profiles
+    directly, so direct user/lecturer Bearer calls fail closed (403) and only internal
+    service callers with a valid X-Internal-Service-Key are permitted.
+    """
+    expected_key = _get_configured_internal_service_key()
+
+    if x_internal_service_key is not None:
+        cleaned = x_internal_service_key.strip()
+        if not expected_key or not cleaned or not hmac.compare_digest(cleaned, expected_key):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or unconfigured internal service key",
+            )
+        return
+
+    if authorization and authorization.startswith("Bearer ") and authorization.removeprefix("Bearer ").strip():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Direct user/lecturer grade notification creation is disabled until Core exposes "
+                "role verification (student, lecturer, teaching_assistant, admin) and "
+                "backend-courses enforces lecturer-course-student authorization; invoke internally "
+                "using X-Internal-Service-Key."
+            ),
+        )
+
+    raise HTTPException(status_code=401, detail="Missing authentication credentials")
 
 
 @router.get("/ping")
 def ping():
     return analytics_service.ping()
+
+
+@router.post("/tasks", response_model=Task, status_code=201)
+def create_task(
+    payload: TaskCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        return analytics_service.create_task(
+            payload,
+            authenticated_student_id=current_user.user_id,
+            user_token=current_user.token,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except Exception:
+        logger.exception("Failed to create task")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.get("/tasks", response_model=list[Task])
+def list_tasks(
+    student_id: Optional[str] = None,
+    course_id: Optional[str] = None,
+    status: Optional[TaskStatus] = None,
+    open_only: bool = False,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        return analytics_service.list_tasks(
+            authenticated_student_id=current_user.user_id,
+            student_id=student_id,
+            course_id=course_id,
+            status=status,
+            open_only=open_only,
+            user_token=current_user.token,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except Exception:
+        logger.exception("Failed to list tasks")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.patch("/tasks/{task_id}/complete", response_model=Task)
+def complete_task(
+    task_id: int,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        task = analytics_service.complete_task(
+            task_id,
+            authenticated_student_id=current_user.user_id,
+            user_token=current_user.token,
+        )
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
+    except HTTPException:
+        raise
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except Exception:
+        logger.exception("Failed to complete task %s", task_id)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.delete("/tasks/{task_id}", status_code=204)
+def delete_task(
+    task_id: int,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        deleted = analytics_service.delete_task(
+            task_id,
+            authenticated_student_id=current_user.user_id,
+            user_token=current_user.token,
+        )
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Task not found")
+    except HTTPException:
+        raise
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except Exception:
+        logger.exception("Failed to delete task %s", task_id)
+        raise HTTPException(status_code=500, detail="Internal server error")
+@router.post(
+    "/notifications/grades",
+    response_model=GradeNotificationResponse,
+    description=(
+        "Internal service-to-service endpoint to create an in-app grade notification for a "
+        "student when their 'grades' preference allows it (in_app_enabled=true and "
+        "frequency != 'none').\n\n"
+        "- **Authorization (fail-closed)**: Requires a valid `X-Internal-Service-Key` header "
+        "matched in constant time against a configured non-placeholder `INTERNAL_SERVICE_KEY`. "
+        "Core's authoritative roles (`student`, `lecturer`, `teaching_assistant`, `admin`) live "
+        "in Core's `public.profiles` table rather than JWT `app_metadata.role`, and Core role "
+        "verification + Courses course/lecturer/enrollment endpoints are not yet available. "
+        "Per `CLAUDE.md` service boundaries, `backend-analytics` never queries `public.profiles` "
+        "directly, so direct Bearer-token requests are rejected with `403 Forbidden`.\n"
+        "- **Preference frequency note**: `daily` and `weekly` preferences currently still "
+        "create immediate in-app notifications while scheduled digest batching is deferred to a "
+        "future scheduler task."
+    ),
+)
+def create_grade_notification(
+    body: GradeNotificationCreate,
+    response: Response,
+    _: None = Depends(require_internal_service_key),
+):
+    result = _wrap(
+        lambda: notifications_service.create_grade_notification(
+            user_id=str(body.user_id),
+            course_id=body.course_id,
+            assignment_id=body.assignment_id,
+            course_name=body.course_name,
+            assignment_title=body.assignment_title,
+            grade=body.grade,
+            title=body.title,
+            message=body.message,
+            link_url=body.link_url,
+        )
+    )
+    response.status_code = status.HTTP_201_CREATED if result["created"] else status.HTTP_200_OK
+    return result
+
+
+@router.get(
+    "/notifications",
+    response_model=list[NotificationOut],
+    description=(
+        "List the authenticated user's notifications ordered newest-first. Queries Supabase "
+        "using the caller's Bearer JWT so PostgreSQL RLS enforces row ownership. Note: while "
+        "scheduled digest batching is deferred, users with 'daily' or 'weekly' preferences "
+        "still receive immediate in-app rows here when in_app_enabled=true."
+    ),
+)
+def list_notifications(
+    user_id: UUID | None = Query(default=None),
+    unread_only: bool = Query(default=False),
+    limit: int = Query(default=50, ge=1, le=200),
+    token: str = Depends(get_bearer_token),
+    current_user_id: str = Depends(get_current_user_id),
+):
+    if user_id is not None and str(user_id) != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to access another user's notifications",
+        )
+    return _wrap(
+        lambda: notifications_service.get_user_notifications(
+            user_id=current_user_id,
+            unread_only=unread_only,
+            limit=limit,
+            access_token=token,
+        )
+    )
+
+
+@router.patch(
+    "/notifications/{notification_id}/read",
+    response_model=NotificationOut,
+    description=(
+        "Mark one of the authenticated user's notifications as read. Accepts no mutable content "
+        "fields and updates only is_read=true and read_at using the caller's Bearer JWT so "
+        "Supabase RLS and column-level privileges enforce ownership and read-only content."
+    ),
+)
+def mark_notification_read(
+    notification_id: int = Path(..., ge=1),
+    user_id: UUID | None = Query(default=None),
+    token: str = Depends(get_bearer_token),
+    current_user_id: str = Depends(get_current_user_id),
+):
+    if user_id is not None and str(user_id) != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to modify another user's notifications",
+        )
+    updated = _wrap(
+        lambda: notifications_service.mark_as_read(
+            notification_id=notification_id,
+            user_id=current_user_id,
+            access_token=token,
+        )
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return updated
