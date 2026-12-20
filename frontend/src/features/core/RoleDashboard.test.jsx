@@ -12,15 +12,15 @@ describe('RoleDashboard (#238)', () => {
   it('lists grades only for a student, not for a lecturer', () => {
     const { unmount } = render(
       <RoleDashboard session={sessionFor('student')} onNavigate={() => {}} onSignOut={() => {}} />)
-    expect(screen.getByRole('button', { name: 'לוח ציונים' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'מעבר אל לוח ציונים' })).toBeInTheDocument()
     unmount()
     render(<RoleDashboard session={sessionFor('lecturer')} onNavigate={() => {}} onSignOut={() => {}} />)
-    expect(screen.queryByRole('button', { name: 'לוח ציונים' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'מעבר אל לוח ציונים' })).not.toBeInTheDocument()
   })
 
   it('shows an error and no menu for an unknown role', () => {
     render(<RoleDashboard session={sessionFor('hacker')} onNavigate={() => {}} onSignOut={() => {}} />)
     expect(screen.getByRole('alert')).toHaveTextContent('לא זוהה תפקיד')
-    expect(screen.queryByRole('button', { name: 'הפרופיל שלי' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'מעבר אל הפרופיל שלי' })).not.toBeInTheDocument()
   })
 })

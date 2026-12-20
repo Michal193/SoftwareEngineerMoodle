@@ -45,10 +45,14 @@ export default function RoleDashboard({ session, onNavigate, onSignOut }) {
 
   return <main>
     <h1>{dashboard.title}</h1>
-    <p>שלום {session.user.username}, התחברת בהצלחה.</p>
+    {session.user.username && <p>שלום {session.user.username}</p>}
+    <p>התחברת בהצלחה.</p>
     <ul>
       {dashboard.items.map(([screen, label]) =>
-        <li key={screen}><button onClick={() => onNavigate(screen)}>{label}</button></li>)}
+        <li key={screen}>
+          {/* The accessible name differs from the top nav button so both can coexist. */}
+          <button aria-label={`מעבר אל ${label}`} onClick={() => onNavigate(screen)}>{label}</button>
+        </li>)}
     </ul>
     <button onClick={onSignOut}>סיום ההתחברות במסך זה</button>
   </main>

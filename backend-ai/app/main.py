@@ -8,6 +8,7 @@ from app.api.routes import router
 from app.api.feedback_routes import router as feedback_router
 from app.api.practice_routes import router as practice_router
 from app.api.student_content import router as student_content_router
+from app.api.submission_routes import router as submission_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-ai")
 
@@ -22,6 +23,7 @@ app.include_router(router, prefix="/api/ai")
 app.include_router(feedback_router, prefix="/api/ai")
 app.include_router(practice_router, prefix="/api/ai")
 app.include_router(student_content_router, prefix="/api/ai")
+app.include_router(submission_router, prefix="/api/ai")
 
 
 @app.get("/health")
