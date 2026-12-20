@@ -1,6 +1,6 @@
 -- Task 1 of US #60: submissions for backend-courses.
--- Safe to re-run. Reads remain denied until Team Core's verified lecturer/course
--- authorization contract is reflected in the RLS policy.
+-- Safe to re-run. The following access migration replaces deny-all policies once
+-- profiles and course memberships are available.
 create table if not exists public.submissions (
   id text primary key,
   assignment_id text not null,
@@ -20,10 +20,37 @@ alter table public.submissions enable row level security;
 
 drop policy if exists "submissions select lecturer course" on public.submissions;
 
-revoke all on table public.submissions from anon;
-revoke all on table public.submissions from authenticated;
+revoke all on table public.submissions from public, anon, authenticated;
+grant select on table public.submissions to authenticated;
 
--- TODO: replace this deny-all policy once Team Core's lecturer/course RLS contract is merged.
 create policy "submissions select lecturer course"
   on public.submissions for select to authenticated
+  using (false);
+
+insert into storage.buckets (
+  id,
+  name,
+  public,
+  file_size_limit,
+  allowed_mime_types
+)
+values (
+  'submissions',
+  'submissions',
+  false,
+  5242880,
+  null
+)
+on conflict (id) do update
+set
+  name = excluded.name,
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "submission files staff read" on storage.objects;
+create policy "submission files staff read"
+  on storage.objects
+  for select
+  to authenticated
   using (false);
