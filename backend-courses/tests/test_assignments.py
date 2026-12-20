@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes import get_current_lecturer
+from app.api.routes import get_current_lecturer, get_current_student
 from app.data import supabase_client
 from app.main import app
 from app.services import authorization_service
@@ -235,3 +235,299 @@ def test_supabase_failures_map_to_gateway_statuses(
     )
 
     assert response.status_code == expected_status
+
+
+@pytest.fixture
+def authorized_student_client():
+    app.dependency_overrides.clear()
+    student = authorization_service.StudentPrincipal(
+        student_id="student-1",
+        access_token="student-token",
+    )
+    app.dependency_overrides[get_current_student] = lambda: student
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def stored_assignment(**overrides):
+    assignment = {
+        "id": "assignment-1",
+        "course_id": "course-1",
+        "topic_id": "topic-1",
+        "title": "Assignment 1",
+        "instructions": "Complete the exercises",
+        "due_date": "2026-12-20T12:00:00+00:00",
+        "created_by": "lecturer-1",
+        "created_at": "2026-12-15T10:00:00+00:00",
+        "guidelines_storage_path": "assignment-1/guidelines.pdf",
+        "guidelines_file_name": "guidelines.pdf",
+        "guidelines_content_type": "application/pdf",
+        "guidelines_file_size_bytes": 128,
+    }
+    assignment.update(overrides)
+    return assignment
+
+
+def enroll_student(monkeypatch, enrolled=True):
+    checks = []
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_student_enrollment",
+        lambda student, course_id: checks.append((student.student_id, course_id)) or enrolled,
+    )
+    return checks
+
+
+def test_list_assignments_requires_enrollment_and_returns_course_rows(
+    authorized_student_client, monkeypatch
+):
+    checks = enroll_student(monkeypatch)
+    rows = [stored_assignment()]
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "list_assignments",
+        lambda course_id, access_token: calls.append((course_id, access_token)) or rows,
+    )
+
+    response = authorized_student_client.get("/api/courses/course-1/assignments")
+
+    assert response.status_code == 200
+    assert response.json()[0]["id"] == "assignment-1"
+    assert response.json()[0]["guidelines_file_name"] == "guidelines.pdf"
+    assert calls == [("course-1", "student-token")]
+    assert checks == [("student-1", "course-1")]
+
+
+def test_assignment_detail_is_scoped_to_course_and_requires_enrollment(
+    authorized_student_client, monkeypatch
+):
+    checks = enroll_student(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "get_assignment",
+        lambda assignment_id, course_id, access_token: calls.append(
+            (assignment_id, course_id, access_token)
+        )
+        or stored_assignment(),
+    )
+
+    response = authorized_student_client.get(
+        "/api/courses/course-1/assignments/assignment-1",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["instructions"] == "Complete the exercises"
+    assert calls == [("assignment-1", "course-1", "student-token")]
+    assert checks == [("student-1", "course-1")]
+
+
+def test_missing_assignment_returns_404(authorized_student_client, monkeypatch):
+    enroll_student(monkeypatch)
+    monkeypatch.setattr(supabase_client, "get_assignment", lambda *_: None)
+
+    response = authorized_student_client.get(
+        "/api/courses/course-1/assignments/missing",
+    )
+
+    assert response.status_code == 404
+
+
+def test_missing_guidelines_returns_404_without_signing(
+    authorized_student_client, monkeypatch
+):
+    enroll_student(monkeypatch)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_assignment",
+        lambda *_: stored_assignment(
+            guidelines_storage_path=None,
+            guidelines_file_name=None,
+        ),
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_material_url",
+        lambda *args: pytest.fail("must not sign a URL when no guidelines are attached"),
+    )
+
+    response = authorized_student_client.get(
+        "/api/courses/course-1/assignments/assignment-1/guidelines/download",
+    )
+
+    assert response.status_code == 404
+
+
+def test_guidelines_download_returns_five_minute_signed_url(
+    authorized_student_client, monkeypatch
+):
+    enroll_student(monkeypatch)
+    monkeypatch.setattr(supabase_client, "get_assignment", lambda *_: stored_assignment())
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_material_url",
+        lambda path, ttl, token: calls.append((path, ttl, token)) or "https://example.test/signed",
+    )
+
+    response = authorized_student_client.get(
+        "/api/courses/course-1/assignments/assignment-1/guidelines/download",
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "download_url": "https://example.test/signed",
+        "file_name": "guidelines.pdf",
+        "expires_in": 300,
+    }
+    assert calls == [("assignment-1/guidelines.pdf", 300, "student-token")]
+
+
+def test_assignment_endpoints_fail_closed_for_unenrolled_student(
+    authorized_student_client, monkeypatch
+):
+    enroll_student(monkeypatch, enrolled=False)
+    monkeypatch.setattr(
+        supabase_client,
+        "list_assignments",
+        lambda *_: pytest.fail("must not list assignments before enrollment verification"),
+    )
+
+    response = authorized_student_client.get("/api/courses/course-1/assignments")
+
+    assert response.status_code == 403
+
+
+def test_assignment_endpoints_return_503_when_enrollment_check_is_unavailable(
+    authorized_student_client, monkeypatch
+):
+    def unavailable(*_):
+        raise authorization_service.EnrollmentAuthorizationUnavailable
+
+    monkeypatch.setattr(authorization_service, "verify_student_enrollment", unavailable)
+    monkeypatch.setattr(
+        supabase_client,
+        "list_assignments",
+        lambda *_: pytest.fail("must not list assignments when enrollment cannot be verified"),
+    )
+
+    response = authorized_student_client.get("/api/courses/course-1/assignments")
+
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("enrollment", "expected_status"),
+    [
+        (False, 403),
+        (
+            authorization_service.EnrollmentAuthorizationUnavailable,
+            503,
+        ),
+    ],
+)
+def test_guidelines_download_fails_closed_when_enrollment_cannot_be_verified(
+    authorized_student_client,
+    monkeypatch,
+    enrollment,
+    expected_status,
+):
+    if enrollment is authorization_service.EnrollmentAuthorizationUnavailable:
+        def verify_enrollment(*_):
+            raise authorization_service.EnrollmentAuthorizationUnavailable
+    else:
+        verify_enrollment = lambda *_: enrollment
+    monkeypatch.setattr(authorization_service, "verify_student_enrollment", verify_enrollment)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_assignment",
+        lambda *_: pytest.fail("must not look up guidelines before enrollment verification"),
+    )
+
+    response = authorized_student_client.get(
+        "/api/courses/course-1/assignments/assignment-1/guidelines/download",
+    )
+
+    assert response.status_code == expected_status
+
+
+def test_assignment_endpoints_require_student_authentication():
+    app.dependency_overrides.clear()
+
+    response = TestClient(app).get("/api/courses/course-1/assignments")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_assignment_list_data_adapter_validates_rows(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "select",
+        lambda table, query, access_token: calls.append(
+            (table, query, access_token)
+        ) or [stored_assignment()],
+    )
+
+    assert supabase_client.list_assignments("course-1", "student-token") == [
+        stored_assignment()
+    ]
+    table, query, access_token = calls[0]
+    assert table == "assignments"
+    assert "course_id=eq.course-1" in query
+    assert "order=due_date.asc%2Ccreated_at.asc" in query
+    assert access_token == "student-token"
+
+    monkeypatch.setattr(supabase_client, "select", lambda *_: ["invalid row"])
+    with pytest.raises(supabase_client.SupabaseResponseError):
+        supabase_client.list_assignments("course-1", "student-token")
+
+
+def test_assignment_detail_data_adapter_scopes_lookup_to_course(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "select",
+        lambda table, query, access_token: calls.append(
+            (table, query, access_token)
+        ) or [stored_assignment()],
+    )
+
+    assert supabase_client.get_assignment(
+        "assignment-1",
+        "course-1",
+        "student-token",
+    ) == stored_assignment()
+    table, query, access_token = calls[0]
+    assert table == "assignments"
+    assert "id=eq.assignment-1" in query
+    assert "course_id=eq.course-1" in query
+    assert "limit=1" in query
+    assert access_token == "student-token"
+
+
+def test_assignment_data_adapters_send_student_jwt_to_postgrest(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "test-key")
+    student_token = "student-jwt-for-test"
+    requests = []
+
+    def fake_get(url, **kwargs):
+        requests.append((url, kwargs))
+        return httpx.Response(
+            200,
+            json=[stored_assignment()],
+            request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    assert supabase_client.list_assignments("course-1", student_token)
+    assert supabase_client.get_assignment("assignment-1", "course-1", student_token)
+
+    assert len(requests) == 2
+    for _, kwargs in requests:
+        assert kwargs["headers"]["apikey"] == "test-key"
+        assert kwargs["headers"]["Authorization"] == f"Bearer {student_token}"

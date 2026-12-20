@@ -72,11 +72,18 @@ def insert(table: str, row: dict) -> list:
     return response.json()
 
 
-def select(table: str, query: str = "select=*") -> list:
+def select(
+    table: str,
+    query: str = "select=*",
+    access_token: str | None = None,
+) -> list:
     url, key = _config()
+    headers = _headers(key)
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
     response = httpx.get(
         f"{url}/rest/v1/{table}?{query}",
-        headers=_headers(key),
+        headers=headers,
         timeout=10,
     )
     response.raise_for_status()
@@ -141,6 +148,45 @@ def create_assignment(row: dict) -> dict:
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
         raise SupabaseResponseError("Supabase returned an invalid assignment response")
     return rows[0]
+
+
+def list_assignments(course_id: str, access_token: str) -> list[dict]:
+    query = urlencode(
+        {
+            "select": "*",
+            "course_id": f"eq.{course_id}",
+            "order": "due_date.asc,created_at.asc",
+        }
+    )
+    try:
+        rows = select("assignments", query, access_token)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid assignments response") from exc
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise SupabaseResponseError("Supabase returned an invalid assignments response")
+    return rows
+
+
+def get_assignment(
+    assignment_id: str,
+    course_id: str,
+    access_token: str,
+) -> dict | None:
+    query = urlencode(
+        {
+            "select": "*",
+            "id": f"eq.{assignment_id}",
+            "course_id": f"eq.{course_id}",
+            "limit": "1",
+        }
+    )
+    try:
+        rows = select("assignments", query, access_token)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
+    if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
+        raise SupabaseResponseError("Supabase returned an invalid assignment response")
+    return rows[0] if rows else None
 
 
 def get_material(material_id: str, course_id: str) -> dict | None:

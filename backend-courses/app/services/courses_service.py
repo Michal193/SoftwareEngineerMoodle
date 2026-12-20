@@ -36,6 +36,18 @@ class InvalidAssignment(Exception):
     pass
 
 
+class AssignmentNotFound(Exception):
+    pass
+
+
+class AssignmentGuidelinesNotFound(Exception):
+    pass
+
+
+class InvalidAssignmentGuidelinesPath(Exception):
+    pass
+
+
 def ping() -> dict:
     return {"domain": "courses", "pong": True}
 
@@ -245,6 +257,70 @@ def create_assignment(
         "created_by": lecturer.lecturer_id,
     }
     return supabase_client.create_assignment(row)
+
+
+def list_assignments(
+    course_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> list[dict]:
+    if authorization_service.verify_student_enrollment(student, course_id) is not True:
+        raise StudentNotEnrolled
+    return supabase_client.list_assignments(course_id, student.access_token)
+
+
+def get_assignment(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> dict:
+    if authorization_service.verify_student_enrollment(student, course_id) is not True:
+        raise StudentNotEnrolled
+    assignment = supabase_client.get_assignment(
+        assignment_id,
+        course_id,
+        student.access_token,
+    )
+    if assignment is None:
+        raise AssignmentNotFound
+    return assignment
+
+
+def create_assignment_guidelines_download(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> dict:
+    assignment = get_assignment(course_id, assignment_id, student)
+    storage_path = assignment.get("guidelines_storage_path")
+    if not isinstance(storage_path, str) or not storage_path.strip():
+        raise AssignmentGuidelinesNotFound
+    if storage_path != storage_path.strip():
+        raise InvalidAssignmentGuidelinesPath
+
+    path_segments = storage_path.split("/")
+    if (
+        storage_path.startswith("/")
+        or "\\" in storage_path
+        or any(segment in ("", ".", "..") for segment in path_segments)
+        or path_segments[0] == "course-materials"
+    ):
+        raise InvalidAssignmentGuidelinesPath
+
+    file_name = assignment.get("guidelines_file_name")
+    if not isinstance(file_name, str) or not file_name.strip():
+        raise InvalidAssignmentGuidelinesPath
+
+    expires_in = MATERIAL_DOWNLOAD_TTL_SECONDS
+    download_url = supabase_client.create_signed_material_url(
+        storage_path,
+        expires_in,
+        student.access_token,
+    )
+    return {
+        "download_url": download_url,
+        "file_name": file_name,
+        "expires_in": expires_in,
+    }
 
 
 def create_material_download(
