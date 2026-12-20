@@ -45,9 +45,17 @@ function logout() {
   click('סיום ההתחברות במסך זה')
 }
 
-function mockServer() {
-  const state = { saves: [], allowed: true, delayedMaterials: null }
+function mockServer(overrides = {}) {
+  const state = { saves: [], allowed: true, delayedMaterials: null, ...overrides }
   vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+    if (url.includes('/api/analytics/notifications?')) {
+      return state.poll?.(options.headers.Authorization, options.signal) ?? Response.json([])
+    }
+    if (/\/api\/analytics\/notifications\/[^/]+\/read$/.test(url)) {
+      return state.markRead?.(options) ?? Response.json({})
+    }
+    if (/\/api\/courses\/course-1\/(topics|materials)$/.test(url) ||
+        url.includes('/api/analytics/tasks?')) return Response.json([])
     if (url.endsWith('/student/courses')) return Response.json([{ id: '1', title: 'קורס אמיתי' }])
     if (url.endsWith('/student/courses/1/materials')) {
       if (state.delayedMaterials) return state.delayedMaterials
@@ -75,8 +83,8 @@ async function chooseOriginal(source) {
   if (source === 'course') await screen.findByRole('option', { name: 'חומר אמיתי' })
 }
 
-async function startSave(source = 'demo') {
-  const state = mockServer()
+async function startSave(source = 'demo', overrides) {
+  const state = mockServer(overrides)
   render(<App />)
   click('first')
   openSummary()
@@ -234,6 +242,83 @@ function captureExpiration() {
   })
   return () => act(() => expireTimer())
 }
+
+it.each(['relogin', 'other'])('handles a polling 401 during a pending save before login as %s', async next => {
+  let finishPoll
+  const state = await startSave('demo', {
+    poll: token => token === 'Bearer first' ? new Promise(resolve => { finishPoll = resolve }) : Response.json([]),
+  })
+  await act(async () => finishPoll(new Response(null, { status: 401 })))
+  expect(screen.getByRole('button', { name: 'relogin' })).toBeVisible()
+  expect(screen.queryByText(originalText)).not.toBeInTheDocument()
+  await expire(state.saves[0])
+  click(next)
+  openSummary()
+  await chooseOriginal('demo')
+  expect(Boolean(screen.queryByText(originalText))).toBe(next === 'relogin')
+  expect(state.saves).toHaveLength(1)
+  expect(screen.queryByText(success)).not.toBeInTheDocument()
+})
+
+const privateToast = {
+  id: 42, title: 'התראה פרטית', message: 'תוכן פרטי',
+  notification_type: 'grades', link_url: '/courses/1/grades',
+}
+
+it.each([200, 401])('ignores a polling response from a signed-out account (HTTP %s)', async status => {
+  let finishPoll, oldSignal
+  mockServer({
+    poll: (token, signal) => token === 'Bearer first'
+      ? new Promise(resolve => { finishPoll = resolve; oldSignal = signal })
+      : Response.json([]),
+  })
+  render(<App />)
+  click('first')
+  logout()
+  expect(oldSignal.aborted).toBe(true)
+  click('other')
+  await act(async () => finishPoll(status === 200 ? Response.json([privateToast]) : new Response(null, { status })))
+  expect(screen.getByText('התחברת בהצלחה.')).toBeVisible()
+  expect(screen.queryByText(privateToast.title)).not.toBeInTheDocument()
+})
+
+it('clears private notifications and ignores late toast navigation after a new login', async () => {
+  let finishRead
+  const otherToast = { ...privateToast, title: 'התראה לחשבון השני', message: 'תוכן לחשבון השני' }
+  const remainingToast = { ...privateToast, id: 43, title: 'התראה פרטית נוספת' }
+  mockServer({
+    poll: token => Response.json(token === 'Bearer first' ? [privateToast, remainingToast] : [otherToast]),
+    markRead: () => new Promise(resolve => { finishRead = resolve }),
+  })
+  render(<App />)
+  click('first')
+  fireEvent.click(await screen.findByText(privateToast.title))
+  expect(finishRead).toBeTypeOf('function')
+  expect(screen.getByText(remainingToast.title)).toBeVisible()
+  logout()
+  click('other')
+  expect(await screen.findByText(otherToast.title)).toBeVisible()
+  await act(async () => finishRead(Response.json({ id: privateToast.id })))
+  expect(screen.getByText('התחברת בהצלחה.')).toBeVisible()
+  expect(screen.queryByText(privateToast.title)).not.toBeInTheDocument()
+  expect(screen.queryByText(remainingToast.title)).not.toBeInTheDocument()
+  expect(screen.queryByText(privateToast.message)).not.toBeInTheDocument()
+  expect(screen.getByText(otherToast.title)).toBeVisible()
+})
+
+it('keeps Courses, Analytics and notification settings reachable in the same session', async () => {
+  mockServer()
+  render(<App />)
+  click('first')
+  click('נושאים וחומרי לימוד')
+  expect(await screen.findByRole('heading', { name: 'נושאים וחומרי לימוד' })).toBeVisible()
+  click('רשימת המשימות שלי')
+  expect(await screen.findByRole('heading', { name: 'Open Assignments' })).toBeVisible()
+  click('לוח ציונים')
+  expect(screen.getByRole('heading', { name: 'Grade Dashboard' })).toBeVisible()
+  click('הגדרות התראות')
+  expect(await screen.findByRole('heading', { name: 'הגדרות התראות אישיות' })).toBeVisible()
+})
 
 it('accepts the save 401 just after the session timer fires', async () => {
   const expireTimer = captureExpiration()
