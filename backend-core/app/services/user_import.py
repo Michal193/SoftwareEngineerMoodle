@@ -1,20 +1,33 @@
-"""Task #205 (US 69): read a users CSV and build a read-only preview.
+"""CSV user import (Story 69): preview (AB#205) and the import itself (AB#212).
 
-Business logic only: nothing is written to the database here.
-The rules follow the team contract "CSV-contract.md" (29/11/2026):
-columns national_id, first_name, last_name, email, role - all required.
+Business logic only: no HTTP and no direct database access. The callers pass
+in what comes from the data layer (existing national IDs, a create_user function).
+Rules: docs/csv-import/CSV-contract.md. Duplicates and the end report reuse
+Michal's modules (import_duplicates.py, import_report.py, AB#208/AB#214).
 """
 import csv
 import io
 import re
+from typing import Callable
+
+from app.services.import_duplicates import find_duplicates, normalize_national_id
+from app.services.import_report import (IMPORTED, REJECTED, SKIPPED, build_report,
+                                        duplicate_reason, outcome_for_create_result,
+                                        report_to_csv)
 
 REQUIRED_COLUMNS = ["national_id", "first_name", "last_name", "email", "role"]
-# TODO: confirm the exact spelling with Yael (task #237) before release.
+# Approved by Yael on 02/12 (docs/auth-contract.md). admin exists but is never imported.
 IMPORTABLE_ROLES = {"student", "lecturer", "teaching_assistant"}
 MAX_ROWS = 1000
 MAX_FILE_BYTES = 2 * 1024 * 1024
-NAME_MAX_LEN = 50
+NAME_MAX_LEN = 50          # stricter than profiles (100), as agreed in the contract
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$")
+
+VALID, ERROR, DUPLICATE = "valid", "error", "duplicate"
+
+# create_user(row) -> (status, reason); status is one of the contract answers:
+# created / email_exists / national_id_exists / invalid
+CreateUser = Callable[[dict], tuple[str, str]]
 
 
 class CsvFileError(Exception):
@@ -22,7 +35,7 @@ class CsvFileError(Exception):
 
 
 def is_valid_israeli_id(national_id: str) -> bool:
-    """9 digits with a valid check digit (Luhn-style algorithm of the Israeli ID)."""
+    """9 digits with a valid check digit (the Israeli ID algorithm)."""
     if not re.fullmatch(r"\d{9}", national_id):
         return False
     total = 0
@@ -33,11 +46,8 @@ def is_valid_israeli_id(national_id: str) -> bool:
 
 
 def _normalize(raw: dict) -> dict:
-    nid = (raw.get("national_id") or "").strip().replace(" ", "").replace("-", "")
-    if nid.isdigit() and 5 <= len(nid) < 9:
-        nid = nid.zfill(9)  # Excel drops leading zeros
     return {
-        "national_id": nid,
+        "national_id": normalize_national_id(raw.get("national_id") or ""),
         "first_name": (raw.get("first_name") or "").strip(),
         "last_name": (raw.get("last_name") or "").strip(),
         "email": (raw.get("email") or "").strip().lower(),
@@ -77,14 +87,14 @@ def _read_rows(content: bytes) -> list[dict]:
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise CsvFileError("הקובץ לא בקידוד UTF-8. ב-Excel: שמירה בשם ← CSV UTF-8")
+        raise CsvFileError("הקובץ לא בקידוד UTF-8. ב-Excel: שמירה בשם ← CSV UTF-8") from None
     reader = csv.DictReader(io.StringIO(text))
     headers = [(h or "").strip().lower() for h in (reader.fieldnames or [])]
     missing = [c for c in REQUIRED_COLUMNS if c not in headers]
     if missing:
         raise CsvFileError("חסרות עמודות חובה: " + ", ".join(missing))
     reader.fieldnames = headers
-    rows = [r for r in reader if any((v or "").strip() for k, v in r.items() if k)]
+    rows = [r for r in reader if any((v or "").strip() for k, v in r.items() if k and isinstance(v, str))]
     if not rows:
         raise CsvFileError("אין בקובץ שורות נתונים")
     if len(rows) > MAX_ROWS:
@@ -92,10 +102,26 @@ def _read_rows(content: bytes) -> list[dict]:
     return rows
 
 
-def build_preview(content: bytes) -> dict:
-    """Validate the whole file and return every row with its status. Writes nothing."""
+def national_ids_in_file(content: bytes) -> set[str]:
+    """Valid national IDs in the file, so the caller can look up only these in the database."""
+    ids = set()
+    for raw in _read_rows(content):
+        national_id = normalize_national_id(raw.get("national_id") or "")
+        if is_valid_israeli_id(national_id):
+            ids.add(national_id)
+    return ids
+
+
+def build_preview(content: bytes, existing_ids: set[str] | None = None) -> dict:
+    """Validate the whole file and return every row with its status. Writes nothing.
+
+    Order (decided with Michal, 16/12): validation first, then duplicates on every
+    row whose ID is valid. An error wins: the row stays "error" and the duplicate
+    reason is added to its list. Otherwise a duplicate row is "duplicate".
+    """
+    existing_ids = existing_ids or set()
     preview = []
-    seen_emails = {}
+    seen_emails: dict[str, int] = {}
     for index, raw in enumerate(_read_rows(content)):
         row_number = index + 2  # row 1 is the header, like in Excel
         row = _normalize(raw)
@@ -104,12 +130,49 @@ def build_preview(content: bytes) -> dict:
             errors.append(f"המייל כבר מופיע בשורה {seen_emails[row['email']]}")
         seen_emails.setdefault(row["email"], row_number)
         preview.append({"row_number": row_number, "data": row,
-                        "status": "error" if errors else "valid", "errors": errors})
+                        "status": ERROR if errors else VALID, "errors": errors})
 
-    # TODO task #208 (Michal): mark national_id duplicates (inside the file and
-    # in the database) with status "duplicate" here, before the summary is counted.
+    id_rows = [{"row_number": r["row_number"], "national_id": r["data"]["national_id"]}
+               for r in preview if is_valid_israeli_id(r["data"]["national_id"])]
+    valid_rows = {r["row_number"] for r in preview if r["status"] == VALID}
+    duplicates = find_duplicates(id_rows, existing_ids, valid_rows)
+    for r in preview:
+        duplicate = duplicates.get(r["row_number"])
+        if duplicate:
+            r["errors"].append(duplicate_reason(duplicate))
+            if r["status"] == VALID:
+                r["status"] = DUPLICATE
 
     summary = {"total": len(preview)}
-    for status in ("valid", "error", "duplicate"):
+    for status in (VALID, ERROR, DUPLICATE):
         summary[status] = sum(1 for r in preview if r["status"] == status)
     return {"summary": summary, "rows": preview}
+
+
+def run_import(content: bytes, existing_ids: set[str], create_user: CreateUser) -> dict:
+    """AB#212: import only the valid rows and build the end report (contract section 4).
+
+    The file is validated again here: the server never trusts a preview that
+    the browser sends back. create_user is called once per valid row, and its
+    answer is mapped with Michal's outcome_for_create_result().
+    """
+    preview = build_preview(content, existing_ids)
+    outcomes = []
+    for r in preview["rows"]:
+        national_id = r["data"]["national_id"]
+        if r["status"] == ERROR:
+            outcome, reason = REJECTED, "; ".join(r["errors"])
+        elif r["status"] == DUPLICATE:
+            outcome, reason = SKIPPED, "; ".join(r["errors"])
+        else:
+            status, detail = create_user(dict(r["data"]))
+            outcome, reason = outcome_for_create_result(status, detail)
+        outcomes.append({"row_number": r["row_number"], "national_id": national_id,
+                         "outcome": outcome, "reason": reason})
+    report = build_report(outcomes)
+    report["csv"] = report_to_csv(report)
+    return report
+
+
+__all__ = ["CsvFileError", "build_preview", "run_import", "national_ids_in_file",
+           "is_valid_israeli_id", "IMPORTED", "SKIPPED", "REJECTED"]

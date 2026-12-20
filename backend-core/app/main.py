@@ -5,13 +5,16 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.profile_routes import router as profile_router
+from app.api.admin_routes import router as admin_router
+from app.api.password_reset_routes import router as password_reset_router
+from app.api.account_guard import active_identity
 from app.services import backup_scheduler
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
@@ -35,13 +38,16 @@ app.add_middleware(
 )
 app.include_router(router, prefix="/api/core")
 app.include_router(auth_router, prefix="/api/core")
-app.include_router(profile_router, prefix="/api/core")
+# AB#215: a blocked account loses access to her profile on the next request.
+app.include_router(profile_router, prefix="/api/core", dependencies=[Depends(active_identity)])
+app.include_router(admin_router, prefix="/api/core")
+app.include_router(password_reset_router, prefix="/api/core")
 
 
 @app.middleware("http")
 async def private_responses(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/api/core/auth/", "/api/core/profile")):
+    if request.url.path.startswith(("/api/core/auth/", "/api/core/profile", "/api/core/admin/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
