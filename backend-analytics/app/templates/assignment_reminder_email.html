@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>תזכורת להגשת מטלה — Moodle LMS</title>
+    <style>
+      @media only screen and (max-width: 600px) {
+        .email-container {
+          width: 100% !important;
+        }
+        .email-body-cell {
+          padding: 20px 16px !important;
+        }
+        .email-header-cell {
+          padding: 18px 16px !important;
+        }
+        .email-title {
+          font-size: 20px !important;
+        }
+        .cta-button {
+          display: block !important;
+          width: 100% !important;
+          box-sizing: border-box !important;
+          text-align: center !important;
+          padding: 14px 16px !important;
+        }
+      }
+    </style>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f3f5f9;font-family:Arial,'Segoe UI',Tahoma,sans-serif;direction:rtl;color:#1f2937;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background-color:#f3f5f9;width:100%;margin:0;padding:24px 12px;">
+      <tr>
+        <td align="center" style="padding:0;">
+          <table role="presentation" class="email-container" width="600" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="width:600px;max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+            <!-- Header / Branded Badge -->
+            <tr>
+              <td class="email-header-cell" style="background-color:#1d4ed8;padding:20px 28px;text-align:right;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl">
+                  <tr>
+                    <td style="vertical-align:middle;text-align:right;">
+                      <span style="display:inline-block;background-color:#ffffff;color:#1d4ed8;font-weight:bold;font-size:16px;line-height:28px;width:28px;height:28px;text-align:center;border-radius:6px;vertical-align:middle;margin-left:10px;">M</span>
+                      <span style="color:#ffffff;font-size:18px;font-weight:bold;vertical-align:middle;">Moodle LMS</span>
+                    </td>
+                    <td style="vertical-align:middle;text-align:left;color:#dbeafe;font-size:12px;">
+                      תזכורת מטלה
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Main Content -->
+            <tr>
+              <td class="email-body-cell" style="padding:28px;text-align:right;line-height:1.65;">
+                <h1 class="email-title" style="margin:0 0 12px 0;font-size:22px;color:#0f172a;font-weight:bold;">
+                  שלום {{student_name}},
+                </h1>
+                <p style="margin:0 0 20px 0;font-size:15px;color:#334155;">
+                  זוהי תזכורת ידידותית לגבי מועד הגשת המטלה הקרב בקורס שלך. מומלץ לוודא שההגשה הועלתה בזמן.
+                </p>
+
+                <!-- Assignment Details Card -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:24px;">
+                  <tr>
+                    <td style="padding:14px 18px;border-bottom:1px solid #e2e8f0;font-size:14px;">
+                      <span style="color:#64748b;display:block;font-size:12px;margin-bottom:2px;">קורס</span>
+                      <strong style="color:#0f172a;font-size:15px;">{{course_name}}</strong>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:14px 18px;border-bottom:1px solid #e2e8f0;font-size:14px;">
+                      <span style="color:#64748b;display:block;font-size:12px;margin-bottom:2px;">שם המטלה</span>
+                      <strong style="color:#0f172a;font-size:15px;">{{assignment_title}}</strong>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:14px 18px;font-size:14px;">
+                      <span style="color:#64748b;display:block;font-size:12px;margin-bottom:2px;">מועד הגשה</span>
+                      <strong style="color:#b91c1c;font-size:15px;">{{due_date}}</strong>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Quick-Action CTA Button -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl" style="margin-bottom:20px;">
+                  <tr>
+                    <td align="center" style="padding:4px 0;">
+                      <a href="{{submission_url}}" class="cta-button" style="display:inline-block;background-color:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:13px 28px;border-radius:8px;">
+                        מעבר למסך הגשת המטלה ←
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Plain-Text Fallback Link -->
+                <p style="margin:0;font-size:12px;color:#64748b;word-break:break-all;">
+                  אם הכפתור אינו נפתח, ניתן להעתיק או ללחוץ על הקישור הבא:<br />
+                  <a href="{{submission_url}}" dir="ltr" style="color:#1d4ed8;text-decoration:underline;">{{submission_url}}</a>
+                </p>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 28px;text-align:center;font-size:12px;color:#64748b;">
+                הודעה זו נשלחה באופן אוטומטי ממערכת <strong>Moodle LMS</strong>. אין להשיב לדוא״ל זה.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
