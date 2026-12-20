@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { SERVICES } from './api.js'
+import UserImportPreview from './features/core/UserImportPreview.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -9,6 +10,7 @@ export default function App() {
   const [author, setAuthor] = useState('')
   const [rows, setRows] = useState([])
   const [error, setError] = useState('')
+  const [page, setPage] = useState('infra')
 
   useEffect(() => {
     Object.entries(SERVICES).forEach(([name, url]) => {
@@ -41,7 +43,12 @@ export default function App() {
   }
 
   return (
-    <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 720, margin: '40px auto', padding: 16 }}>
+    <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 960, margin: '40px auto', padding: 16 }}>
+      <nav style={{ marginBottom: 16 }}>
+        <button onClick={() => setPage('infra')}>בדיקת תשתית</button>{' '}
+        <button onClick={() => setPage('import')}>ייבוא משתמשים</button>
+      </nav>
+      {page === 'import' ? <UserImportPreview /> : <>
       <h1>בדיקת תשתית – Moodle</h1>
       <section style={box}>
         <h2>מצב השירותים</h2>
@@ -60,6 +67,7 @@ export default function App() {
         <ul>{rows.map(r => <li key={r.id}>{r.author}: {r.message} ({new Date(r.created_at).toLocaleString('he-IL')})</li>)}</ul>
       </section>
       <p>כל קבוצה מוסיפה את המסכים שלה בתיקייה src/features/&lt;תחום&gt;.</p>
+      </>}
     </main>
   )
 }

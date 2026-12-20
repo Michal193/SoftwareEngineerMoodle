@@ -1,8 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, UploadFile, File
 from pydantic import BaseModel
 import httpx
 from app.data.supabase_client import SupabaseNotConfigured
-from app.services import infra_check
+from app.services import infra_check, user_import
 
 router = APIRouter()
 
@@ -36,3 +36,14 @@ def post_check(body: CheckIn):
 @router.get("/infra-check")
 def get_checks():
     return _wrap(lambda: infra_check.latest_checks())
+
+
+# Task #205: upload a users CSV and get a read-only preview (nothing is saved).
+# TODO task #240 (Yael): allow admins only, once role checks exist.
+@router.post("/users/import/preview")
+async def preview_users_import(file: UploadFile = File(...)):
+    content = await file.read()
+    try:
+        return user_import.build_preview(content)
+    except user_import.CsvFileError as e:
+        raise HTTPException(status_code=400, detail=str(e))
