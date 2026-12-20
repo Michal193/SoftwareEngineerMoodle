@@ -60,6 +60,15 @@ class PostgresAdminStore:
     def national_id_exists(self, national_id: str) -> bool:
         return bool(self.existing_national_ids({national_id}))
 
+    def email_exists(self, email: str) -> bool:
+        return self.connection.execute(
+            "select 1 from public.profiles where email = %s", (email.lower(),)).fetchone() is not None
+
+    def user_id_by_email(self, email: str) -> str | None:
+        row = self.connection.execute(
+            "select id::text as id from public.profiles where email = %s", (email.lower(),)).fetchone()
+        return row["id"] if row else None
+
     def search_users(self, query: str, limit: int = 50) -> list[dict]:
         pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         return self.connection.execute(

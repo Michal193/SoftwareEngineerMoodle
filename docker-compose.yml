@@ -65,8 +65,6 @@ services:
       - SERVICE_NAME=backend-core
       # Supply in the launching shell; never share this secret with frontend.
       - LOGIN_DATABASE_URL=${LOGIN_DATABASE_URL:-}
-      # CSV import invitations (#212): also only from the launching shell.
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
       - WATCHFILES_FORCE_POLLING=true
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}

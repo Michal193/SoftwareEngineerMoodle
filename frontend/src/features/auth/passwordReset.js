@@ -26,15 +26,16 @@ export const requestReset = email => post('', { email: email.trim() })
 export const completeReset = (token, password) => post('/complete', { password }, token)
 
 // Supabase sends the user back with the details in the URL fragment:
-//   #access_token=...&type=recovery   (or type=invite for an imported user)
+//   #access_token=...&type=recovery   (or type=magiclink / signup for an imported user)
 //   #error=access_denied&error_code=otp_expired&error_description=...
 export function readAuthRedirect(hash = window.location.hash) {
   const params = new URLSearchParams(hash.replace(/^#/, ''))
   const type = params.get('type')
   if (params.get('error_code') || params.get('error')) return { kind: 'error', code: params.get('error_code') || params.get('error') }
-  if ((type === 'recovery' || type === 'invite') && params.get('access_token')) {
-    return { kind: type, token: params.get('access_token') }
-  }
+  const token = params.get('access_token')
+  if (type === 'recovery' && token) return { kind: 'recovery', token }
+  // AB#212: an imported user's first link (no password yet) - same screen, "choose a password".
+  if (['invite', 'magiclink', 'signup'].includes(type) && token) return { kind: 'invite', token }
   return null
 }
 

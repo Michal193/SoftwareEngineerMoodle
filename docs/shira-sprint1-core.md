@@ -7,7 +7,7 @@
 | 205 תצוגה מקדימה | `services/user_import.py` (`build_preview`), `UserImportPreview.jsx` | `POST /api/core/admin/users/import/preview` · כפתור "ייבוא משתמשים" (מנהלת) |
 | 212 ייבוא ודוח | `user_import.run_import`, `data/user_provisioning.py`, `data/admin_store.py` | `POST /api/core/admin/users/import` · אישור ← דוח + הורדת CSV |
 | 217 קישור איפוס | `services/password_reset.py`, `data/password_reset_repository.py`, `ForgotPassword.jsx` | `POST /api/core/auth/password-reset` · "שכחתי סיסמה" במסך ההתחברות |
-| 219 מסך איפוס | `ResetPassword.jsx`, `passwordReset.js` | `POST /api/core/auth/password-reset/complete` · נפתח מהקישור במייל (גם להזמנה של משתמש מיובא) |
+| 219 מסך איפוס | `ResetPassword.jsx`, `passwordReset.js` | `POST /api/core/auth/password-reset/complete` · נפתח מהקישור במייל (גם לקישור הראשון של משתמש מיובא) |
 | 209 חסימה בדשבורד | `services/user_admin.py`, `UserBlocking.jsx` | `GET /api/core/admin/users?q=` · `PUT /api/core/admin/users/{id}/status` |
 | 215 אכיפה | `api/account_guard.py` (`active_identity`, `admin_identity`) | בדיקת status עדכני בכל בקשה מוגנת; חסימה מנתקת את ה-sessions |
 
@@ -21,14 +21,14 @@
 ## הגדרה כדי שזה יעבוד מול Supabase
 1. Supabase → Authentication → URL Configuration → Redirect URLs: להוסיף `http://localhost:3000/` (או `AUTH_REDIRECT_URL`).
 2. פעולות מנהלת (תצוגה מקדימה מול המסד, חסימה): צריך את `LOGIN_DATABASE_URL` של עדי מיוצא בטרמינל שמריץ את backend-core.
-3. ייבוא בפועל (212): צריך גם `SUPABASE_SERVICE_ROLE_KEY` מיוצא בטרמינל. ⏳ לתאם עם עדי – היא הגדירה שלא משתמשים ב-service_role בזרימות שלה.
+3. ייבוא בפועל (212): אין צורך במפתח נוסף. היצירה בקישור חד-פעמי עם המפתח הציבורי (`/auth/v1/otp`), בלי service_role – לפי כלל הצוות (עודכן 20/12 בערב, אחרי הערת מיכל ב-PR #43).
 4. שליחת מיילים: ה-SMTP המובנה של Supabase מוגבל לכמה מיילים בשעה. לייבוא אמיתי צריך SMTP מותאם ב-Supabase Auth (אפשר לתאם עם מיכל יעיש, #167).
 5. משתמש אדמין לבדיקה: לשנות ידנית ב-SQL Editor `update public.profiles set role='admin' where email='...'`.
 
 ## פתוח / לתאם
 - **AC של 73 – תוקף 15 דקות:** ב-Supabase → Authentication → Email (Email OTP Expiration) לקבוע 900 שניות. ברירת המחדל היא שעה.
 - **AC של 82 – הודעה בהתחברות עתידית "חשבונך נחסם, פנה למזכירות":** בבקשות מוגנות ההודעה כבר מוצגת (215). ההתחברות של עדי מחזירה למשתמשת חסומה את ההודעה הכללית "שם משתמש או סיסמה שגויים". הצעה: להציג את הודעת החסימה רק אחרי שהסיסמה נכונה, כדי לא לחשוף מי חסומה. לתאם עם עדי, כי זה הקוד שלה (auth_repository.py).
-- עדי: אישור השימוש ב-service_role להזמנות; הוספתי `dependencies=[Depends(active_identity)]` לנתיבי הפרופיל ב-`main.py` ו-`tests/conftest.py` (ברירת מחדל: סטודנטית פעילה בבדיקות).
+- עדי: הוספתי `dependencies=[Depends(active_identity)]` לנתיבי הפרופיל ב-`main.py` ו-`tests/conftest.py` (ברירת מחדל: סטודנטית פעילה בבדיקות).
 - יעל (240, RBAC): להחליף את `require_admin` בבדיקת התפקידים המשותפת כשתמוזג.
 - שירותים אחרים (courses, ai, analytics) עדיין לא בודקים status. להציע להם את אותה בדיקה.
 - בדיקה ידנית מול Supabase אמיתי עוד לא בוצעה.

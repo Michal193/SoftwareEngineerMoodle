@@ -1,4 +1,4 @@
-"""AB#212: create_user by Supabase invitation - answers mapped to the contract statuses."""
+"""AB#212: create_user without service_role - public email-link endpoint + trusted checks."""
 import httpx
 import pytest
 
@@ -11,11 +11,18 @@ ROW = {"national_id": "000000018", "first_name": "Noa", "last_name": "Cohen",
 
 
 class Store:
-    def __init__(self, exists=False):
-        self.exists, self.roles = exists, []
+    def __init__(self, email_taken=False, id_taken=False, new_id="new-user"):
+        self.email_taken, self.id_taken, self.new_id = email_taken, id_taken, new_id
+        self.roles = []
+
+    def email_exists(self, email):
+        return self.email_taken
 
     def national_id_exists(self, national_id):
-        return self.exists
+        return self.id_taken
+
+    def user_id_by_email(self, email):
+        return self.new_id
 
     def set_role(self, user_id, role):
         self.roles.append((user_id, role))
@@ -25,9 +32,7 @@ class Store:
 def supabase(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_KEY", "test-anon-key")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
-    monkeypatch.setattr(user_provisioning, "SERVICE_KEY_SECRET", user_provisioning.Path("/nonexistent"))
-    answer = {"status": 200, "json": {"id": "new-user"}}
+    answer = {"status": 200, "json": {}}
     sent = []
 
     def post(url, **kwargs):
@@ -37,12 +42,14 @@ def supabase(monkeypatch):
     return answer, sent
 
 
-def test_created_sends_metadata_and_sets_role(supabase):
-    answer, sent = supabase
+def test_created_with_public_key_metadata_and_role(supabase):
+    _, sent = supabase
     store = Store()
     assert user_provisioning.SupabaseUserProvisioner(store).create_user(ROW) == ("created", "")
     url, kwargs = sent[0]
-    assert url.endswith("/auth/v1/invite")
+    assert url.endswith("/auth/v1/otp")
+    assert kwargs["headers"] == {"apikey": "test-anon-key"}       # never a service_role key
+    assert kwargs["json"]["create_user"] is True
     assert kwargs["json"]["data"] == {"first_name": "Noa", "last_name": "Cohen", "national_id": "000000018"}
     assert "password" not in kwargs["json"]
     assert store.roles == [("new-user", "lecturer")]
@@ -54,23 +61,29 @@ def test_student_role_is_left_to_the_trigger(supabase):
     assert store.roles == []
 
 
-@pytest.mark.parametrize("status, json, exists, expected", [
-    (422, {"msg": "A user with this email address has already been registered"}, False, "email_exists"),
-    (500, {"msg": "Database error saving new user"}, True, "national_id_exists"),
-    (500, {"msg": "Database error saving new user"}, False, "invalid"),
-    (429, {}, False, "invalid"),
+@pytest.mark.parametrize("store, expected", [
+    (Store(email_taken=True), "email_exists"),
+    (Store(id_taken=True), "national_id_exists"),
 ])
-def test_error_answers(supabase, status, json, exists, expected):
+def test_existing_users_are_never_sent_a_link(supabase, store, expected):
+    _, sent = supabase
+    assert user_provisioning.SupabaseUserProvisioner(store).create_user(ROW)[0] == expected
+    assert sent == []
+
+
+@pytest.mark.parametrize("status, new_id, expected", [
+    (500, "x", "invalid"), (429, "x", "invalid"), (200, None, "invalid"),
+])
+def test_error_answers(supabase, status, new_id, expected):
     answer, _ = supabase
-    answer.update(status=status, json=json)
-    store = Store(exists)
+    answer["status"] = status
+    store = Store(new_id=new_id)
     assert user_provisioning.SupabaseUserProvisioner(store).create_user(ROW)[0] == expected
     assert store.roles == []
 
 
-def test_missing_service_key_is_unavailable(supabase, monkeypatch):
-    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY")
-    assert not user_provisioning.is_configured()
+def test_missing_supabase_config_is_unavailable(supabase, monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL")
     with pytest.raises(AccountUnavailable):
         user_provisioning.SupabaseUserProvisioner(Store()).create_user(ROW)
 

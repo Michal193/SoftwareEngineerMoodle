@@ -37,14 +37,14 @@
 
 ## 5. יצירת החשבון (עודכן 20/12)
 - הטבלה היא `public.profiles` של עדי (`supabase/004_profiles.sql`). **לא** יוצרים טבלה נוספת ולא עושים insert ישיר ל-profiles.
-- כל משתמש נוצר **דרך Supabase Auth בהזמנה** (`POST /auth/v1/invite`), בלי סיסמה. המשתמשת מקבלת מייל עם קישור, ובוחרת סיסמה במסך הגדרת הסיסמה (219), לפי מדיניות הסיסמאות של עדי.
+- כל משתמש נוצר **דרך Supabase Auth, בקישור חד-פעמי במייל** (`POST /auth/v1/otp` עם `create_user=true`, המפתח הציבורי בלבד – כמו בהרשמה העצמית), בלי סיסמה. המשתמשת מקבלת מייל עם קישור, ובוחרת סיסמה במסך הגדרת הסיסמה (219), לפי מדיניות הסיסמאות של עדי. (עודכן 20/12 בערב: בלי service_role.)
 - הטריגר `on_auth_user_created_profile` יוצר את שורת ה-profiles מתוך ה-metadata: `first_name`, `last_name`, `national_id`. בלי ה-metadata היצירה נכשלת. הטריגר קובע תמיד `role=student`, ולכן למרצים ולמתרגלים מעדכנים את ה-role מיד אחרי היצירה, במסלול השרת המהימן.
 
 ## 6. מסלול השרת וממשק create_user (עודכן 20/12)
 - `create_user(row) -> (status, reason)` ממומש ב-`backend-core/app/data/user_provisioning.py`. התשובות: `created` / `email_exists` / `national_id_exists` / `invalid`. מיכל ממפה אותן לדוח עם `outcome_for_create_result()`.
 - **בדיקת כפילויות מול המסד (208):** `admin_store.existing_national_ids()` – שאילתה בחיבור השרת המהימן (אותו סוד שרת של הנעילה של עדי, `LOGIN_DATABASE_URL`). רק ה-ת"ז שבקובץ נבדקות.
 - **מי רשאית:** רק מנהלת פעילה (`role=admin`, `status=active`). התפקיד והסטטוס נקראים מ-profiles עם הטוקן שלה (RLS – השורה שלה בלבד), בכל בקשה.
-- **ההזמנה דורשת את מפתח ה-service_role של Supabase.** המפתח נקרא רק בשרת (`/run/secrets/supabase_service_role_key` או `SUPABASE_SERVICE_ROLE_KEY` שמיוצא בטרמינל), לא ב-.env המשותף ולא ב-Git. ⏳ **לתאם עם עדי** לפני הפעלה בפרויקט המשותף. בלי המפתח הייבוא מחזיר 503 ברור, והתצוגה המקדימה עובדת.
+- **אין שימוש ב-service_role** (כלל הצוות). לפני השליחה בודקים בחיבור השרת המהימן שהמייל והת"ז לא תפוסים, כי ה-endpoint הציבורי פשוט שולח קישור התחברות למשתמש קיים ולא מחזיר שגיאה. אחרי היצירה מוצאים את ה-id לפי המייל ומעדכנים role למרצים ולמתרגלים.
 - הקובץ נבדק מחדש בשרת גם בשלב הייבוא. השרת לא סומך על תצוגה מקדימה שהדפדפן שולח בחזרה.
 - endpoints: `POST /api/core/admin/users/import/preview` (205), `POST /api/core/admin/users/import` (212). שניהם `multipart/form-data` עם שדה `file`.
 

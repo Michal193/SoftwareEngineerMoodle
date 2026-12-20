@@ -9,7 +9,8 @@ it('reads the recovery, invite and error fragments from the Supabase link', () =
   expect(readAuthRedirect('#access_token=abc&type=recovery')).toEqual({ kind: 'recovery', token: 'abc' })
   expect(readAuthRedirect('#access_token=abc&type=invite')).toEqual({ kind: 'invite', token: 'abc' })
   expect(readAuthRedirect('#error=access_denied&error_code=otp_expired').kind).toBe('error')
-  expect(readAuthRedirect('#access_token=abc&type=signup')).toBeNull()
+  expect(readAuthRedirect('#access_token=abc&type=magiclink')).toEqual({ kind: 'invite', token: 'abc' })
+  expect(readAuthRedirect('#access_token=abc&type=email_change')).toBeNull()
   expect(readAuthRedirect('')).toBeNull()
 })
 
