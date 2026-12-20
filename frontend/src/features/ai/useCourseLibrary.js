@@ -1,33 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { SERVICES } from '../../api.js'
 
 export function useCourseLibrary(enabled, session, courseId, onSessionExpired) {
   const [catalog, setCatalog] = useState(null)
   const [selection, setSelection] = useState(null)
   const [retry, setRetry] = useState(0)
-  const token = session?.access_token
+  // A return to the same course still starts a new verification.
+  const catalogRequest = useMemo(
+    () => enabled && session?.access_token ? { token: session.access_token, onSessionExpired, retry } : null,
+    [enabled, session, onSessionExpired, retry]
+  )
+  const materialsRequest = useMemo(
+    () => catalogRequest && courseId ? { catalogRequest, courseId } : null,
+    [catalogRequest, courseId]
+  )
 
   useEffect(() => {
-    if (!enabled || !token) return
+    if (!catalogRequest) return
     const controller = new AbortController()
-    load('/courses', token, controller, setCatalog, onSessionExpired)
+    load('/courses', catalogRequest.token, controller,
+      result => setCatalog({ request: catalogRequest, result }), catalogRequest.onSessionExpired)
     return () => controller.abort()
-  }, [enabled, token, onSessionExpired, retry])
+  }, [catalogRequest])
 
   useEffect(() => {
-    if (!enabled || !token || !courseId) return
+    if (!materialsRequest) return
     const controller = new AbortController()
-    load(`/courses/${encodeURIComponent(courseId)}/materials`, token, controller,
-      result => setSelection({ courseId, result }), onSessionExpired)
+    const { catalogRequest, courseId } = materialsRequest
+    load(`/courses/${encodeURIComponent(courseId)}/materials`, catalogRequest.token, controller,
+      result => setSelection({ request: materialsRequest, result }), catalogRequest.onSessionExpired)
     return () => controller.abort()
-  }, [enabled, token, courseId, onSessionExpired, retry])
+  }, [materialsRequest])
 
-  const selected = selection?.courseId === courseId ? selection.result : null
+  const currentCatalog = catalog?.request === catalogRequest ? catalog.result : null
+  const selected = selection?.request === materialsRequest ? selection.result : null
   return {
-    courses: catalog?.rows ?? [],
+    courses: currentCatalog?.rows ?? [],
     materials: selected?.rows ?? [],
-    loading: enabled && (!catalog || (!!courseId && !selected)),
-    error: enabled && (catalog?.error || selected?.error),
+    loading: enabled && (!currentCatalog || (!!courseId && !selected)),
+    error: enabled && (currentCatalog?.error || selected?.error),
     reload() {
       setCatalog(null)
       setSelection(null)
@@ -40,6 +51,7 @@ async function load(path, token, controller, complete, onSessionExpired) {
   try {
     const response = await fetch(`${SERVICES.courses}/api/courses/student${path}`, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
       signal: controller.signal,
     })
     if (controller.signal.aborted) return

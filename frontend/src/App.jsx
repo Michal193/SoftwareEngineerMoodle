@@ -46,7 +46,8 @@ function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
 }
 
 export default function App() {
-  const [session, setSession] = useState(null)
+  const [login, setLogin] = useState(null)
+  const [summaryDraft, setSummaryDraft] = useState(null)
   // AB#219: a reset/invite link from Supabase opens the password screen.
   const [authRedirect] = useState(() => readAuthRedirect())
   const [screen, setScreen] = useState(() => (authRedirect ? 'reset-password' : 'login'))
@@ -64,22 +65,61 @@ export default function App() {
     setDemoNotice('')
   }, [])
 
-  const endSession = useCallback(() => {
-    setSession(null)
+  const lifecycle = useRef(null)
+  const session = login?.session
+  const instance = login?.instance
+
+  const isActiveSession = useCallback(() =>
+    Boolean(instance && lifecycle.current?.instance === instance && !lifecycle.current.expired),
+  [instance])
+
+  const showLogin = useCallback(() => {
+    setLogin(null)
     setScreen('login')
     setNotice('ההתחברות הסתיימה. יש להתחבר מחדש.')
     resetNotificationState()
   }, [resetNotificationState])
 
-  useEffect(() => {
+  const expireSession = useCallback(() => {
+    if (!isActiveSession()) return
+    lifecycle.current.expired = true
+    showLogin()
+  }, [isActiveSession, showLogin])
+
+  function handleLogin(session) {
+    const instance = Symbol()
+    lifecycle.current = { instance, expired: false }
+    setSummaryDraft(draft => (
+      session.user.role === 'student' && draft?.ownerId === session.user.id ? draft : null
+    ))
     resetNotificationState()
-  }, [session?.user?.id, resetNotificationState])
+    setLogin({ session, instance })
+  }
+
+  function signOut() {
+    lifecycle.current = null
+    setSummaryDraft(null)
+    showLogin()
+  }
+
+  function preserveSummaryOnExpiration(summary) {
+    // A save can report 401 after the timer expired, but only for the same login instance.
+    if (!instance || lifecycle.current?.instance !== instance || session.user.role !== 'student') return
+    setSummaryDraft({ ownerId: session.user.id, summary })
+    expireSession()
+  }
+
+  function discardSummaryDraft() {
+    if (isActiveSession()) {
+      setSummaryDraft(null)
+    }
+  }
 
   useEffect(() => {
     if (!session) return
-    const timer = setTimeout(endSession, session.expires_in * 1000)
+    const timer = setTimeout(expireSession, session.expires_in * 1000)
     return () => clearTimeout(timer)
-  }, [session, endSession])
+  }, [session, expireSession])
 
   useEffect(() => {
     const accessToken = session?.access_token
@@ -96,9 +136,9 @@ export default function App() {
         limit: 20,
         signal: controller.signal,
       })
-      if (cancelled) return
+      if (cancelled || !isActiveSession()) return
       if (sessionExpired) {
-        endSession()
+        expireSession()
         return
       }
 
@@ -116,7 +156,7 @@ export default function App() {
       controller.abort()
       window.clearInterval(intervalId)
     }
-  }, [session?.access_token, session?.user?.id, endSession])
+  }, [session?.access_token, session?.user?.id, expireSession, isActiveSession])
 
   function navigate(nextScreen) {
     setNotice('')
@@ -131,6 +171,7 @@ export default function App() {
 
   const handleDismissToast = useCallback(
     async (notificationId, { manual = false } = {}) => {
+      if (!isActiveSession()) return
       let dismissedToast = null
       setToasts(prev => {
         dismissedToast = prev.find(item => item.id === notificationId) || null
@@ -143,11 +184,12 @@ export default function App() {
         })
       }
     },
-    [session],
+    [session, isActiveSession],
   )
 
   const handleSelectToast = useCallback(
     async toast => {
+      if (!isActiveSession()) return
       setToasts(prev => prev.filter(item => item.id !== toast.id))
       if (session?.user?.id) {
         await markNotificationRead(toast, {
@@ -155,22 +197,23 @@ export default function App() {
           userId: session.user.id,
         })
       }
-      if (isSafeRelativeUrl(toast.link_url)) {
+      if (isActiveSession() && isSafeRelativeUrl(toast.link_url)) {
         setActiveGradeContext({ ...toast, pathname: toast.link_url })
         setNotice('')
         setDemoNotice('')
         setScreen('grade-view')
       }
     },
-    [session],
+    [session, isActiveSession],
   )
 
   // TODO: temporary demo trigger for testing NotificationToast locally until
   // backend-courses triggers POST /api/analytics/notifications/grades internally.
   async function handleDemoGradeNotification() {
-    if (!session?.user?.id) return
+    if (!session?.user?.id || !isActiveSession()) return
     setDemoNotice('')
     const result = await triggerSampleGradeNotification({ userId: session.user.id })
+    if (!isActiveSession()) return
     if (result.created && result.notification) {
       seenIdsRef.current.add(result.notification.id)
       setToasts(prev => [result.notification, ...prev].slice(0, 4))
@@ -212,19 +255,25 @@ export default function App() {
       screen === 'forgot-password' && !session ?
       <ForgotPassword onBack={() => navigate('login')} /> :
       screen === 'user-import' && session?.user.role === 'admin' ?
-      <main><UserImportPreview session={session} onSessionExpired={endSession} /></main> :
+      <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
       screen === 'user-blocking' && session?.user.role === 'admin' ?
-      <main><UserBlocking session={session} onSessionExpired={endSession} /></main> :
+      <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
       screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
-      <ProfileForm session={session} onSessionExpired={endSession} /> : screen === 'summary' && session ?
-      <main><AISummary session={session} onSessionExpired={endSession} /></main> :
+      <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?
+      <main><AISummary
+        session={session}
+        onSessionExpired={expireSession}
+        onSaveSessionExpired={preserveSummaryOnExpiration}
+        draft={summaryDraft?.ownerId === session.user.id ? summaryDraft.summary : null}
+        onDiscardDraft={discardSummaryDraft}
+      /></main> :
       screen === 'saved-summaries' && session ?
-      <SavedSummaries key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      <SavedSummaries key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'practice' && session ?
-      <AIPractice key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      <AIPractice key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'suggestions' && session ?
-      <StudentSuggestions key={session.user.id} session={session} onSessionExpired={endSession} /> :
+      <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
@@ -242,9 +291,9 @@ export default function App() {
         />
       </main> : session ? <main>
       <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
-      <button onClick={endSession}>סיום ההתחברות במסך זה</button>
+      <button onClick={signOut}>סיום ההתחברות במסך זה</button>
     </main> : <>
-      <LoginForm onLogin={setSession} />
+      <LoginForm onLogin={handleLogin} />
       <p style={{ textAlign: 'center' }}>
         <button type="button" onClick={() => navigate('forgot-password')}>שכחתי סיסמה</button>
       </p>
