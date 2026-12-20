@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
+import SubmitAssignmentForm from './SubmitAssignmentForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -8,7 +9,7 @@ function formatDueDate(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('he-IL')
 }
 
-export default function CourseAssignmentsSection() {
+export default function CourseAssignmentsSection({ session }) {
   const [courseId, setCourseId] = useState('course-1')
   const [role, setRole] = useState('lecturer')
   const [assignments, setAssignments] = useState([])
@@ -59,6 +60,16 @@ export default function CourseAssignmentsSection() {
                   <p>{assignment.instructions}</p>
                   <p>מועד הגשה: {formatDueDate(assignment.due_date)}</p>
                   {assignment.topic_id && <p>מזהה נושא: {assignment.topic_id}</p>}
+                  {role === 'student' && (
+                    <>
+                      {/* TODO: Replace temporary role and assignment state with Core auth and US 56 data. */}
+                      <SubmitAssignmentForm
+                        courseId={courseId}
+                        assignment={assignment}
+                        accessToken={session?.access_token}
+                      />
+                    </>
+                  )}
                 </article>
               </li>
             ))}

@@ -15,6 +15,10 @@ class SupabaseResponseError(Exception):
     pass
 
 
+class SupabaseDependencyUnavailable(Exception):
+    pass
+
+
 def _config() -> tuple[str, str]:
     url, key = os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_KEY", "")
     if not url or not key or "your_" in url or "your_" in key:
@@ -159,6 +163,123 @@ def get_material(material_id: str, course_id: str) -> dict | None:
     if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
         raise SupabaseResponseError("Supabase returned an invalid material response")
     return rows[0] if rows else None
+
+
+def get_assignment(
+    assignment_id: str,
+    course_id: str,
+    access_token: str,
+) -> dict | None:
+    try:
+        rows = select_as_user(
+            "assignments",
+            access_token,
+            {
+                "select": "id,course_id",
+                "id": f"eq.{assignment_id}",
+                "course_id": f"eq.{course_id}",
+                "limit": "1",
+            },
+        )
+    except httpx.HTTPStatusError as error:
+        body = error.response.text.lower()
+        if error.response.status_code == 404 and (
+            "pgrst205" in body or "could not find the table" in body
+        ):
+            raise SupabaseDependencyUnavailable(
+                "The assignments table is not available"
+            ) from error
+        raise
+    if not rows:
+        return None
+    if not {"id", "course_id"}.issubset(rows[0]):
+        raise SupabaseResponseError("Supabase returned an invalid assignment response")
+    return rows[0]
+
+
+def create_submission(row: dict, access_token: str) -> dict:
+    url, key = _config()
+    response = httpx.post(
+        f"{url}/rest/v1/rpc/create_assignment_submission",
+        json={
+            "p_id": row["id"],
+            "p_course_id": row["course_id"],
+            "p_assignment_id": row["assignment_id"],
+            "p_student_id": row["student_id"],
+            "p_file_name": row["file_name"],
+            "p_storage_path": row["storage_path"],
+            "p_file_size_bytes": row["file_size_bytes"],
+            "p_content_type": row["content_type"],
+        },
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise SupabaseResponseError("Supabase returned an invalid submission response") from error
+    if isinstance(payload, list) and len(payload) == 1 and isinstance(payload[0], dict):
+        payload = payload[0]
+    required_fields = {
+        "id",
+        "course_id",
+        "assignment_id",
+        "student_id",
+        "file_name",
+        "storage_path",
+        "file_size_bytes",
+        "content_type",
+        "submitted_at",
+        "status",
+    }
+    if not isinstance(payload, dict) or not required_fields.issubset(payload):
+        raise SupabaseResponseError("Supabase returned an invalid submission response")
+    return payload
+
+
+def get_student_submission(
+    course_id: str,
+    assignment_id: str,
+    student_id: str,
+    access_token: str,
+) -> dict | None:
+    rows = select_as_user(
+        "submissions",
+        access_token,
+        {
+            "select": (
+                "id,course_id,assignment_id,student_id,file_name,"
+                "file_size_bytes,content_type,submitted_at,status"
+            ),
+            "course_id": f"eq.{course_id}",
+            "assignment_id": f"eq.{assignment_id}",
+            "student_id": f"eq.{student_id}",
+            "order": "submitted_at.desc",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        return None
+    required_fields = {
+        "id",
+        "course_id",
+        "assignment_id",
+        "student_id",
+        "file_name",
+        "file_size_bytes",
+        "content_type",
+        "submitted_at",
+        "status",
+    }
+    if not required_fields.issubset(rows[0]):
+        raise SupabaseResponseError("Supabase returned an invalid submission response")
+    return rows[0]
 
 
 def get_authenticated_user(token: str) -> str | None:
