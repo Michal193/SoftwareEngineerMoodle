@@ -25,7 +25,7 @@ def enroll_student(monkeypatch):
     monkeypatch.setattr(
         authorization_service,
         "verify_student_enrollment",
-        lambda student_id, course_id: student_id == "student-1" and course_id == "course-1",
+        lambda student, course_id: student.student_id == "student-1" and course_id == "course-1",
     )
 
 

@@ -1,20 +1,19 @@
+import hmac
 import logging
+import os
 from dataclasses import dataclass
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from app.data import supabase_client
-from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
-from app.models.task import Task, TaskCreate, TaskStatus
-from app.services import analytics_service
-import hmac
-import os
 from uuid import UUID
+
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
+
 from app.data import supabase_client
-from app.data.supabase_client import SupabaseNotConfigured
+from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
+from app.models.course_analytics import CourseAnalytics
+from app.models.task import Task, TaskCreate, TaskStatus
 from app.services import analytics_service, notifications_service
 
 logger = logging.getLogger(__name__)
@@ -26,6 +25,10 @@ bearer_scheme = HTTPBearer(auto_error=False)
 class AuthenticatedUser:
     user_id: str
     token: str
+
+
+class CourseAuthorizationUnavailable(Exception):
+    pass
 
 
 def get_current_user(
@@ -63,6 +66,37 @@ def get_current_user(
             detail="Invalid user identity",
         )
     return AuthenticatedUser(user_id=str(user_id), token=token)
+
+
+def verify_lecturer_course_access(
+    user_id: str,
+    course_id: str,
+    user_token: str,
+) -> bool:
+    """Fail closed until Core/Courses exposes authoritative course authorization."""
+    raise CourseAuthorizationUnavailable
+
+
+def require_lecturer_course_access(
+    course_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> AuthenticatedUser:
+    try:
+        authorized = verify_lecturer_course_access(
+            current_user.user_id,
+            course_id,
+            current_user.token,
+        )
+    except (CourseAuthorizationUnavailable, SupabaseNotConfigured, httpx.HTTPError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course authorization verification unavailable",
+        ) from exc
+
+    if authorized is not True:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course")
+    return current_user
+
 
 # Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
 # ("student", "lecturer", "teaching_assistant", "admin").
@@ -198,6 +232,27 @@ def require_internal_service_key(
 @router.get("/ping")
 def ping():
     return analytics_service.ping()
+
+
+@router.get("/courses/{course_id}/analytics", response_model=CourseAnalytics)
+def get_course_analytics(
+    course_id: str,
+    lecturer: AuthenticatedUser = Depends(require_lecturer_course_access),
+):
+    try:
+        return analytics_service.get_course_analytics(
+            course_id,
+            user_token=lecturer.token,
+        )
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+    except Exception:
+        logger.exception("Failed to retrieve analytics for course %s", course_id)
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/tasks", response_model=Task, status_code=201)

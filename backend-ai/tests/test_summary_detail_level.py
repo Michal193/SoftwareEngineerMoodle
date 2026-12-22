@@ -3,6 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.data import courses_client
 from app.services import ai_service
 
 
@@ -19,10 +20,10 @@ def test_summary_prompt_matches_detail_level(monkeypatch, level, instruction):
     demo_text = "טקסט הדגמה על פיתוח תוכנה."
 
     async def fake_post(self, url, *, json, **kwargs):
-        prompt = json["contents"][0]["parts"][0]["text"]
+        prompt = json["systemInstruction"]["parts"][0]["text"]
         assert "in Hebrew" in prompt
         assert instruction in prompt
-        assert prompt.endswith(demo_text)
+        assert json["contents"][0]["parts"][0]["text"] == demo_text
         return httpx.Response(
             200,
             request=httpx.Request("POST", url),
@@ -55,3 +56,31 @@ def test_invalid_detail_level_returns_422_without_calling_gemini(monkeypatch, le
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", "detail_level"]
+
+
+@pytest.mark.parametrize("enrolled", [True, False])
+def test_course_summary_uses_the_same_authenticated_material_source(monkeypatch, enrolled):
+    async def source(path, token):
+        assert path == "/courses/lesson-course/materials/material-1/text"
+        assert token == "verified-student-token"
+        if not enrolled:
+            request = httpx.Request("GET", "http://courses/lesson")
+            response = httpx.Response(403, request=request)
+            response.raise_for_status()
+        return {"text": "חומר אמיתי שנשלף משירות הקורסים"}
+
+    async def generate(text, detail_level):
+        assert enrolled
+        assert text == "חומר אמיתי שנשלף משירות הקורסים"
+        assert detail_level == "short"
+        return "סיכום קצר"
+
+    monkeypatch.setattr(courses_client, "get", source)
+    monkeypatch.setattr(ai_service, "generate_summary", generate)
+    response = TestClient(app).post(
+        "/api/ai/summary/course", headers={"Authorization": "Bearer verified-student-token"},
+        json={"course_id": "lesson-course", "material_id": "material-1", "detail_level": "short"},
+    )
+    assert response.status_code == (200 if enrolled else 403)
+    if enrolled:
+        assert response.json() == {"summary": "סיכום קצר"}
