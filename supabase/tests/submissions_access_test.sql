@@ -70,7 +70,9 @@ begin
   insert into storage.objects (bucket_id, name) values
     ('submissions', course_a || '/' || submission_a || '.pdf'),
     ('submissions', course_a || '/' || submission_b || '.pdf'),
-    ('submissions', course_b || '/' || submission_c || '.pdf');
+    ('submissions', course_b || '/' || submission_c || '.pdf'),
+    -- No matching public.submissions row: nobody may read this file.
+    ('submissions', course_a || '/orphan.pdf');
 
   update public.profiles set status = 'blocked' where id = inactive_student;
   staff_ids := array[lecturer, teaching_assistant];
