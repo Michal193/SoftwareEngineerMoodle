@@ -50,6 +50,21 @@ def test_generate_summary_without_api_key_raises(monkeypatch):
         asyncio.run(ai_service.generate_summary("Lesson"))
 
 
+def test_transient_unavailable_retries_once(monkeypatch):
+    statuses = iter([503, 200])
+
+    async def post(self, url, **kwargs):
+        status = next(statuses)
+        return httpx.Response(status, request=httpx.Request("POST", url), json=gemini_body("Recovered"))
+
+    async def pause(delay):
+        assert delay == 0.5
+
+    monkeypatch.setattr(ai_service.httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(ai_service.asyncio, "sleep", pause)
+    assert asyncio.run(ai_service.generate_summary("Lesson")) == "Recovered"
+
+
 def test_summary_success(monkeypatch):
     mock_gemini(monkeypatch, json=gemini_body("A summary"))
 

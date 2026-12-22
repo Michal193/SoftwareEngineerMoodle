@@ -5,6 +5,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
+from app.api.learning_materials import router as learning_materials_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-courses")
 
@@ -16,6 +17,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/courses")
+app.include_router(learning_materials_router, prefix="/api/courses")
 
 
 @app.get("/health")
