@@ -1,8 +1,15 @@
+import hmac
 import logging
+import os
 from dataclasses import dataclass
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, field_validator
+
 from app.data import supabase_client
 from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.data.activity_repo import ActivityLogPersistenceError
@@ -13,15 +20,7 @@ from app.models.activity import (
 )
 from app.models.task import Task, TaskCreate, TaskStatus
 from app.services import activity_service, analytics_service
-import hmac
-import os
-from uuid import UUID
-import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
-from pydantic import BaseModel, Field, field_validator
-from app.data import supabase_client
-from app.data.supabase_client import SupabaseNotConfigured
-from app.services import analytics_service, notifications_service
+from app.services import activity_service, analytics_service, notifications_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

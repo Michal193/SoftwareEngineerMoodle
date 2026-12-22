@@ -54,6 +54,7 @@ services:
     volumes:
       - ./backend-core/app:/app/app
       - ./backend-core/tests:/app/tests
+      - ./backups:/app/backups   # backup files (Task #210), git-ignored
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
@@ -88,6 +89,8 @@ services:
       - "8001:8001"
     env_file:
       - .env
+      - path: ./backend-courses/.env
+        required: false
     environment:
       - PORT=8001
       - SERVICE_NAME=backend-courses
@@ -124,9 +127,11 @@ services:
       - SERVICE_NAME=backend-ai
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
+      - COURSES_SERVICE_URL=http://backend-courses:8001
       - GOOGLE_AI_KEY=${GOOGLE_AI_KEY}
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
+      - SUPABASE_AI_SERVICE_ROLE_KEY=${SUPABASE_AI_SERVICE_ROLE_KEY:-}
     depends_on:
       - backend-core
     networks:
@@ -158,6 +163,12 @@ services:
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
       - INTERNAL_SERVICE_KEY=${INTERNAL_SERVICE_KEY:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-}
+      - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
     depends_on:
       - backend-core
     networks:
