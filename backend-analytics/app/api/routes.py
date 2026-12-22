@@ -1,21 +1,12 @@
-import logging
-from dataclasses import dataclass
 import hmac
+import logging
 import os
+from dataclasses import dataclass
 from typing import Optional
 from uuid import UUID
 
 import httpx
-from fastapi import (
-    APIRouter,
-    Depends,
-    Header,
-    HTTPException,
-    Path,
-    Query,
-    Response,
-    status,
-)
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
@@ -23,6 +14,7 @@ from app.data import supabase_client
 from app.data.activity_repo import ActivityLogPersistenceError
 from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
+from app.models.course_analytics import CourseAnalytics
 from app.models.task import Task, TaskCreate, TaskStatus
 from app.services import activity_service, analytics_service, notifications_service
 
@@ -351,6 +343,27 @@ def get_course_engagement(
         raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
     except Exception:
         logger.exception("Failed to retrieve engagement metrics for course %s", course_id)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.get("/courses/{course_id}/analytics", response_model=CourseAnalytics)
+def get_course_analytics(
+    course_id: str,
+    lecturer: AuthenticatedUser = Depends(require_lecturer_course_access),
+):
+    try:
+        return analytics_service.get_course_analytics(
+            course_id,
+            user_token=lecturer.token,
+        )
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+    except Exception:
+        logger.exception("Failed to retrieve analytics for course %s", course_id)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 

@@ -1,6 +1,8 @@
 from typing import Optional
 from urllib.parse import quote
 from app.data import supabase_client
+from app.data import course_analytics_repo
+from app.models.course_analytics import CourseAnalytics
 from app.models.task import Task, TaskCreate, TaskStatus
 
 
@@ -144,3 +146,54 @@ def get_course_grade_distribution(
         user_token=user_token,
     )
     return rows or []
+
+
+def get_course_analytics(
+    course_id: str,
+    user_token: Optional[str] = None,
+) -> CourseAnalytics:
+    """Calculate course grades and submission rate from repository data."""
+    grades = course_analytics_repo.get_course_grades(course_id, user_token=user_token)
+    assignments_count = course_analytics_repo.get_course_assignment_count(
+        course_id,
+        user_token=user_token,
+    )
+    enrolled_count, submitted_count = course_analytics_repo.get_enrollment_submission_counts(
+        course_id,
+        user_token=user_token,
+    )
+
+    graded_count = len(grades)
+    average_grade = sum(grades) / graded_count if graded_count else None
+    sorted_grades = sorted(grades)
+    if not graded_count:
+        median_grade = None
+    elif graded_count % 2:
+        median_grade = sorted_grades[graded_count // 2]
+    else:
+        middle = graded_count // 2
+        median_grade = (sorted_grades[middle - 1] + sorted_grades[middle]) / 2
+
+    if assignments_count == 0:
+        expected_pairs = 0
+    elif enrolled_count is not None:
+        expected_pairs = enrolled_count * assignments_count
+    else:
+        expected_pairs = None
+    if expected_pairs == 0:
+        submission_rate = 0.0
+    elif expected_pairs is None or submitted_count is None:
+        submission_rate = None
+    else:
+        submission_rate = submitted_count / expected_pairs * 100
+
+    return CourseAnalytics(
+        course_id=course_id,
+        average_grade=average_grade,
+        median_grade=median_grade,
+        submission_rate=submission_rate,
+        graded_count=graded_count,
+        assignments_count=assignments_count,
+        submitted_count=submitted_count,
+        enrolled_count=enrolled_count,
+    )
