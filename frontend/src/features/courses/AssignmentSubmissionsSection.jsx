@@ -66,7 +66,6 @@ export default function AssignmentSubmissionsSection({
     }
   }
 
-  // TODO: replace temporary lecturer view with Team Core authentication/course integration.
   return (
     <section dir="rtl" aria-labelledby="assignment-submissions-heading">
       <h2 id="assignment-submissions-heading">הגשות מטלה</h2>
@@ -75,6 +74,7 @@ export default function AssignmentSubmissionsSection({
       </p>
 
       <form onSubmit={loadSubmissions}>
+        {/* TODO (Team Core): replace the course ID text field when the course-selection/list API is available. */}
         <label>
           מזהה קורס
           <input
@@ -84,6 +84,7 @@ export default function AssignmentSubmissionsSection({
           />
         </label>
         {' '}
+        {/* TODO (Team 1 / backend-courses): keep assignment ID as free text until an assignments-list GET endpoint exists; currently only POST /api/courses/{course_id}/assignments is available. */}
         <label>
           מזהה מטלה
           <input

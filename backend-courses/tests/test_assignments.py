@@ -114,7 +114,9 @@ def test_missing_or_malformed_lecturer_authentication_returns_401(authorization)
     assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_lecturer_authentication_provider_unavailable_returns_503():
+def test_lecturer_authentication_provider_unavailable_returns_503(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
     app.dependency_overrides.clear()
 
     response = TestClient(app).post(
