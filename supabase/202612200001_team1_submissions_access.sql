@@ -42,13 +42,17 @@ create policy "submission files staff read"
     and (
       exists (
         select 1
-        from public.course_memberships m
-        join public.profiles p on p.id = m.user_id
-        where m.course_id = split_part(storage.objects.name, '/', 1)
+        from public.submissions s
+        join public.course_memberships m
+          on m.course_id = s.course_id
           and m.user_id = (select auth.uid())
           and m.role in ('lecturer', 'teaching_assistant')
+        join public.profiles p
+          on p.id = m.user_id
           and p.role in ('lecturer', 'teaching_assistant')
           and p.status = 'active'
+        where s.course_id = split_part(storage.objects.name, '/', 1)
+          and s.storage_path = storage.objects.name
       )
       or exists (
         select 1
