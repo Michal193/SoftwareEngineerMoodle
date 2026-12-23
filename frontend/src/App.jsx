@@ -23,6 +23,8 @@ import ResetPassword from './features/auth/ResetPassword.jsx'
 import { clearAuthRedirect, readAuthRedirect } from './features/auth/passwordReset.js'
 import UserImportPreview from './features/core/UserImportPreview.jsx'
 import UserBlocking from './features/core/UserBlocking.jsx'
+import RoleDashboard from './features/core/RoleDashboard.jsx'
+import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
 const POLL_INTERVAL_MS = 10000
 
@@ -247,6 +249,7 @@ export default function App() {
     </nav>
     {notice && <p role="status">{notice}</p>}
     {demoNotice && session && <p role="status">{demoNotice}</p>}
+    <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
     {screen === 'grades' && session?.user.role === 'student' ?
       <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
       screen === 'infra' ? <InfraCheck /> :
@@ -289,15 +292,14 @@ export default function App() {
           onHome={() => navigate('login')}
           onOpenSettings={() => navigate('notifications-settings')}
         />
-      </main> : session ? <main>
-      <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
-      <button onClick={signOut}>סיום ההתחברות במסך זה</button>
-    </main> : <>
+      </main> : session ?
+      <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut} /> : <>
       <LoginForm onLogin={handleLogin} />
       <p style={{ textAlign: 'center' }}>
         <button type="button" onClick={() => navigate('forgot-password')}>שכחתי סיסמה</button>
       </p>
     </>}
+    </ProtectedRoute>
     {session && (
       <NotificationToast
         toasts={toasts}
