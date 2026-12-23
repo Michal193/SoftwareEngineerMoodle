@@ -53,6 +53,16 @@ class SupabaseUserProvisioner:
         user_id = self.store.user_id_by_email(row["email"])
         if user_id is None:
             return "invalid", "החשבון לא נמצא אחרי היצירה"
+        # OTP also succeeds for an existing email: a signup can race the pre-check.
+        # Bind the returned profile to the CSV identity before granting a staff role.
+        # get_user locks the row until this transaction commits.
+        profile = self.store.get_user(user_id)
+        if (profile is None
+                or profile.get("email", "").lower() != row["email"].lower()
+                or profile.get("national_id") != row["national_id"]
+                or profile.get("role") != "student"
+                or profile.get("status") != "active"):
+            return "invalid", "לא ניתן לאמת שהחשבון שנוצר תואם לשורת הייבוא"
         if row["role"] != "student":
             self.store.set_role(user_id, row["role"])
         return "created", ""
