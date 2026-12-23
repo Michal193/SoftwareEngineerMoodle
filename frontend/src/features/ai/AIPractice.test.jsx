@@ -59,3 +59,31 @@ it('displays rate limiting during topic practice and allows retry', async () => 
   expect(await screen.findByRole('alert')).toHaveTextContent('מגבלת בקשות התרגול')
   expect(button).toBeEnabled()
 })
+
+it('tracks answered count, allows changing answers and disables navigation at boundaries', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(catalog))
+    .mockResolvedValueOnce(Response.json({ id: 'exam-2', questions }, { status: 201 }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<AIPractice session={{ access_token: 'student' }} onSessionExpired={vi.fn()} />)
+  await screen.findByRole('option', { name: 'הנדסת תוכנה' })
+  fireEvent.change(screen.getByLabelText('סוג התרגול'), { target: { value: 'exam' } })
+  fireEvent.change(screen.getByLabelText('קורס'), { target: { value: 'software' } })
+  fireEvent.click(screen.getByRole('button', { name: 'יצירת שאלות' }))
+
+  expect(await screen.findByText('שאלה 1 מתוך 10')).toBeVisible()
+  expect(screen.getByText('נענו 0 מתוך 10 שאלות')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'שאלה קודמת' })).toBeDisabled()
+
+  fireEvent.click(screen.getByRole('radio', { name: 'אפשרות א' }))
+  expect(screen.getByText('נענו 1 מתוך 10 שאלות')).toBeVisible()
+  fireEvent.click(screen.getByRole('radio', { name: 'אפשרות ב' }))
+  expect(screen.getByText('נענו 1 מתוך 10 שאלות')).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'אפשרות ב' })).toBeChecked()
+
+  for (let i = 0; i < 9; i++) {
+    fireEvent.click(screen.getByRole('button', { name: 'שאלה הבאה' }))
+  }
+  expect(screen.getByText('שאלה 10 מתוך 10')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'שאלה הבאה' })).toBeDisabled()
+})
