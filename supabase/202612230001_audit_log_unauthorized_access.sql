@@ -19,6 +19,13 @@
 --   * rate limits: at most 30 rows per user per minute, and at most 60 rows per minute for
 --     all calls without a user together. Over the limit -> nothing is written (returns false).
 --   * the table itself stays locked for every role. Admins read the rows with read_audit_log().
+--
+-- Known limitation (review by Shira, 23/12): a call WITHOUT a user (401) cannot be checked.
+-- Anyone with the public anon key can write a fake 401 with any path, and a flood of fake
+-- calls can use up the shared limit of 60 per minute and hide real 401s in that minute.
+-- So these rows are marked changes.verified = false, and they are a hint, not proof.
+-- Rows WITH a user (403) are verified: who comes from her token. To make 401s trustworthy,
+-- the server would need its own trusted identity to call this function (future work).
 
 alter table public.audit_log add column if not exists path text;
 alter table public.audit_log add column if not exists method text;
@@ -47,7 +54,9 @@ language plpgsql volatile security definer set search_path = ''
 as $$
 declare
   uid uuid := (select auth.uid());
-  who text := coalesce((select auth.role()), nullif(current_setting('role'), 'none'), current_user);
+  -- session_user, not current_user: inside a security definer function current_user is the
+  -- function's owner (postgres), not the caller. Same rule as log_profile_change (AB#206).
+  who text := coalesce((select auth.role()), nullif(current_setting('role'), 'none'), session_user);
   user_role text;
 begin
   if p_status not in (401, 403)
@@ -56,7 +65,10 @@ begin
     raise exception 'Invalid access attempt details' using errcode = '22023';
   end if;
 
-  -- rate limits, so nobody can fill the log
+  -- rate limits, so nobody can fill the log.
+  -- The lock makes "count, then insert" atomic per user (and for all calls without a user
+  -- together), so parallel calls cannot slip past the limit. It is released at commit.
+  perform pg_advisory_xact_lock(hashtext('audit_log_unauthorized:' || coalesce(uid::text, 'anon')));
   if uid is not null then
     if (select count(*) from public.audit_log
         where action = 'unauthorized_access' and actor_id = uid
@@ -72,7 +84,8 @@ begin
 
   insert into public.audit_log (actor_id, actor_role, action, target_user_id, path, method, changes)
   values (uid, who, 'unauthorized_access', uid, p_path, upper(p_method),
-          jsonb_build_object('status', p_status, 'user_role', coalesce(user_role, 'none')));
+          jsonb_build_object('status', p_status, 'user_role', coalesce(user_role, 'none'),
+                             'verified', uid is not null));
   return true;
 end;
 $$;

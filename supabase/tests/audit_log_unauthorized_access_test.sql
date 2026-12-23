@@ -7,7 +7,7 @@
 --
 -- Checks:
 --   1. a student's 403 is written once, with HER as actor and target, path, method, status, role
---   2. a 401 with no user (anon) is written with an empty actor and target
+--   2. a 401 with no user (anon) is written with an empty actor and target, marked verified = false
 --   3. the admin sees both rows with read_audit_log()
 --   4. service_role cannot call the function; anon and authenticated can
 --   5. bad details are refused: status 200, path without "/", path with "?", unknown method
@@ -41,7 +41,8 @@ begin
     select * into r from public.audit_log where action = 'unauthorized_access' and actor_id = student_id;
     if r.target_user_id is distinct from student_id or r.actor_role <> 'authenticated'
        or r.path <> '/api/core/admin/ping' or r.method <> 'GET'
-       or r.changes ->> 'status' <> '403' or r.changes ->> 'user_role' <> 'student' then
+       or r.changes ->> 'status' <> '403' or r.changes ->> 'user_role' <> 'student'
+       or r.changes ->> 'verified' <> 'true' then
       raise exception 'FAIL 1: wrong row: %', row_to_json(r);
     end if;
 
@@ -53,7 +54,8 @@ begin
     perform set_config('request.jwt.claims', '', true);
     select count(*) into n from public.audit_log
       where action = 'unauthorized_access' and actor_id is null and target_user_id is null
-        and actor_role = 'anon' and path = '/api/core/profile' and method = 'PATCH' and changes ->> 'status' = '401';
+        and actor_role = 'anon' and path = '/api/core/profile' and method = 'PATCH' and changes ->> 'status' = '401'
+        and changes ->> 'verified' = 'false';
     if not ok or n <> 1 then raise exception 'FAIL 2: the anonymous 401 was not written correctly (%, %)', ok, n; end if;
 
     -- 3: the admin sees both
