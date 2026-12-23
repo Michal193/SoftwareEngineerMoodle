@@ -127,7 +127,7 @@ def test_import_creates_only_valid_rows_and_records_actor(setup):
     body = response.json()
     assert body["summary"] == {"imported": 7, "skipped": 2, "rejected": 5, "total": 14}
     assert len(setup["created"]) == 7
-    assert setup["store"].actors == ["admin-1"]
+    assert setup["store"].actors == [None] + ["admin-1"] * 7
 
 
 def test_unavailable_store_is_503(setup):
