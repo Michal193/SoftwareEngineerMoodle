@@ -24,3 +24,20 @@ it('states that no feedback was published when there are no visible suggestions'
   render(<StudentSuggestions session={{ access_token: 'student' }} onSessionExpired={vi.fn()} />)
   expect(await screen.findByText('טרם פורסם משוב להצגה.')).toBeVisible()
 })
+
+it('groups suggestions by submission and by assignment section', async () => {
+  const row = (id, section, text) => ({
+    id, assignment_id: 'A1', submission_id: 'S1', section, suggestion_text: text,
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
+    row(1, 'Intro', 'first'), row(2, 'Code', 'second'), row(3, 'Intro', 'third'), row(4, null, 'fourth'),
+  ])))
+  render(<StudentSuggestions session={{ access_token: 'student' }} onSessionExpired={vi.fn()} />)
+  expect(await screen.findByText('first')).toBeVisible()
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1)
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(3)
+  const intro = screen.getByRole('heading', { name: 'Intro' }).closest('article')
+  expect(intro).toHaveTextContent('first')
+  expect(intro).toHaveTextContent('third')
+  expect(intro).not.toHaveTextContent('second')
+})
