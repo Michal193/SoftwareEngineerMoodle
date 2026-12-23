@@ -8,7 +8,7 @@ const STATUS = {
   error: { label: 'שגיאה', color: '#fde7e9' },
   duplicate: { label: 'כפולה – תדולג', color: '#fff4e5' },
 }
-const OUTCOME = { skipped: 'דולג – כפילות', rejected: 'נדחה – שגיאה' }
+const OUTCOME = { skipped: 'דולג – כפילות', rejected: 'נדחה – שגיאה', unknown: 'נדרשת בדיקה – תוצאה לא ידועה', not_attempted: 'לא בוצע' }
 const COLUMNS = [
   ['national_id', 'ת"ז'], ['first_name', 'שם פרטי'], ['last_name', 'שם משפחה'],
   ['email', 'מייל'], ['role', 'תפקיד'],
@@ -104,9 +104,16 @@ export default function UserImportPreview({ session, onSessionExpired }) {
       {report && (
         <>
           <h3>דוח סוף ייבוא</h3>
+          {report.complete === false && <p role="alert">
+            הייבוא נעצר. נדרשת בדיקת מנהלת לשורות עם תוצאה לא ידועה לפני ניסיון חוזר.
+            אין להעלות שוב את הקובץ המלא ללא בדיקה.
+          </p>}
           <p role="status">
             נקלטו {report.summary.imported}, דולגו {report.summary.skipped}, נדחו {report.summary.rejected}
             {' '}(מתוך {report.summary.total}).
+            {(report.summary.unknown || report.summary.not_attempted) ? <>
+              {' '}נדרשת בדיקה: {report.summary.unknown || 0}; לא בוצעו: {report.summary.not_attempted || 0}.
+            </> : null}
           </p>
           {report.rows.length > 0 && <>
             <button onClick={() => downloadCsv(report.csv)}>הורדת הדוח כ-CSV</button>
