@@ -11,7 +11,7 @@ import re
 from typing import Callable
 
 from app.services.import_duplicates import find_duplicates, normalize_national_id
-from app.services.import_report import (IMPORTED, REJECTED, SKIPPED, build_report,
+from app.services.import_report import (IMPORTED, REJECTED, SKIPPED, UNKNOWN, NOT_ATTEMPTED, build_report,
                                         duplicate_reason, outcome_for_create_result,
                                         report_to_csv)
 
@@ -158,18 +158,25 @@ def run_import(content: bytes, existing_ids: set[str], create_user: CreateUser) 
     """
     preview = build_preview(content, existing_ids)
     outcomes = []
+    interrupted = False
     for r in preview["rows"]:
         national_id = r["data"]["national_id"]
         if r["status"] == ERROR:
             outcome, reason = REJECTED, "; ".join(r["errors"])
         elif r["status"] == DUPLICATE:
             outcome, reason = SKIPPED, "; ".join(r["errors"])
+        elif interrupted:
+            outcome, reason = NOT_ATTEMPTED, "הייבוא נעצר לאחר תוצאה לא ידועה בשורה קודמת"
         else:
             status, detail = create_user(dict(r["data"]))
             outcome, reason = outcome_for_create_result(status, detail)
+            interrupted = outcome == UNKNOWN
         outcomes.append({"row_number": r["row_number"], "national_id": national_id,
                          "outcome": outcome, "reason": reason})
     report = build_report(outcomes)
+    report["complete"] = not interrupted
+    # Preserve every row, including committed successes, for reconciliation.
+    report["results"] = outcomes
     report["csv"] = report_to_csv(report)
     return report
 
