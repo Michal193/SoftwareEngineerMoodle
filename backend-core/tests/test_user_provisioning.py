@@ -24,6 +24,10 @@ class Store:
     def user_id_by_email(self, email):
         return self.new_id
 
+    def get_user(self, user_id):
+        return {"id": user_id, "email": ROW["email"], "national_id": ROW["national_id"],
+                "role": "student", "status": "active"}
+
     def set_role(self, user_id, role):
         self.roles.append((user_id, role))
 
@@ -101,3 +105,25 @@ def test_own_account_reads_role_and_status_with_caller_token(monkeypatch):
     assert account == {"role": "admin", "status": "active"}
     assert seen["headers"]["Authorization"] == "Bearer caller-token"
     assert seen["params"]["id"] == "eq.u1"
+
+def test_racing_signup_must_not_receive_imported_staff_role(supabase, monkeypatch):
+    store = Store()
+    store.get_user = lambda user_id: {
+        "id": user_id, "email": ROW["email"], "national_id": "000000026",
+        "role": "student", "status": "active",
+    }
+    outcome, _ = user_provisioning.SupabaseUserProvisioner(store).create_user(ROW)
+    assert outcome == "invalid"
+    assert store.roles == []
+
+@pytest.mark.parametrize("profile", [
+    None,
+    {**ROW, "role": "admin", "status": "active"},
+    {**ROW, "role": "student", "status": "blocked"},
+    {**ROW, "email": "different@example.test", "role": "student", "status": "active"},
+])
+def test_unverified_or_existing_privileged_profile_is_not_promoted(supabase, profile):
+    store = Store()
+    store.get_user = lambda user_id: profile
+    assert user_provisioning.SupabaseUserProvisioner(store).create_user(ROW)[0] == "invalid"
+    assert store.roles == []
