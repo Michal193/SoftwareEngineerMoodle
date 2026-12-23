@@ -14,7 +14,20 @@ describe('ProtectedRoute (#249)', () => {
     expect(screen.queryByText('secret content')).not.toBeInTheDocument()
   })
 
-  it.each(Object.keys(SCREEN_ROLES))('lets a student open %s', name => {
+  const studentScreens = Object.keys(SCREEN_ROLES).filter(name => SCREEN_ROLES[name].includes('student'))
+
+  it('blocks a student from the initial review screen', () => {
+    show('student', 'initial-review')
+    expect(screen.getByRole('heading', { name: /403/ })).toBeInTheDocument()
+    expect(screen.queryByText('secret content')).not.toBeInTheDocument()
+  })
+
+  it.each(['lecturer', 'teaching_assistant', 'admin'])('lets %s open the initial review screen', role => {
+    show(role, 'initial-review')
+    expect(screen.getByText('secret content')).toBeInTheDocument()
+  })
+
+  it.each(studentScreens)('lets a student open %s', name => {
     show('student', name)
     expect(screen.getByText('secret content')).toBeInTheDocument()
   })

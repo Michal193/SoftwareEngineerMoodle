@@ -19,15 +19,15 @@ export const ROLE_DASHBOARDS = {
   },
   lecturer: {
     title: 'לוח בקרה – מרצה',
-    items: [['assignments', 'מטלות קורס'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
+    items: [['assignments', 'מטלות קורס'], ['initial-review', 'בדיקה ראשונית'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
   },
   teaching_assistant: {
     title: 'לוח בקרה – מתרגל',
-    items: [['assignments', 'מטלות קורס'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
+    items: [['assignments', 'מטלות קורס'], ['initial-review', 'בדיקה ראשונית'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
   },
   admin: {
     title: 'לוח בקרה – אדמין',
-    items: [['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
+    items: [['initial-review', 'בדיקה ראשונית'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
   },
 }
 
