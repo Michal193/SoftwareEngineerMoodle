@@ -60,19 +60,23 @@ it('displays rate limiting during topic practice and allows retry', async () => 
   expect(button).toBeEnabled()
 })
 
-it('allows choosing course, topic and detail level when starting practice', async () => {
+it.each([
+  ['basic', { course_id: 'software', topic_id: 'requirements', mode: 'practice', detail_level: 'basic' }],
+  ['standard', { course_id: 'software', topic_id: 'requirements', mode: 'practice' }],
+  ['detailed', { course_id: 'software', topic_id: 'requirements', mode: 'practice', detail_level: 'detailed' }],
+])('allows choosing course, topic and %s detail level when starting practice', async (level, expectedBody) => {
   const fetcher = vi.fn()
     .mockResolvedValueOnce(Response.json(catalog))
-    .mockResolvedValueOnce(Response.json({ id: 'practice-1', questions: questions.slice(0, 5) }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ id: `practice-${level}`, questions: questions.slice(0, 5) }, { status: 201 }))
   vi.stubGlobal('fetch', fetcher)
   render(<AIPractice session={{ access_token: 'student' }} onSessionExpired={vi.fn()} />)
   await screen.findByRole('option', { name: 'הנדסת תוכנה' })
+  const detailSelect = screen.getByLabelText('רמת פירוט')
+  expect(detailSelect).toHaveValue('standard')
   fireEvent.change(screen.getByLabelText('קורס'), { target: { value: 'software' } })
   fireEvent.change(screen.getByLabelText('נושא'), { target: { value: 'requirements' } })
-  fireEvent.change(screen.getByLabelText('רמת פירוט'), { target: { value: 'detailed' } })
+  fireEvent.change(detailSelect, { target: { value: level } })
   fireEvent.click(screen.getByRole('button', { name: 'יצירת שאלות' }))
   expect(await screen.findByText('שאלה 1 מתוך 5')).toBeVisible()
-  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
-    course_id: 'software', topic_id: 'requirements', mode: 'practice', detail_level: 'detailed',
-  })
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual(expectedBody)
 })
