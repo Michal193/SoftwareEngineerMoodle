@@ -61,9 +61,23 @@ async def run_users_import(file: UploadFile = File(...),
     """AB#212: import the valid rows of the SAME file (validated again here) and return the report."""
     content = await _read_upload(file)
     try:
-        with connect(admin.user_id) as store:
-            provisioner = provisioner_factory(store)
-            return user_import.run_import(content, _existing_ids(content, store), provisioner.create_user)
+        with connect() as store:
+            existing_ids = _existing_ids(content, store)
+
+        def create_committed_user(row):
+            # Each result is successful only AFTER its own transaction commits.
+            # Auth is external: any SQL/transport/commit failure is uncertain.
+            try:
+                with connect(admin.user_id) as store:
+                    result = provisioner_factory(store).create_user(row)
+                return result
+            except user_admin.AccountUnavailable:
+                return "unknown", (
+                    "לא ניתן לאמת אם החשבון נוצר או אם התפקיד נשמר. "
+                    "נדרשת בדיקת מנהלת לפני ניסיון חוזר; אין לייבא שורה זו אוטומטית."
+                )
+
+        return user_import.run_import(content, existing_ids, create_committed_user)
     except user_import.CsvFileError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except user_admin.AccountUnavailable:
