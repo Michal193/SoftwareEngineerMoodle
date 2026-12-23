@@ -27,7 +27,7 @@ grant insert, update on table public.assignments to service_role;
 
 create policy "assignments select authenticated"
   on public.assignments for select to authenticated
-  using (true);
+  using ((select auth.uid()) is not null);
 
 create policy "assignments insert service"
   on public.assignments for insert to service_role

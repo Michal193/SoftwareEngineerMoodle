@@ -258,6 +258,7 @@ def download_material_bytes(signed_url: str, max_bytes: int) -> bytes:
 
 
 def create_signed_material_url(storage_path: str, expires_in: int, access_token: str) -> str:
+    """Use the requesting student's JWT, not service_role, so Storage RLS checks the reader."""
     url, key = _config()
     encoded_path = "/".join(quote(segment, safe="") for segment in storage_path.split("/"))
     endpoint = f"{url}/storage/v1/object/sign/course-materials/{encoded_path}"
