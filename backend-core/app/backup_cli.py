@@ -10,6 +10,7 @@ import sys
 
 import httpx
 
+from app.data.backup_offsite import OffsiteNotConfigured, OffsiteUploadFailed
 from app.data.supabase_client import SupabaseNotConfigured
 from app.services import backup_service
 
@@ -23,7 +24,12 @@ def main() -> int:
     except httpx.HTTPError as e:
         print(f"backup failed, cannot read from Supabase: {e}")
         return 1
+    except (OffsiteNotConfigured, OffsiteUploadFailed) as e:
+        print(f"the local backup file was saved, but the off-site copy failed: {e}")
+        return 1
     print(f"backup file: {result['file']}")
+    if result.get("offsite"):
+        print(f"off-site copy: {result['offsite']}")
     print(f"taken at (UTC): {result['created_at']}")
     for name, count in result["rows_per_table"].items():
         print(f"  {name}: {count} rows")
