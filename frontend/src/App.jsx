@@ -18,6 +18,8 @@ import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
+import RoleDashboard from './features/core/RoleDashboard.jsx'
+import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
 const POLL_INTERVAL_MS = 10000
 
@@ -235,6 +237,7 @@ export default function App() {
     </nav>
     {notice && <p role="status">{notice}</p>}
     {demoNotice && session && <p role="status">{demoNotice}</p>}
+    <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
     {screen === 'grades' && session?.user.role === 'student' ?
       <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
       screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
@@ -268,10 +271,10 @@ export default function App() {
           onHome={() => navigate('login')}
           onOpenSettings={() => navigate('notifications-settings')}
         />
-      </main> : session ? <main>
-      <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
-      <button onClick={signOut}>סיום ההתחברות במסך זה</button>
-    </main> : <LoginForm onLogin={handleLogin} />}
+      </main> : session ?
+      <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut} /> :
+      <LoginForm onLogin={handleLogin} />}
+    </ProtectedRoute>
     {session && (
       <NotificationToast
         toasts={toasts}
