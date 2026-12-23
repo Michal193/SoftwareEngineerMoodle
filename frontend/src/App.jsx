@@ -3,6 +3,8 @@ import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
 import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
+import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
+import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
@@ -227,9 +229,11 @@ export default function App() {
         <button onClick={() => navigate('saved-summaries')}>סיכומים שמורים</button>{' '}
         <button onClick={() => navigate('practice')}>תרגול וסימולציה</button>{' '}
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
+        <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
@@ -264,6 +268,10 @@ export default function App() {
       <main><AssignmentDashboard token={session.access_token} /></main> :
       screen === 'notifications-settings' && session ?
       <main><NotificationSettingsPage session={session} /></main> :
+      screen === 'approved-feedback' && session ?
+      <main><ApprovedFeedback key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
+      screen === 'feedback-review' && session ?
+      <main><FeedbackReview key={session.user.id} accessToken={session.access_token} /></main> :
       screen === 'grade-view' && session ?
       <main>
         <GradeViewPlaceholder
