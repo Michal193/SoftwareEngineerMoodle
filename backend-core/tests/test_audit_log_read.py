@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.audit_routes import get_audit_repository
+from app.api.audit_routes import get_audit_repository, require_admin
 from app.api.profile_routes import get_identity_repository
 from app.data import audit_repository
 from app.data.audit_repository import AuditLogForbidden, AuditLogUnavailable, SupabaseAuditRepository
@@ -17,7 +17,7 @@ URL = "/api/core/audit-log"
 AUTH = {"Authorization": "Bearer test-only-token"}
 USER = "11111111-2222-3333-4444-555555555555"
 ROW = {"id": 7, "created_at": "2026-12-19T10:00:00+00:00", "actor_id": USER, "actor_role": "authenticated",
-       "action": "profile_update", "target_user_id": USER,
+       "action": "profile_update", "target_user_id": USER, "path": None, "method": None,
        "changes": {"mobile_phone": {"old": None, "new": "0501234567"}}}
 
 
@@ -43,6 +43,7 @@ class FakeLog:
 def use(request):
     """use(FakeLog(...)) puts a fake log behind the endpoint for one test."""
     app.dependency_overrides[get_identity_repository] = Identity
+    app.dependency_overrides[require_admin] = lambda: "admin"   # the RBAC check is tested below
 
     def install(fake):
         app.dependency_overrides[get_audit_repository] = lambda: fake
@@ -51,6 +52,7 @@ def use(request):
     yield install
     app.dependency_overrides.pop(get_identity_repository, None)
     app.dependency_overrides.pop(get_audit_repository, None)
+    app.dependency_overrides.pop(require_admin, None)
 
 
 # ---------- who may read ----------
@@ -134,3 +136,30 @@ def test_repository_maps_database_answers(monkeypatch, status, error):
                         lambda *a, **k: httpx.Response(status, json={"code": "42501"}))
     with pytest.raises(error):
         SupabaseAuditRepository().read("user-token", 5, None, None)
+
+
+# ---------- RBAC first (AB#240 + AB#283) ----------
+
+def test_student_is_stopped_by_rbac_before_the_log_is_asked(monkeypatch):
+    from app.data import identity_repository, role_repository
+    monkeypatch.setattr(identity_repository.SupabaseIdentityRepository, "current_user",
+                        lambda self, token: {"id": USER})
+    monkeypatch.setattr(role_repository, "fetch_profile_rows",
+                        lambda token, user_id: [{"role": "student", "status": "active"}])
+    fake = FakeLog()
+    app.dependency_overrides[get_audit_repository] = lambda: fake
+    try:
+        r = client.get(URL, headers=AUTH)
+    finally:
+        app.dependency_overrides.pop(get_audit_repository, None)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "FORBIDDEN_ROLE"
+    assert fake.calls == []                                   # the log was never read
+
+
+def test_unauthorized_access_rows_are_returned_with_path_and_method(use):
+    row = {**ROW, "id": 8, "action": "unauthorized_access", "actor_id": None, "target_user_id": None,
+           "actor_role": "anon", "path": "/api/core/profile", "method": "PATCH",
+           "changes": {"status": 401, "user_role": "none"}}
+    use(FakeLog(rows=[row]))
+    got = client.get(URL, headers=AUTH).json()["rows"][0]
+    assert got["path"] == "/api/core/profile" and got["method"] == "PATCH" and got["target_user_id"] is None
