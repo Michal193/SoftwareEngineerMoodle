@@ -6,6 +6,7 @@ import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
+import CourseAnalyticsDashboard from './features/analytics/CourseAnalyticsDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
 import NotificationToast, { isSafeRelativeUrl } from './features/analytics/NotificationToast.jsx'
@@ -229,6 +230,7 @@ export default function App() {
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
@@ -260,6 +262,8 @@ export default function App() {
       <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
+      screen === 'course-analytics' && session?.user.role === 'lecturer' ?
+      <CourseAnalyticsDashboard token={session.access_token} /> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
       <main><AssignmentDashboard token={session.access_token} /></main> :
       screen === 'notifications-settings' && session ?
