@@ -20,6 +20,7 @@ Run these SQL migrations in Supabase, in order:
 1. `supabase/202612170001_team1_topics.sql`
 2. `supabase/202612170002_team1_materials.sql`
 3. `supabase/202612170003_team1_material_storage.sql`
+4. `supabase/202612200001_team1_assignment_guidelines.sql`
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
@@ -27,6 +28,9 @@ materials to topics. The topic and material table policies are permissive demo
 policies; they do not provide user- or course-based authorization. The storage
 migration keeps the `course-materials` bucket private and limits upload and
 cleanup-delete access to the configured authenticated uploader identity.
+The assignment-guidelines migration adds nullable attachment metadata to the
+existing `assignments` table. Confirm its filename and number with Tamar before
+merging it with the other Team 1 work.
 
 For uploads, create a dedicated Supabase Auth user and assign this server-managed
 app metadata claim:
@@ -206,6 +210,23 @@ object is removed.
 `GET /api/courses/{course_id}/materials/{material_id}/download` requires an
 authenticated student enrolled in the course and returns a short-lived signed
 URL. The material lookup is scoped to the requested course.
+
+### View assignments
+
+`GET /api/courses/{course_id}/assignments` returns assignments for the selected
+course, ordered by due date. `GET
+/api/courses/{course_id}/assignments/{assignment_id}` returns one assignment.
+Both endpoints require an authenticated student enrolled in the course; an
+unenrolled student receives `403`, and unavailable authentication or enrollment
+verification fails closed with `503`.
+
+Assignment records may include `guidelines_file_name`,
+`guidelines_content_type`, and `guidelines_file_size_bytes` when a guidelines
+file is attached. `GET
+/api/courses/{course_id}/assignments/{assignment_id}/guidelines/download`
+returns a five-minute signed URL for that file. It requires the same student
+enrollment check and returns `404` when the assignment has no attached
+guidelines file. The material lookup is scoped to the requested course.
 
 ### Assign a topic to a material
 

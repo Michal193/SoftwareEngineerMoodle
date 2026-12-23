@@ -259,7 +259,7 @@ export default function App() {
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
-      <main><CourseAssignmentsSection /></main> :
+      <main><CourseAssignmentsSection session={session} /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
       <main><AssignmentDashboard token={session.access_token} /></main> :
       screen === 'notifications-settings' && session ?

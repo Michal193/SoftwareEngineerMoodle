@@ -24,10 +24,20 @@ existing learning materials under course topics.
 The frontend depends on the courses service endpoints documented in
 `backend-courses/README.md`:
 
+- `GET /api/courses/{course_id}/assignments`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}/guidelines/download`
 - `GET /api/courses/{course_id}/topics`
 - `GET /api/courses/{course_id}/materials`
+- `POST /api/courses/{course_id}/assignments`
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
+
+The assignments section loads persisted assignments for a selected course in
+student mode and preserves assignments published locally during the temporary
+lecturer-auth fallback. Assignment details can request a short-lived signed
+guidelines URL when a file is attached. These assignment reads require the
+student's bearer token and verified course enrollment.
 
 The material list must provide `id`, `course_id`, `topic_id`, `title`,
 `file_name`, `file_url`, and `created_at`. `topic_id` may be `null` when the

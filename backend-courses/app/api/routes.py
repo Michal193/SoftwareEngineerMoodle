@@ -98,6 +98,15 @@ class AssignmentResponse(BaseModel):
     due_date: datetime
     created_by: str | None
     created_at: datetime
+    guidelines_file_name: str | None = None
+    guidelines_content_type: str | None = None
+    guidelines_file_size_bytes: int | None = None
+
+
+class AssignmentGuidelinesDownloadResponse(BaseModel):
+    download_url: str
+    file_name: str
+    expires_in: int
 
 
 def get_current_student(
@@ -168,6 +177,29 @@ def _create_assignment(
         raise HTTPException(status_code=503, detail="Course access verification is not configured")
     except courses_service.InvalidAssignment as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except SupabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Supabase is not configured")
+    except SupabaseResponseError:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response")
+    except httpx.HTTPStatusError:
+        raise HTTPException(status_code=502, detail="Supabase request failed")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase")
+
+
+def _read_assignments(action, *args):
+    try:
+        return action(*args)
+    except courses_service.StudentNotEnrolled:
+        raise HTTPException(status_code=403, detail="Student is not enrolled in this course")
+    except courses_service.AssignmentNotFound:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    except courses_service.AssignmentGuidelinesNotFound:
+        raise HTTPException(status_code=404, detail="Assignment has no guidelines file")
+    except courses_service.InvalidAssignmentGuidelinesPath:
+        raise HTTPException(status_code=400, detail="Assignment guidelines have an invalid storage path")
+    except authorization_service.EnrollmentAuthorizationUnavailable:
+        raise HTTPException(status_code=503, detail="Course enrollment verification is not configured")
     except SupabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Supabase is not configured")
     except SupabaseResponseError:
@@ -402,6 +434,46 @@ def create_assignment(
     lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
 ):
     return _create_assignment(course_id, assignment, lecturer)
+
+
+@router.get(
+    "/{course_id}/assignments",
+    response_model=list[AssignmentResponse],
+)
+def list_assignments(
+    course_id: str,
+    student: authorization_service.StudentPrincipal = Depends(get_current_student),
+):
+    return _read_assignments(courses_service.list_assignments, course_id, student)
+
+
+@router.get(
+    "/{course_id}/assignments/{assignment_id}",
+    response_model=AssignmentResponse,
+)
+def get_assignment(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal = Depends(get_current_student),
+):
+    return _read_assignments(courses_service.get_assignment, course_id, assignment_id, student)
+
+
+@router.get(
+    "/{course_id}/assignments/{assignment_id}/guidelines/download",
+    response_model=AssignmentGuidelinesDownloadResponse,
+)
+def download_assignment_guidelines(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal = Depends(get_current_student),
+):
+    return _read_assignments(
+        courses_service.create_assignment_guidelines_download,
+        course_id,
+        assignment_id,
+        student,
+    )
 
 
 @router.get(
