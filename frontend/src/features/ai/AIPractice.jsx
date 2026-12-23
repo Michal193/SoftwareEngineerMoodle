@@ -132,6 +132,7 @@ export default function AIPractice({ session, onSessionExpired }) {
     Array.from(new Map(library.materials.filter(item => item.topic)
       .map(item => [item.topic.id, item.topic])).values())
   const question = attempt?.questions[currentQuestion]
+  const answeredCount = answers.filter(answer => answer !== null).length
 
   return <main>
     <h1>תרגול וסימולציית מבחן</h1>
@@ -190,6 +191,7 @@ export default function AIPractice({ session, onSessionExpired }) {
     </form>}
     {question && !result && <>
       <p role="status">שאלה {currentQuestion + 1} מתוך {attempt.questions.length}</p>
+      <p>נענו {answeredCount} מתוך {attempt.questions.length} שאלות</p>
       <fieldset disabled={busy}>
         <legend>{question.question}</legend>
         {question.options.map((option, index) => <div key={index}>

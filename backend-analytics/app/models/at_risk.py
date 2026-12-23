@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
@@ -35,3 +36,11 @@ class StudentRiskAssessment(BaseModel):
     is_at_risk: bool
     risk_level: RiskLevel
     reasons: list[RiskReason] = Field(default_factory=list)
+
+
+class AtRiskScanSummary(BaseModel):
+    scanned_count: int = Field(ge=0)
+    at_risk_count: int = Field(ge=0)
+    high_risk_count: int = Field(ge=0)
+    updated_count: int = Field(ge=0)
+    ran_at: datetime
