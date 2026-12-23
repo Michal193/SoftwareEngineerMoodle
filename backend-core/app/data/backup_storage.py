@@ -15,7 +15,10 @@ def _backup_dir() -> Path:
 
 
 def to_bytes(snapshot: dict) -> bytes:
-    return json.dumps(snapshot, ensure_ascii=False, indent=2).encode("utf-8")
+    # default=str: rows read straight from Postgres (psycopg) contain uuid and datetime
+    # objects, which json cannot write by itself. They are saved as text, the same
+    # form the REST API returns, so the restore SQL handles both the same way.
+    return json.dumps(snapshot, ensure_ascii=False, indent=2, default=str).encode("utf-8")
 
 
 def save_snapshot(snapshot: dict, file_name: str) -> str:

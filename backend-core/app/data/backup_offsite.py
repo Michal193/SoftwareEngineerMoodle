@@ -58,7 +58,11 @@ def _sign_in(s: dict) -> str:
         raise OffsiteUploadFailed("cannot reach the backup project") from None
     if not r.is_success:
         raise OffsiteUploadFailed(f"backup-writer sign-in failed (HTTP {r.status_code})")
-    token = (r.json() or {}).get("access_token") if r.content else None
+    try:
+        body = r.json() if r.content else {}
+    except ValueError:   # not JSON (e.g. an HTML error page from a proxy)
+        raise OffsiteUploadFailed("backup-writer sign-in returned an unexpected answer") from None
+    token = body.get("access_token") if isinstance(body, dict) else None
     if not token:
         raise OffsiteUploadFailed("backup-writer sign-in returned no token")
     return token

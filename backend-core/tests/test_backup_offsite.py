@@ -116,3 +116,26 @@ def test_cli_says_local_file_was_saved_when_upload_fails(configured, monkeypatch
     monkeypatch.setattr(backup_offsite.httpx, "post", FakeBackupProject(upload_status=500).post)
     assert backup_cli.main() == 1
     assert "local backup file was saved" in capsys.readouterr().out
+
+
+def test_sign_in_answer_that_is_not_json_is_a_clear_error(configured, monkeypatch):
+    def html_page(url, **kwargs):
+        return httpx.Response(200, text="<html>proxy error</html>")
+    monkeypatch.setattr(backup_offsite.httpx, "post", html_page)
+    with pytest.raises(backup_offsite.OffsiteUploadFailed, match="unexpected answer"):
+        backup_service.run_backup()
+
+
+def test_rows_with_uuid_and_datetime_can_be_saved():
+    """Rows read straight from Postgres (admin_store / psycopg) have uuid and datetime objects."""
+    import uuid
+    from datetime import datetime, timezone
+    from app.data import backup_storage
+    user_id = uuid.UUID("11111111-2222-3333-4444-555555555555")
+    snapshot = {"created_at": "2026-12-23T01:00:00+00:00",
+                "tables": {"profiles": [{"id": user_id, "created_at": datetime(2026, 12, 1, tzinfo=timezone.utc)}]}}
+    saved = json.loads(backup_storage.to_bytes(snapshot))
+    row = saved["tables"]["profiles"][0]
+    assert row["id"] == "11111111-2222-3333-4444-555555555555"
+    assert row["created_at"].startswith("2026-12-01 00:00:00")
+
