@@ -19,4 +19,6 @@ Erreurs : 401, 403, 404, 409 (déjà approuvé ou doublon), 400 (score manquant)
 - `004_profiles.sql` et `202612140002_course_memberships.sql` doivent être exécutés avant `supabase/202612160002_ai_feedback.sql`.
 - Les lignes de `course_memberships` sont saisies par l'administrateur : sans inscription, le staff ne voit aucun feedback.
 - La génération du brouillon par l'IA et le statut "נבדק" de la remise (service courses) ne font pas partie de cette tâche.
-- Écran : tâche 158. Affichage à l'étudiante : tâche 159.
+- Écran du staff : tâche 158, accessible par le bouton « אישור משוב AI » (branché à la tâche 159).
+- Tâche 159 : l'étudiante voit ses feedbacks approuvés dans « ציון ומשוב מאושר » (`GET /api/ai/feedback?status=approved`). La protection est assurée par les règles RLS.
+- Aucun écran ne crée encore de brouillon : il faut passer par `POST /api/ai/feedback`.
