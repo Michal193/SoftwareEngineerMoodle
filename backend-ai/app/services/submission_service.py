@@ -14,7 +14,7 @@ import httpx
 
 from app.data import submission_repository, supabase_client
 
-ALLOWED_ROLES = {"teaching_assistant", "lecturer", "admin"}
+ALLOWED_ROLES = {"teaching_assistant", "lecturer"}
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_TEXT_LENGTH = 50_000
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -41,7 +41,7 @@ class UnreadableFile(Exception):
 
 
 def check_reviewer(token: str) -> None:
-    """Only a teaching assistant, lecturer or admin may start a review."""
+    """Only a teaching assistant or lecturer may start a review."""
     user_id = asyncio.run(supabase_client.verified_user_id(token))
     if user_id is None:
         raise NotAuthenticated()

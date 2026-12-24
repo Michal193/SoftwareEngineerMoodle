@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { SERVICES } from '../../api.js'
 
 const pageSize = 25
+// Task 155: new feedback appears without reloading the page.
+const refreshMs = 30_000
 
 // Task 153: suggestions of one submission together, organized by assignment section.
 function groupBySubmission(rows) {
@@ -33,7 +35,10 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let loading = false
     async function load() {
+      if (loading) return
+      loading = true
       try {
         const response = await fetch(
           `${SERVICES.ai}/api/ai/suggestions?limit=${pageSize + 1}&offset=${page * pageSize}`, {
@@ -49,11 +54,24 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
         if (!Array.isArray(rows)) throw new Error('Invalid feedback response')
         if (!controller.signal.aborted) setResult({ page, retry, rows })
       } catch {
-        if (!controller.signal.aborted) setResult({ page, retry, failed: true })
+        // A failed refresh keeps the feedback already on screen.
+        if (!controller.signal.aborted) setResult(previous =>
+          previous?.page === page && previous.retry === retry && previous.rows
+            ? { ...previous, stale: true }
+            : { page, retry, failed: true })
+      } finally {
+        loading = false
       }
     }
+    const refresh = () => { if (document.visibilityState === 'visible') load() }
     load()
-    return () => controller.abort()
+    const timer = setInterval(refresh, refreshMs)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      controller.abort()
+    }
   }, [page, retry, token, onSessionExpired])
 
   return <main>
@@ -63,7 +81,10 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
       <p role="alert">לא ניתן לטעון את המשוב כרגע.</p>
       <button onClick={() => setRetry(retry + 1)}>ניסיון חוזר</button>
     </>}
-    {visible?.rows?.length === 0 && <p>טרם פורסם משוב להצגה.</p>}
+    {visible?.stale && <p role="alert">לא ניתן לרענן את המשוב כרגע. מוצג המידע האחרון שנטען.</p>}
+    {visible?.rows?.length === 0 && (page === 0
+      ? <p role="status">טרם פורסם משוב להצגה. הצעות לשיפור יופיעו כאן לאחר אישור המתרגל.</p>
+      : <p role="status">אין הצעות נוספות.</p>)}
     {groupBySubmission(visible?.rows?.slice(0, pageSize) ?? []).map(group => <section key={group.key}>
       <h2>מטלה {group.assignmentId} · הגשה {group.submissionId}</h2>
       {[...group.sections].map(([title, items]) => <article key={title}>

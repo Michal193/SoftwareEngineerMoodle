@@ -25,14 +25,24 @@ class Duplicate:
     first_row: int | None = None   # for DUPLICATE_IN_FILE: the row we kept
 
 
+def _ascii_digits(value: str) -> str:
+    """Turn any Unicode digit into its ASCII form (e.g. Arabic-Indic or full-width digits).
+
+    Without this, "٩٠٨٣٠١٦٦٦" and "908301666" would count as two different people,
+    and a non-ASCII ID could pass Python's \\d checks but fail the database rule [0-9]{9}.
+    """
+    return "".join(str(int(ch)) if ch.isdecimal() and not ch.isascii() else ch for ch in value)
+
+
 def normalize_national_id(raw: str) -> str:
-    """Remove spaces and restore leading zeros that Excel deletes (5-8 digits -> 9).
+    """Remove spaces, turn Unicode digits into ASCII, and restore leading zeros
+    that Excel deletes (5-8 digits -> 9).
 
     Anything else is returned as is (only stripped), so the validation step
     can still reject it with a clear error.
     """
-    value = (raw or "").strip().replace(" ", "")
-    if value.isdigit() and 5 <= len(value) <= 8:
+    value = _ascii_digits((raw or "").strip().replace(" ", ""))
+    if value.isascii() and value.isdigit() and 5 <= len(value) <= 8:
         return value.zfill(9)
     return value
 

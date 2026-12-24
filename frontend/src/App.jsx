@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
+import InitialReview from './features/ai/InitialReview.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
 import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
@@ -232,6 +233,7 @@ export default function App() {
         <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
@@ -260,6 +262,8 @@ export default function App() {
       <AIPractice key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'suggestions' && session ?
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
+      screen === 'initial-review' && session ?
+      <main><InitialReview key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
