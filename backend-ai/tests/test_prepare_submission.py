@@ -62,12 +62,13 @@ def test_invalid_token_is_rejected(monkeypatch):
     assert client.post(url(), headers=AUTH).status_code == 401
 
 
-def test_student_is_rejected(monkeypatch):
-    login_as(monkeypatch, role="student")
+@pytest.mark.parametrize("role", ["student", "admin"])
+def test_non_teaching_roles_are_rejected(monkeypatch, role):
+    login_as(monkeypatch, role=role)
     assert client.post(url(), headers=AUTH).status_code == 403
 
 
-@pytest.mark.parametrize("role", ["teaching_assistant", "lecturer", "admin"])
+@pytest.mark.parametrize("role", ["teaching_assistant", "lecturer"])
 def test_staff_roles_from_core_are_allowed(monkeypatch, role):
     login_as(monkeypatch, role=role)
     assert client.post(url(), headers=AUTH).status_code == 200
