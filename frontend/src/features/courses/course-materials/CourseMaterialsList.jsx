@@ -265,6 +265,34 @@ export default function CourseMaterialsList({
     return parsed.toLocaleDateString("he-IL");
   }
 
+  function renderMaterial(item) {
+    return (
+      <li key={item.id}>
+        <div>
+          <strong>{item.title}</strong>
+        </div>
+        <div>שם קובץ: {item.file_name}</div>
+        <div>תאריך העלאה: {formatDate(item.created_at)}</div>
+        <div>
+          גודל הקובץ:{" "}
+          {item.file_size_bytes != null &&
+          Number.isFinite(Number(item.file_size_bytes))
+            ? `${(Number(item.file_size_bytes) / (1024 * 1024)).toFixed(2)} MiB`
+            : "לא ידוע; תיבדק מגבלת 20 MiB בזמן ההורדה"}
+        </div>
+        <button
+          type="button"
+          onClick={() => handleDownload(item)}
+          disabled={downloadingId === item.id}
+        >
+          {downloadingId === item.id ? "מוריד..." : "הורדה"}
+        </button>
+      </li>
+    );
+  }
+
+  const unassignedMaterials = materials.filter((item) => item.topic_id === null);
+
   if (isLoading) {
     return <div role="status">טוען חומרי לימוד...</div>;
   }
@@ -298,35 +326,17 @@ export default function CourseMaterialsList({
             {topicMaterials.length === 0 ? (
               <p>אין חומרי לימוד בנושא זה.</p>
             ) : (
-              <ul>
-                {topicMaterials.map((item) => (
-                  <li key={item.id}>
-                    <div>
-                      <strong>{item.title}</strong>
-                    </div>
-                    <div>שם קובץ: {item.file_name}</div>
-                    <div>תאריך העלאה: {formatDate(item.created_at)}</div>
-                    <div>
-                      גודל הקובץ:{" "}
-                      {item.file_size_bytes != null &&
-                      Number.isFinite(Number(item.file_size_bytes))
-                        ? `${(Number(item.file_size_bytes) / (1024 * 1024)).toFixed(2)} MiB`
-                        : "לא ידוע; תיבדק מגבלת 20 MiB בזמן ההורדה"}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDownload(item)}
-                      disabled={downloadingId === item.id}
-                    >
-                      {downloadingId === item.id ? "מוריד..." : "הורדה"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ul>{topicMaterials.map(renderMaterial)}</ul>
             )}
           </div>
         );
       })}
+      {unassignedMaterials.length > 0 && (
+        <div>
+          <h3>חומרי לימוד ללא נושא</h3>
+          <ul>{unassignedMaterials.map(renderMaterial)}</ul>
+        </div>
+      )}
     </section>
   );
 }
