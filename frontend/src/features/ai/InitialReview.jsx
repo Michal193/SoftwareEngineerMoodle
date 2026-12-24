@@ -73,7 +73,7 @@ export default function InitialReview({ accessToken, onSessionExpired }) {
 
       {isProcessing && (
         <p role="status">
-          <progress aria-label="הבדיקה מתבצעת" /> מנתחים את המטלה, נא להמתין…
+          <progress aria-label="הקובץ בהכנה" /> מכינים את קובץ ההגשה לניתוח, נא להמתין…
         </p>
       )}
       {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}

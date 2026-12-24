@@ -40,6 +40,9 @@ it('shows a processing indicator and blocks a second start', () => {
   start('demo-1')
 
   expect(screen.getByRole('progressbar')).toBeInTheDocument()
+  // Only the file is prepared for now: the message must not claim an AI analysis.
+  expect(screen.getByRole('status')).toHaveTextContent('מכינים את קובץ ההגשה')
+  expect(screen.getByRole('status')).not.toHaveTextContent('מנתחים')
   expect(button()).toBeDisabled()
   fireEvent.submit(button().closest('form'))
   expect(fetchMock).toHaveBeenCalledTimes(1)
