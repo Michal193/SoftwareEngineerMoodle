@@ -458,6 +458,11 @@ async def submit_assignment(
         raise HTTPException(status_code=403, detail="Student is not enrolled in this course") from exc
     except courses_service.AssignmentNotFound as exc:
         raise HTTPException(status_code=404, detail="Assignment not found in this course") from exc
+    except courses_service.AssignmentSubmissionAlreadyExists as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="You have already submitted this assignment",
+        ) from exc
     except courses_service.InvalidSubmissionPath as exc:
         raise HTTPException(status_code=400, detail="Course or assignment ID is not a valid path segment") from exc
     except SupabaseDependencyUnavailable as exc:

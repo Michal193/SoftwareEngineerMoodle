@@ -17,6 +17,21 @@ create table if not exists public.submissions (
   status text not null default 'submitted'
 );
 
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.submissions'::regclass
+      and conname = 'submissions_one_per_student_assignment'
+  ) then
+    alter table public.submissions
+      add constraint submissions_one_per_student_assignment
+      unique (student_id, course_id, assignment_id);
+  end if;
+end;
+$$;
+
 create index if not exists submissions_student_assignment_idx
   on public.submissions (student_id, course_id, assignment_id, submitted_at desc);
 create index if not exists submissions_course_assignment_idx
@@ -65,6 +80,9 @@ declare
   has_assignment boolean;
   has_enrollment boolean;
   expected_storage_prefix text;
+  storage_file_size text;
+  storage_content_type text;
+  verified_file_size_bytes bigint;
 begin
   if auth.uid() is null or auth.uid()::text <> p_student_id then
     raise exception 'Submission student does not match the authenticated user'
@@ -107,16 +125,32 @@ begin
 
   expected_storage_prefix :=
     'submissions/' || p_course_id || '/' || p_assignment_id || '/' || p_student_id || '/';
-  if left(p_storage_path, length(expected_storage_prefix)) <> expected_storage_prefix
-    or not exists (
-      select 1
-      from storage.objects
-      where bucket_id = 'assignment-submissions'
-        and name = p_storage_path
-    )
-  then
+  if left(p_storage_path, length(expected_storage_prefix)) <> expected_storage_prefix then
     raise exception 'Uploaded object does not match the submission'
       using errcode = '42501';
+  end if;
+
+  select metadata ->> 'size', metadata ->> 'mimetype'
+    into storage_file_size, storage_content_type
+  from storage.objects
+  where bucket_id = 'assignment-submissions'
+    and name = p_storage_path;
+  if not found
+    or storage_file_size is null
+    or storage_file_size !~ '^[0-9]+$'
+    or storage_content_type is null
+    or storage_content_type = ''
+  then
+    raise exception 'Uploaded object metadata is unavailable'
+      using errcode = '22023';
+  end if;
+
+  verified_file_size_bytes := storage_file_size::bigint;
+  if verified_file_size_bytes is distinct from p_file_size_bytes
+    or storage_content_type is distinct from p_content_type
+  then
+    raise exception 'Submission metadata does not match the uploaded object'
+      using errcode = '22023';
   end if;
 
   insert into public.submissions (
@@ -125,9 +159,15 @@ begin
   )
   values (
     p_id, p_course_id, p_assignment_id, p_student_id, p_file_name,
-    p_storage_path, p_file_size_bytes, p_content_type
+    p_storage_path, verified_file_size_bytes, storage_content_type
   )
+  on conflict on constraint submissions_one_per_student_assignment do nothing
   returning * into created_submission;
+
+  if not found then
+    raise exception 'Student already submitted this assignment'
+      using errcode = '23505';
+  end if;
 
   return created_submission;
 end;

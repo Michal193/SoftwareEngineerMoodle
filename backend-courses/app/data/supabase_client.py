@@ -15,6 +15,10 @@ class SupabaseResponseError(Exception):
     pass
 
 
+class SubmissionAlreadyExists(Exception):
+    pass
+
+
 class SupabaseDependencyUnavailable(Exception):
     pass
 
@@ -218,7 +222,21 @@ def create_submission(row: dict, access_token: str) -> dict:
         },
         timeout=10,
     )
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        if response.status_code == 409:
+            try:
+                details = response.json()
+            except ValueError:
+                details = {}
+            if (
+                isinstance(details, dict)
+                and details.get("code") == "23505"
+                and details.get("message") == "Student already submitted this assignment"
+            ):
+                raise SubmissionAlreadyExists from error
+        raise
 
     try:
         payload = response.json()

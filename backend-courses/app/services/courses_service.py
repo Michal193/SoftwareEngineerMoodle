@@ -45,6 +45,10 @@ class SubmissionNotFound(Exception):
     pass
 
 
+class AssignmentSubmissionAlreadyExists(Exception):
+    pass
+
+
 class InvalidSubmissionPath(Exception):
     pass
 
@@ -375,6 +379,14 @@ def submit_assignment(
     }
     try:
         saved = supabase_client.create_submission(row, student.access_token)
+    except supabase_client.SubmissionAlreadyExists as exc:
+        try:
+            supabase_client.delete_storage_object(SUBMISSIONS_BUCKET, storage_path)
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "The duplicate submission upload could not be removed"
+            ) from cleanup_error
+        raise AssignmentSubmissionAlreadyExists from exc
     except Exception:
         try:
             supabase_client.delete_storage_object(SUBMISSIONS_BUCKET, storage_path)

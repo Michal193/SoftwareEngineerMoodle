@@ -250,6 +250,22 @@ def test_database_failure_cleans_up_uploaded_object(authorized_client, monkeypat
     assert cleanup == ("delete", "assignment-submissions", upload[2])
 
 
+def test_duplicate_submission_returns_409_and_cleans_up_new_upload(
+    authorized_client, monkeypatch
+):
+    calls, _ = install_submission_mocks(
+        monkeypatch,
+        save_error=supabase_client.SubmissionAlreadyExists(),
+    )
+
+    response = post_submission(authorized_client)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "You have already submitted this assignment"
+    upload = next(call for call in calls if call[0] == "upload")
+    assert ("delete", "assignment-submissions", upload[2]) in calls
+
+
 def test_submission_read_is_filtered_to_authenticated_student(
     authorized_client, monkeypatch
 ):
@@ -371,3 +387,35 @@ def test_submission_rpc_forwards_student_jwt(monkeypatch):
     assert options["headers"]["Authorization"] == f"Bearer {STUDENT_TOKEN}"
     assert options["json"]["p_student_id"] == STUDENT_ID
     assert "service_role" not in options["headers"]["apikey"]
+
+
+def test_submission_rpc_translates_duplicate_assignment_conflict(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://supabase.example")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+
+    def fake_post(url, **kwargs):
+        return httpx.Response(
+            409,
+            json={
+                "code": "23505",
+                "message": "Student already submitted this assignment",
+            },
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(supabase_client.httpx, "post", fake_post)
+
+    with pytest.raises(supabase_client.SubmissionAlreadyExists):
+        supabase_client.create_submission(
+            {
+                "id": "submission-1",
+                "course_id": COURSE_ID,
+                "assignment_id": ASSIGNMENT_ID,
+                "student_id": STUDENT_ID,
+                "file_name": "homework.pdf",
+                "storage_path": "submissions/course-1/assignment-1/student-1/homework.pdf",
+                "file_size_bytes": 8,
+                "content_type": "application/pdf",
+            },
+            STUDENT_TOKEN,
+        )
