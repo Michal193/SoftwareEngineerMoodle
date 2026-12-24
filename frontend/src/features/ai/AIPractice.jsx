@@ -8,6 +8,12 @@ const labels = {
   exam: 'סימולציית מבחן',
 }
 
+const detailLevels = {
+  basic: 'בסיסי',
+  standard: 'רגיל',
+  detailed: 'מעמיק',
+}
+
 export default function AIPractice({ session, onSessionExpired }) {
   const [catalog, setCatalog] = useState(null)
   const [catalogError, setCatalogError] = useState(false)
@@ -16,6 +22,7 @@ export default function AIPractice({ session, onSessionExpired }) {
   const [source, setSource] = useState('demo')
   const [courseId, setCourseId] = useState('')
   const [topicId, setTopicId] = useState('')
+  const [detailLevel, setDetailLevel] = useState('standard')
   const [attempt, setAttempt] = useState(null)
   const [answers, setAnswers] = useState([])
   const [currentQuestion, setCurrentQuestion] = useState(0)
@@ -99,6 +106,7 @@ export default function AIPractice({ session, onSessionExpired }) {
       topic_id: mode === 'practice' ? topicId : null,
       mode,
       ...(source === 'course' && { source }),
+      ...(detailLevel !== 'standard' && { detail_level: detailLevel }),
     },
       data => {
         setAttempt(data)
@@ -124,6 +132,7 @@ export default function AIPractice({ session, onSessionExpired }) {
     Array.from(new Map(library.materials.filter(item => item.topic)
       .map(item => [item.topic.id, item.topic])).values())
   const question = attempt?.questions[currentQuestion]
+  const answeredCount = answers.filter(answer => answer !== null).length
 
   return <main>
     <h1>תרגול וסימולציית מבחן</h1>
@@ -172,11 +181,17 @@ export default function AIPractice({ session, onSessionExpired }) {
           {topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
         </select>
       </label></p>}
+      <p><label>רמת פירוט{' '}
+        <select value={detailLevel} onChange={event => setDetailLevel(event.target.value)} disabled={busy}>
+          {Object.entries(detailLevels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label></p>
       <button disabled={busy || !course || (source === 'course' && (library.loading || library.error)) ||
         (mode === 'practice' && !topicId)}>יצירת שאלות</button>
     </form>}
     {question && !result && <>
       <p role="status">שאלה {currentQuestion + 1} מתוך {attempt.questions.length}</p>
+      <p>נענו {answeredCount} מתוך {attempt.questions.length} שאלות</p>
       <fieldset disabled={busy}>
         <legend>{question.question}</legend>
         {question.options.map((option, index) => <div key={index}>
