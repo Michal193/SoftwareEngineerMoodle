@@ -28,6 +28,14 @@ policies; they do not provide user- or course-based authorization. The storage
 migration keeps the `course-materials` bucket private and limits upload and
 cleanup-delete access to the configured authenticated uploader identity.
 
+For assignment submissions (US #60), apply `004_profiles.sql` and
+`202612140002_course_memberships.sql` before the submissions access migration.
+Apply `007_team1_assignments.sql` if assignments are not installed yet, followed
+by `008_team1_submissions.sql` and `202612200001_team1_submissions_access.sql`.
+The first submission migration creates a private bucket with deny-all policies;
+the second enables access for active course staff and lets a student read only
+their own submission. Apply both migrations to enable the complete policy.
+
 For uploads, create a dedicated Supabase Auth user and assign this server-managed
 app metadata claim:
 
@@ -206,6 +214,31 @@ object is removed.
 `GET /api/courses/{course_id}/materials/{material_id}/download` requires an
 authenticated student enrolled in the course and returns a short-lived signed
 URL. The material lookup is scoped to the requested course.
+
+### List assignment submissions
+
+`GET /api/courses/{course_id}/assignments/{assignment_id}/submissions` requires
+an active lecturer or teaching assistant with membership in the course. Each
+result includes the student name, submission time, file name, and a
+300-second signed `file_url` when a storage path is available.
+
+### Download a submission for AI processing
+
+`GET /api/courses/submissions/{submission_id}/download` requires a Bearer token
+for an active student or course staff member. Students can download only their
+own submission; lecturers and teaching assistants must belong to its course.
+The response follows the AI service contract:
+
+```json
+{
+  "download_url": "https://example.supabase.co/storage/v1/object/sign/submissions/...",
+  "file_name": "answer.pdf",
+  "expires_in": 300
+}
+```
+
+The URL is freshly signed for five minutes. The API does not trigger AI
+processing; the AI service consumes the download endpoint separately.
 
 ### Assign a topic to a material
 

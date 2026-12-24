@@ -4,6 +4,7 @@ import AIPractice from './features/ai/AIPractice.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
 import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
+import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
@@ -229,6 +230,7 @@ export default function App() {
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('submissions')}>צפייה בהגשות</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
@@ -258,6 +260,8 @@ export default function App() {
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
+      screen === 'submissions' && ['lecturer', 'teaching_assistant'].includes(session?.user.role) ?
+      <main><AssignmentSubmissionsSection accessToken={session.access_token} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?

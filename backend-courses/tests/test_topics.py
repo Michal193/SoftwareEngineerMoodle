@@ -20,7 +20,7 @@ def authorized_lecturer_client(monkeypatch):
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: lecturer_id == "lecturer-1",
+        lambda lecturer_id, course_id, access_token: lecturer_id == "lecturer-1",
     )
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -277,10 +277,13 @@ def test_write_endpoints_require_authentication(method, path, payload):
     ("patch", "/api/courses/materials/material-1/topic", {"topic_id": "topic-1"}),
 ])
 def test_write_endpoints_fail_closed_when_auth_provider_is_unavailable(
+    monkeypatch,
     method,
     path,
     payload,
 ):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
     app.dependency_overrides.clear()
     response = getattr(TestClient(app), method)(
         path,

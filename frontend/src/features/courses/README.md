@@ -5,6 +5,10 @@ existing learning materials under course topics.
 
 ## Current behavior
 
+- Active lecturers and teaching assistants can open the assignment-submissions
+  view; course and assignment IDs are still entered manually.
+- The submissions view sends the in-memory session token to the courses API and
+  renders the student, submission time, and short-lived file link.
 - `CoursesWorkspace.jsx` loads topics and materials for the selected course ID.
 - The course ID is currently entered manually and defaults to `course-1`.
 - The lecturer/student switch is temporary and is not connected to an
@@ -26,6 +30,8 @@ The frontend depends on the courses service endpoints documented in
 
 - `GET /api/courses/{course_id}/topics`
 - `GET /api/courses/{course_id}/materials`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions`
+- `GET /api/courses/submissions/{submission_id}/download`
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
 
@@ -33,6 +39,9 @@ The material list must provide `id`, `course_id`, `topic_id`, `title`,
 `file_name`, `file_url`, and `created_at`. `topic_id` may be `null` when the
 material has not been assigned. Existing materials are supplied by the
 material-upload workflow; this feature does not upload files.
+Submission file links are signed by the backend and expire after five minutes.
+The download endpoint is for the AI service contract; calling it does not start
+AI processing.
 
 ## Integration follow-ups
 

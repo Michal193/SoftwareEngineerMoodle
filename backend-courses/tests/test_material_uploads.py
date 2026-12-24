@@ -57,7 +57,7 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: True,
+        lambda lecturer_id, course_id, access_token: True,
     )
     monkeypatch.setattr(supabase_client, "select", select)
     monkeypatch.setattr(supabase_client, "upload_storage_object", upload_storage_object)
@@ -82,7 +82,7 @@ def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: authorization_checks.append(
+        lambda lecturer_id, course_id, access_token: authorization_checks.append(
             (lecturer_id, course_id)
         )
         or True,
@@ -130,7 +130,7 @@ def test_upload_rejects_unauthorized_caller_before_supabase(
             access_token="user-token",
         )
 
-    def verify_lecturer_course_access(lecturer_id, course_id):
+    def verify_lecturer_course_access(lecturer_id, course_id, access_token):
         if failure == "lecturer_provider":
             raise authorization_service.EnrollmentAuthorizationUnavailable
         return failure != "not_course_lecturer"
@@ -413,7 +413,7 @@ def test_upload_endpoint_returns_503_without_storage_credentials(monkeypatch):
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: True,
+        lambda lecturer_id, course_id, access_token: True,
     )
 
     response = post_pdf()

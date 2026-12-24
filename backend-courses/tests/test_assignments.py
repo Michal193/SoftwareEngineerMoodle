@@ -42,7 +42,7 @@ def test_assignment_creation_returns_201_and_persists_lecturer_attribution(
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: access_checks.append((lecturer_id, course_id)) or True,
+        lambda lecturer_id, course_id, access_token: access_checks.append((lecturer_id, course_id)) or True,
     )
 
     def save_assignment(row):
@@ -114,7 +114,9 @@ def test_missing_or_malformed_lecturer_authentication_returns_401(authorization)
     assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_lecturer_authentication_provider_unavailable_returns_503():
+def test_lecturer_authentication_provider_unavailable_returns_503(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
     app.dependency_overrides.clear()
 
     response = TestClient(app).post(
@@ -175,7 +177,7 @@ def test_assignment_service_checks_access_before_validating_or_persisting(monkey
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: calls.append((lecturer_id, course_id)) or True,
+        lambda lecturer_id, course_id, access_token: calls.append((lecturer_id, course_id)) or True,
     )
     monkeypatch.setattr(
         supabase_client,
