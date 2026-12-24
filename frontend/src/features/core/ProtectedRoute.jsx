@@ -10,7 +10,7 @@ export const SCREEN_ROLES = {
   practice: ['student'],
   suggestions: ['student'],
   'student-tasks': ['student'],
-  'initial-review': ['lecturer', 'teaching_assistant', 'admin'],
+  'initial-review': ['lecturer', 'teaching_assistant'],
 }
 
 export function Forbidden403({ onHome }) {
