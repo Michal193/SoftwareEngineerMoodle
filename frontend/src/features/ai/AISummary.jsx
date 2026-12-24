@@ -96,7 +96,7 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
         signal: AbortSignal.timeout(30000),
         headers: {
           'Content-Type': 'application/json',
-          ...(fromCourse && { Authorization: `Bearer ${session.access_token}` }),
+          ...(session?.access_token && { Authorization: `Bearer ${session.access_token}` }),
         },
         body: JSON.stringify(fromCourse ?
           { ...detail, course_id: courseId, material_id: materialId } : { ...detail, text: material.text })

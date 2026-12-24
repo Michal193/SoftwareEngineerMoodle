@@ -22,6 +22,7 @@ async function generateDemo(fetcher) {
 it('keeps the original references and blocks duplicate saves and generation while saving', async () => {
   const fetcher = vi.fn()
   const save = await generateDemo(fetcher)
+  expect(fetcher.mock.calls[0][1].headers.Authorization).toBe('Bearer student')
   select(/בחירת קורס/, '2')
   select(/בחירת חומר לימודי/, '201')
   select(/רמת פירוט/, 'detailed')

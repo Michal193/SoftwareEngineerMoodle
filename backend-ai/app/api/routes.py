@@ -1,10 +1,11 @@
 import asyncio
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from app.api.student_content import Token
-from app.data import courses_client
+from app.api.student_content import Token, bearer
+from app.data import courses_client, supabase_client
 from app.services import ai_service
 from app.services.ai_service import DetailLevel
 
@@ -17,7 +18,7 @@ def ping():
 
 
 class SummaryRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=50000)
     detail_level: DetailLevel = "detailed"
 
 
@@ -28,20 +29,28 @@ class CourseSummaryRequest(BaseModel):
 
 
 @router.post("/summary")
-async def create_summary(request: SummaryRequest):
+async def create_summary(
+    request: SummaryRequest,
+    tasks: BackgroundTasks,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
     if not request.text.strip():
         raise HTTPException(
             status_code=400,
             detail="Text cannot be empty"
         )
 
-    return await summarize(request.text, request.detail_level)
+    return await summarize(request.text, request.detail_level, tasks, credentials.credentials if credentials else None)
 
 
-async def summarize(text: str, detail_level: DetailLevel):
+async def summarize(text: str, detail_level: DetailLevel, tasks: BackgroundTasks, token: str | None):
     try:
         async with asyncio.timeout(29):
             summary = await ai_service.generate_summary(text, detail_level)
+        if not isinstance(summary, str) or not summary.strip():
+            raise ValueError("Empty summary")
+        if token:
+            tasks.add_task(supabase_client.save_ai_summary, token, text, summary, detail_level)
         return {"summary": summary}
 
     except (TimeoutError, httpx.TimeoutException):
@@ -58,7 +67,7 @@ async def summarize(text: str, detail_level: DetailLevel):
 
 
 @router.post("/summary/course")
-async def create_course_summary(request: CourseSummaryRequest, token: Token):
+async def create_course_summary(request: CourseSummaryRequest, token: Token, tasks: BackgroundTasks):
     try:
         async with asyncio.timeout(29):
             data = await courses_client.get(
@@ -67,7 +76,7 @@ async def create_course_summary(request: CourseSummaryRequest, token: Token):
             text = data["text"]
             if not isinstance(text, str) or not text.strip() or len(text) > 50000:
                 raise ValueError("Invalid learning material")
-            return await summarize(text, request.detail_level)
+            return await summarize(text, request.detail_level, tasks, token)
     except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "AI service timeout") from None
     except httpx.HTTPStatusError as error:

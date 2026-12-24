@@ -1,5 +1,6 @@
 """Data layer: thin wrapper over the Supabase REST API (PostgREST).
 Keys come only from environment variables (.env) - never hard-code them."""
+import logging
 import os
 from typing import Literal
 from uuid import UUID
@@ -62,6 +63,21 @@ async def verified_user_id(token: str) -> UUID | None:
         return None
     response.raise_for_status()
     return UUID(response.json()["id"])
+
+
+async def save_ai_summary(token: str, source_text: str, summary: str, detail_level: str) -> None:
+    """Store a generation under the caller's JWT without returning the source."""
+    try:
+        url, key = _config()
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.post(
+                f"{url}/rest/v1/ai_summaries",
+                headers={"apikey": key, "Authorization": f"Bearer {token}", "Prefer": "return=minimal"},
+                json={"source_text": source_text, "summary": summary, "detail_level": detail_level},
+            )
+            response.raise_for_status()
+    except (SupabaseNotConfigured, httpx.HTTPError):
+        logging.getLogger(__name__).warning("AI summary persistence failed")
 
 
 def save_summary(source: Literal["demo", "course"], token: str, params: dict) -> UUID:
