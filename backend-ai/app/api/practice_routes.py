@@ -36,6 +36,7 @@ class StartPractice(BaseModel):
     topic_id: str | None = Field(default=None, min_length=1, max_length=100)
     mode: Literal["practice", "exam"]
     source: Literal["demo", "course"] = "demo"
+    detail_level: Literal["basic", "standard", "detailed"] = "standard"
 
 
 class SubmitPractice(BaseModel):
@@ -68,7 +69,14 @@ async def start_practice(body: StartPractice, owner: Principal, token: Token, re
             source = demo_source
             if source is None:
                 source = await practice_materials.source_text(body.course_id, body.topic_id, token)
-            questions = await service.generate_questions(source, service.QUESTION_COUNTS[body.mode])
+
+            if body.detail_level == "standard":
+                questions = await service.generate_questions(source, service.QUESTION_COUNTS[body.mode])
+            else:
+                questions = await service.generate_questions(
+                    source, service.QUESTION_COUNTS[body.mode], detail_level=body.detail_level
+                )
+
         attempt_id = await practice_repository.create_attempt(
             owner, body.course_id, body.topic_id, body.mode, body.source,
             [question.model_dump() for question in questions],

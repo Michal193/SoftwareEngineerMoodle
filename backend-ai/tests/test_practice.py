@@ -256,3 +256,39 @@ def test_repository_sends_only_the_server_credential(monkeypatch, status, code, 
     ))
     with pytest.raises(error):
         asyncio.run(practice_repository.submit_attempt(attempt_id, STUDENT, [1] * 5))
+
+@pytest.mark.parametrize(("detail_level", "expected_level"), [
+    (None, "standard"),
+    ("basic", "basic"),
+    ("standard", "standard"),
+    ("detailed", "detailed"),
+])
+def test_practice_detail_level_passes_matching_guidance_to_ai(provider, detail_level, expected_level):
+    body = dict(PRACTICE)
+    if detail_level is not None:
+        body["detail_level"] = detail_level
+
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=body)
+            assert response.status_code == 201, response.text
+            assert len(provider) == 1
+            prompt = provider[0][0]
+            assert practice_service.DETAIL_LEVEL_GUIDANCE[expected_level] in prompt
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("invalid_level", ["expert", "", None])
+def test_practice_rejects_invalid_detail_level(provider, invalid_level):
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(
+                f"{PATH}/attempts",
+                headers=AUTH,
+                json={**PRACTICE, "detail_level": invalid_level},
+            )
+            assert response.status_code == 422
+            assert provider == []
+
+    asyncio.run(scenario())
