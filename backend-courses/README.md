@@ -20,6 +20,7 @@ Run these SQL migrations in Supabase, in order:
 1. `supabase/202612170001_team1_topics.sql`
 2. `supabase/202612170002_team1_materials.sql`
 3. `supabase/202612170003_team1_material_storage.sql`
+4. `supabase/202612200002_team1_submissions.sql`
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
@@ -39,6 +40,12 @@ Set `SUPABASE_STORAGE_USER_EMAIL` and `SUPABASE_STORAGE_USER_PASSWORD` in the
 courses service's local `.env` file. Docker Compose loads those credentials only
 for `backend-courses`; do not put them in the shared root `.env`. The service
 returns HTTP `503` if the uploader credentials or required claim are missing.
+The submissions migration adds a separate private `assignment-submissions`
+bucket with the same size and MIME restrictions. It uses the same server-only
+uploader identity and does not require the service-role key. The submission
+table deliberately has no foreign keys to Core identity tables or the
+not-yet-merged US 56 assignment table; its authenticated write RPC verifies the
+student identity, enrollment, and assignment/course pair.
 
 ## Run with Docker
 
@@ -206,6 +213,20 @@ object is removed.
 `GET /api/courses/{course_id}/materials/{material_id}/download` requires an
 authenticated student enrolled in the course and returns a short-lived signed
 URL. The material lookup is scoped to the requested course.
+
+### Submit an assignment
+
+`POST /api/courses/{course_id}/assignments/{assignment_id}/submissions` accepts
+multipart form data with a `file` and requires an authenticated student enrolled
+in the course. The assignment must exist in the requested course. Accepted
+document/text types and uploads up to 25 MiB follow the material-upload
+validation rules. A successful response contains the submission ID, course and
+assignment IDs, filename, size, content type, submission timestamp, and status.
+If saving the receipt fails after storage upload, the uploaded object is removed.
+
+`GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me` returns
+the current student's latest receipt for that assignment. Both the endpoint
+query and submissions-table RLS scope results to the authenticated student.
 
 ### Assign a topic to a material
 

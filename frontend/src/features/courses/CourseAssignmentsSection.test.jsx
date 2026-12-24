@@ -34,7 +34,7 @@ describe('CourseAssignmentsSection', () => {
       },
       notice: 'המטלה פורסמה בהצלחה.',
     })
-    render(<CourseAssignmentsSection />)
+    render(<CourseAssignmentsSection session={{ access_token: 'student-token' }} />)
 
     fireEvent.change(screen.getByLabelText('כותרת המטלה'), {
       target: { value: 'מטלה ראשונה' },
@@ -66,6 +66,7 @@ describe('CourseAssignmentsSection', () => {
     expect(screen.getByText('לפתור את התרגילים')).toBeInTheDocument()
     expect(screen.getByText('מזהה נושא: topic-1')).toBeInTheDocument()
     expect(screen.getByText(/מועד הגשה:/)).toBeInTheDocument()
+    expect(screen.getByLabelText('בחירת קובץ')).toBeInTheDocument()
   })
 
   it('shows an empty state for another selected course', async () => {

@@ -11,6 +11,8 @@ existing learning materials under course topics.
   authenticated user's role.
 - Lecturer mode supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
+- The assignments screen lets a student submit a supported file for an
+  assignment and view or re-check the student's own submission receipt.
 - Both modes show topics with their assigned materials. Material links open
   `file_url` in a new tab when a URL is provided.
 - `coursesApi.js` calls the courses service using `SERVICES.courses` from
@@ -28,11 +30,15 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/{course_id}/materials`
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
+- `POST /api/courses/{course_id}/assignments/{assignment_id}/submissions`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me`
 
 The material list must provide `id`, `course_id`, `topic_id`, `title`,
 `file_name`, `file_url`, and `created_at`. `topic_id` may be `null` when the
 material has not been assigned. Existing materials are supplied by the
-material-upload workflow; this feature does not upload files.
+material-upload workflow; the topic workspace does not upload them. Assignment
+submissions use the separate endpoint above and accept the supported document
+and text formats up to 25 MiB.
 
 ## Integration follow-ups
 

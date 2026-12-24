@@ -9,6 +9,7 @@ from app.data import supabase_client
 from app.services import authorization_service
 
 MATERIALS_BUCKET = "course-materials"
+SUBMISSIONS_BUCKET = "assignment-submissions"
 MATERIAL_DOWNLOAD_TTL_SECONDS = 300
 
 
@@ -33,6 +34,22 @@ class StudentNotEnrolled(Exception):
 
 
 class InvalidAssignment(Exception):
+    pass
+
+
+class AssignmentNotFound(Exception):
+    pass
+
+
+class SubmissionNotFound(Exception):
+    pass
+
+
+class AssignmentSubmissionAlreadyExists(Exception):
+    pass
+
+
+class InvalidSubmissionPath(Exception):
     pass
 
 
@@ -287,3 +304,122 @@ def create_material_download(
         "file_name": file_name,
         "expires_in": expires_in,
     }
+
+
+def _submission_path_segment(value: str) -> str:
+    if (
+        not value
+        or value != value.strip()
+        or value in {".", ".."}
+        or "/" in value
+        or "\\" in value
+    ):
+        raise InvalidSubmissionPath
+    return value
+
+
+def _submission_receipt(row: dict) -> dict:
+    return {
+        "submission_id": row["id"],
+        "course_id": row["course_id"],
+        "assignment_id": row["assignment_id"],
+        "file_name": row["file_name"],
+        "file_size_bytes": row["file_size_bytes"],
+        "content_type": row["content_type"],
+        "submitted_at": row["submitted_at"],
+        "status": row["status"],
+    }
+
+
+def submit_assignment(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal,
+    file_name: str,
+    content_type: str,
+    content: bytes,
+) -> dict:
+    if authorization_service.verify_student_enrollment(student, course_id) is not True:
+        raise StudentNotEnrolled
+
+    assignment = supabase_client.get_assignment(
+        assignment_id,
+        course_id,
+        student.access_token,
+    )
+    if assignment is None:
+        raise AssignmentNotFound
+
+    safe_course_id = _submission_path_segment(course_id)
+    safe_assignment_id = _submission_path_segment(assignment_id)
+    safe_student_id = _submission_path_segment(student.student_id)
+    submission_id = str(uuid4())
+    extension = file_name.rsplit(".", 1)[-1].lower()
+    storage_path = (
+        f"submissions/{safe_course_id}/{safe_assignment_id}/"
+        f"{safe_student_id}/{submission_id}.{extension}"
+    )
+
+    supabase_client.upload_storage_object(
+        SUBMISSIONS_BUCKET,
+        storage_path,
+        content,
+        content_type,
+    )
+
+    row = {
+        "id": submission_id,
+        "course_id": course_id,
+        "assignment_id": assignment_id,
+        "student_id": student.student_id,
+        "file_name": file_name,
+        "storage_path": storage_path,
+        "file_size_bytes": len(content),
+        "content_type": content_type,
+    }
+    try:
+        saved = supabase_client.create_submission(row, student.access_token)
+    except supabase_client.SubmissionAlreadyExists as exc:
+        try:
+            supabase_client.delete_storage_object(SUBMISSIONS_BUCKET, storage_path)
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "The duplicate submission upload could not be removed"
+            ) from cleanup_error
+        raise AssignmentSubmissionAlreadyExists from exc
+    except Exception:
+        try:
+            supabase_client.delete_storage_object(SUBMISSIONS_BUCKET, storage_path)
+        except Exception as cleanup_error:
+            raise RuntimeError(
+                "Submission metadata failed to save and the uploaded object could not be removed"
+            ) from cleanup_error
+        raise
+    return _submission_receipt(saved)
+
+
+def get_my_submission(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal,
+) -> dict:
+    if authorization_service.verify_student_enrollment(student, course_id) is not True:
+        raise StudentNotEnrolled
+
+    assignment = supabase_client.get_assignment(
+        assignment_id,
+        course_id,
+        student.access_token,
+    )
+    if assignment is None:
+        raise AssignmentNotFound
+
+    row = supabase_client.get_student_submission(
+        course_id,
+        assignment_id,
+        student.student_id,
+        student.access_token,
+    )
+    if row is None:
+        raise SubmissionNotFound
+    return _submission_receipt(row)
