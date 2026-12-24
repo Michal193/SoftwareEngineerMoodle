@@ -18,10 +18,12 @@ import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
+import CourseMaterialsList from './features/courses/course-materials/CourseMaterialsList.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
 const POLL_INTERVAL_MS = 10000
+const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
 // TODO: placeholder view until the Courses/Grades page is integrated with backend-courses.
 function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
@@ -44,6 +46,9 @@ function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
 
 export default function App() {
   const [login, setLogin] = useState(null)
+  const [courseId, setCourseId] = useState('course-1')
+  const [courseRole, setCourseRole] = useState('Student')
+  const [useCourseMock, setUseCourseMock] = useState(true)
   const [summaryDraft, setSummaryDraft] = useState(null)
   const [screen, setScreen] = useState('login')
   const [notice, setNotice] = useState('')
@@ -230,6 +235,7 @@ export default function App() {
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
+      {session && <button onClick={() => navigate('course-materials')}>הורדת חומרי קורס (Team 1)</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
@@ -258,6 +264,49 @@ export default function App() {
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
+      screen === 'course-materials' && session ?
+      <main>
+        <section dir="rtl">
+          <h1>הורדת חומרי קורס</h1>
+          {/* TODO: Replace temporary courseId and role switcher with Core auth context (GET /me/role) once team-core merges */}
+          <div style={box}>
+            <label>
+              מזהה קורס:{' '}
+              <input
+                value={courseId}
+                onChange={event => setCourseId(event.target.value)}
+              />
+            </label>{' '}
+            <label>
+              תפקיד זמני:{' '}
+              <select
+                value={courseRole}
+                onChange={event => setCourseRole(event.target.value)}
+              >
+                <option value="Student">Student / סטודנטית</option>
+                <option value="Lecturer">Lecturer / מרצה</option>
+              </select>
+            </label>{' '}
+            <label>
+              <input
+                type="checkbox"
+                checked={useCourseMock}
+                onChange={event => setUseCourseMock(event.target.checked)}
+              />
+              נתוני הדגמה (Mock)
+            </label>
+            <p>
+              בחירת התפקיד היא זמנית בלבד ואינה עוקפת את בדיקת ההרשאות בשרת.
+            </p>
+          </div>
+          <CourseMaterialsList
+            courseId={courseId.trim() || 'course-1'}
+            role={courseRole}
+            useMock={useCourseMock}
+            authToken={session.access_token}
+          />
+        </section>
+      </main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
