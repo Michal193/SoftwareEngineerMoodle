@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import SubmissionFeedbackPanel from "./SubmissionFeedbackPanel";
 
 describe("SubmissionFeedbackPanel", () => {
@@ -63,5 +63,31 @@ describe("SubmissionFeedbackPanel", () => {
     expect(
       screen.getByText("לא צורפו קבצי משוב למטלה זו.")
     ).toBeInTheDocument();
+  });
+
+  it("does not duplicate lecturer comment text into the AI section when ai_insights are present", () => {
+    render(
+      <SubmissionFeedbackPanel
+        assignmentTitle="מטלה 3"
+        feedbackItems={[
+          {
+            id: 3,
+            author_type: "lecturer",
+            comment_text: "Check step 2",
+            ai_insights: { insights: ["Explain the formula"] },
+          },
+        ]}
+      />
+    );
+
+    const lecturerMatches = screen.getAllByText("Check step 2");
+    expect(lecturerMatches).toHaveLength(1);
+
+    const lecturerSection = screen.getByLabelText("הערות מרצה");
+    const aiSection = screen.getByLabelText("תובנות והמלצות AI");
+
+    expect(within(lecturerSection).getByText("Check step 2")).toBeInTheDocument();
+    expect(within(aiSection).queryByText("Check step 2")).not.toBeInTheDocument();
+    expect(within(aiSection).getByText("Explain the formula")).toBeInTheDocument();
   });
 });

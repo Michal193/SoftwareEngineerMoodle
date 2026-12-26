@@ -1,4 +1,5 @@
 import React from "react";
+import "./SubmissionFeedbackPanel.css";
 
 function formatFileSize(sizeBytes) {
   if (typeof sizeBytes !== "number" || Number.isNaN(sizeBytes) || sizeBytes < 0) {
@@ -26,10 +27,10 @@ export default function SubmissionFeedbackPanel({
     (item) => item.author_type === "lecturer" || item.authorType === "lecturer"
   );
   const aiFeedbackItems = safeFeedbackItems.filter(
-    (item) => item.author_type === "ai" || item.authorType === "ai" || Boolean(item.ai_insights)
+    (item) => item.author_type === "ai" || item.authorType === "ai"
   );
 
-  const aiInsights = aiFeedbackItems.flatMap((item) => {
+  const aiInsights = safeFeedbackItems.flatMap((item) => {
     const raw = item.ai_insights;
     if (!raw) return [];
     const insights = Array.isArray(raw.insights) ? raw.insights : [];
@@ -52,7 +53,7 @@ export default function SubmissionFeedbackPanel({
     <section
       dir="rtl"
       aria-label="משוב וקבצים מצורפים למטלה"
-      className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+      className="submission-feedback-panel rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
     >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div>
@@ -65,7 +66,7 @@ export default function SubmissionFeedbackPanel({
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="submission-feedback-grid grid grid-cols-1 gap-4 md:grid-cols-2">
         <div
           aria-label="הערות מרצה"
           className="rounded-lg border border-slate-200 bg-slate-50/70 p-4"
@@ -80,7 +81,9 @@ export default function SubmissionFeedbackPanel({
                   key={comment.id ?? `lecturer-${index}`}
                   className="rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-800"
                 >
-                  <p className="whitespace-pre-line">{comment.comment_text ?? comment.commentText}</p>
+                  <p className="submission-feedback-multiline">
+                    {comment.comment_text ?? comment.commentText}
+                  </p>
                 </li>
               ))}
             </ul>
@@ -105,7 +108,9 @@ export default function SubmissionFeedbackPanel({
                   key={entry.id ?? `ai-${index}`}
                   className="rounded-md border border-indigo-100 bg-white p-3 text-sm text-slate-800"
                 >
-                  <p className="whitespace-pre-line">{entry.comment_text ?? entry.commentText}</p>
+                  <p className="submission-feedback-multiline">
+                    {entry.comment_text ?? entry.commentText}
+                  </p>
                 </div>
               ))}
 
