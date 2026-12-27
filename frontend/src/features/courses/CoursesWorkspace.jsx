@@ -6,12 +6,11 @@ import {
   getMyCourses,
   getTopics,
 } from './coursesApi'
+import { ROLE_NAMES, STAFF } from './courseRoles.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import UploadMaterialForm from './UploadMaterialForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
-const STAFF = ['lecturer', 'teaching_assistant']
-const ROLE_NAMES = { lecturer: 'מרצה', teaching_assistant: 'מתרגל/ת', student: 'סטודנט/ית' }
 
 // AB#281: a crash in this screen shows a message instead of a blank page.
 export default function CoursesWorkspace({ session }) {

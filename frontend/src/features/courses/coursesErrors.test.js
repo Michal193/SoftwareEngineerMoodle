@@ -59,12 +59,12 @@ it('names the wrong assignment fields instead of the raw validation answer', asy
 
 it('confirms a published assignment only when the server returned it', async () => {
   answer({ id: 'a1' }, 201)
-  await expect(publish()).resolves.toEqual({ assignment: { id: 'a1' }, notice: '' })
+  await expect(publish()).resolves.toEqual({ id: 'a1' })
   answer({}, 201)
   await expect(publish()).rejects.toThrow(NOT_CONFIRMED)
 })
 
-it('keeps the temporary local preview until Core authentication is connected', async () => {
+it('does not pretend that an assignment was saved when authentication is unavailable', async () => {
   answer({ detail: 'Lecturer authentication is not configured' }, 503)
-  expect((await publish()).notice).toContain('לתצוגה זמנית בלבד')
+  await expect(publish()).rejects.toThrow(UNAVAILABLE)
 })

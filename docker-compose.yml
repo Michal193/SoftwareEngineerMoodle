@@ -1,8 +1,37 @@
+# Automatic recovery within 60 seconds of a crash (AB#280), shared by every service below.
+# Why "restart" alone is not enough: with --reload, uvicorn's parent process stays alive when the
+# app inside it crashes, so Docker sees a running container and does not restart it.
+# So every 8 seconds the check asks the app itself. After 3 failures in a row it stops the
+# container's processes, the container exits, and "restart: unless-stopped" starts it again.
+# The 60 seconds are for a service that was already up. Until its first successful check, a service
+# gets 10 failures (about 80 seconds, up to 2 minutes if it hangs), so slow computers are fine.
+# "init" is needed: without it the main process of a container cannot be stopped from inside.
+x-auto-recovery: &auto-recovery
+  init: true
+  healthcheck:
+    interval: 8s
+    timeout: 6s
+    retries: 3
+    start_period: 60s
+    test:
+      - CMD-SHELL
+      - |
+        if command -v python >/dev/null; then
+          python -c "import os, urllib.request as r; r.urlopen('http://127.0.0.1:' + os.environ['PORT'] + '/health', timeout=3)"
+        else
+          wget -q -T 3 -O /dev/null "http://127.0.0.1:$$PORT/"
+        fi && { echo 0 > /tmp/health_failures; exit 0; }
+        failures=$$(( $$(cat /tmp/health_failures 2>/dev/null || echo -7) + 1 ))
+        echo "$$failures" > /tmp/health_failures
+        if [ "$$failures" -ge 3 ]; then echo -7 > /tmp/health_failures; kill -9 -1; fi
+        exit 1
+
 services:
   # ==========================================
   # Frontend Web Client
   # ==========================================
   frontend:
+    <<: *auto-recovery
     container_name: moodle-frontend
     build:
       context: ./frontend
@@ -34,9 +63,9 @@ services:
       - VITE_AI_API_URL=http://localhost:8002
       - VITE_ANALYTICS_API_URL=http://localhost:8003
     depends_on:
+      # Not backend-ai: the site must start and work without it (AB#280)
       - backend-core
       - backend-courses
-      - backend-ai
       - backend-analytics
     networks:
       - moodle-network
@@ -46,6 +75,7 @@ services:
   # Team 1: Core & User Management Microservice
   # ==========================================
   backend-core:
+    <<: *auto-recovery
     container_name: moodle-backend-core
     build:
       context: ./backend-core
@@ -78,6 +108,7 @@ services:
   # Team 2: Course Content & Assignments Microservice
   # ==========================================
   backend-courses:
+    <<: *auto-recovery
     container_name: moodle-backend-courses
     build:
       context: ./backend-courses
@@ -111,6 +142,7 @@ services:
   # Team 3: AI Smart Assistant Microservice
   # ==========================================
   backend-ai:
+    <<: *auto-recovery
     container_name: moodle-backend-ai
     build:
       context: ./backend-ai
@@ -144,6 +176,7 @@ services:
   # Analytics & Notifications Service
   # ==========================================
   backend-analytics:
+    <<: *auto-recovery
     container_name: moodle-backend-analytics
     build:
       context: ./backend-analytics
@@ -173,6 +206,32 @@ services:
       - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
     depends_on:
       - backend-core
+    networks:
+      - moodle-network
+    restart: unless-stopped
+
+  # ==========================================
+  # Availability monitor (AB#280): records once a minute which services answer.
+  # Off by default, so 13 laptops do not all write to the shared Supabase. Turn it on only on
+  # the computer that is being measured: docker compose --profile monitor up -d
+  # ==========================================
+  availability-monitor:
+    container_name: moodle-availability-monitor
+    profiles: ["monitor"]
+    init: true
+    build:
+      context: ./backend-courses
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend-courses/app:/app/app
+    command: python -m app.availability_monitor
+    # The monitor's own login. Only this container gets it, see backend-courses/README.md
+    env_file:
+      - path: ./backend-courses/monitor/.env
+        required: false
+    environment:
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
     networks:
       - moodle-network
     restart: unless-stopped

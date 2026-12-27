@@ -10,6 +10,9 @@ existing learning materials under course topics.
 - The editing tools appear only when both the account role and the role in the
   selected course are lecturer or teaching assistant. This only controls the
   display: the courses service and the database check every action again.
+- `CourseAssignmentsSection.jsx` lists the assignments of the selected course. The
+  publishing form follows the same rule as the editing tools above. An assignment
+  is shown as published only after the server saved it.
 - Every request sends the access token of the current login.
 - The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
@@ -29,6 +32,8 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/mine`
 - `GET /api/courses/{course_id}/topics`
 - `GET /api/courses/{course_id}/materials`
+- `GET /api/courses/{course_id}/assignments`
+- `POST /api/courses/{course_id}/assignments`
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
 

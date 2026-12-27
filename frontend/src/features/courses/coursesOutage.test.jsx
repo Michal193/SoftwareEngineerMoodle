@@ -25,7 +25,15 @@ const content = async url => Response.json(url.endsWith('/mine') ? COURSES : url
   ? [{ id: 't1', title: 'מבוא' }]
   : [{ id: 'm1', topic_id: 't1', title: 'מצגת ראשונה', file_name: 'intro.pdf' }])
 
-function publish() {
+const lecturer = { access_token: 'token', user: { id: 'u2', role: 'lecturer' } }
+// Reading works; `save` answers the publishing request.
+const assignmentsService = save => async (url, options) => {
+  if (options?.method === 'POST') return save(url, options)
+  return Response.json(url.endsWith('/mine') ? [{ ...COURSES[0], role: 'lecturer' }] : [])
+}
+
+async function publish() {
+  await screen.findByLabelText('כותרת המטלה')
   const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
   fill('כותרת המטלה', 'מטלה ראשונה')
   fill('הנחיות', 'לפתור')
@@ -53,17 +61,17 @@ it.each([
 })
 
 it('publishes an assignment while backend-ai is down', async () => {
-  serve(async (_url, options) =>
-    Response.json({ ...JSON.parse(options.body), id: 'a1', course_id: 'course-1' }, { status: 201 }))
-  render(<CourseAssignmentsSection />)
-  publish()
+  serve(assignmentsService(async (_url, options) =>
+    Response.json({ ...JSON.parse(options.body), id: 'a1', course_id: 'course-1' }, { status: 201 })))
+  render(<CourseAssignmentsSection session={lecturer} />)
+  await publish()
   expect(await screen.findByText('המטלה פורסמה בהצלחה.')).toBeVisible()
 })
 
 it('keeps the form and does not claim success when the connection is lost while publishing', async () => {
-  serve(async () => { throw new TypeError('Failed to fetch') })
-  render(<CourseAssignmentsSection />)
-  publish()
+  serve(assignmentsService(async () => { throw new TypeError('Failed to fetch') }))
+  render(<CourseAssignmentsSection session={lecturer} />)
+  await publish()
   expect(await screen.findByRole('alert')).toHaveTextContent('לא התקבל אישור שהפעולה נשמרה')
   expect(screen.queryByText('המטלה פורסמה בהצלחה.')).toBeNull()
   expect(screen.getByLabelText('כותרת המטלה')).toHaveValue('מטלה ראשונה')
