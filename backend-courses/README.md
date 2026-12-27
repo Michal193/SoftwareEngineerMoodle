@@ -22,19 +22,22 @@ Run these SQL migrations in Supabase, in order:
 3. `supabase/202612170003_team1_material_storage.sql`
 4. `supabase/202612270001_team1_materials_access.sql` (also requires
    `202612140002_course_memberships.sql` and `202612160002_ai_feedback.sql`)
+5. `supabase/202612270002_team1_assignments_access.sql` (also requires
+   `007_team1_assignments.sql`)
 
 If migration 1 or 2 is ever run again, run migration 4 after it: the older files
-restore the old, open read policies.
+restore the old, open read policies. For the same reason, run migration 5 after
+`007_team1_assignments.sql`.
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
 materials to topics. Migration 4 protects the content by course membership:
 
-| Who (active account) | Topics and materials | Files |
-|---|---|---|
-| Course member, any role | read | open through a signed link |
-| Lecturer or teaching assistant of the course | also add, and assign a material to a topic | upload through the service |
-| Admin, or anyone outside the course | no access | no access |
+| Who (active account) | Topics and materials | Files | Assignments |
+|---|---|---|---|
+| Course member, any role | read | open through a signed link | read |
+| Lecturer or teaching assistant of the course | also add, and assign a material to a topic | upload through the service | also publish, in her own name |
+| Admin, or anyone outside the course | no access | no access | no access |
 
 Each file is stored as `<course_id>/<material_id>.<extension>`, and the database
 accepts a new material only if its file is in the folder of the same course. Files
@@ -261,6 +264,29 @@ The endpoint returns HTTP `400` for an empty topic ID, HTTP `404` when the
 material or topic does not exist (including a topic from another course),
 HTTP `503` when Supabase is not configured, and HTTP `502` for a Supabase HTTP
 error.
+
+### Publish an assignment
+
+`POST /api/courses/{course_id}/assignments`
+
+```json
+{
+  "title": "Exercise 1",
+  "instructions": "Solve questions 1-4",
+  "due_date": "2027-01-10T10:00:00Z",
+  "topic_id": null
+}
+```
+
+Only an active lecturer or teaching assistant of the course may publish. The
+service fills `created_by` from the login. A `topic_id` that is not in this course
+returns `404`, and a missing or blank field returns `422`.
+
+### List assignments
+
+`GET /api/courses/{course_id}/assignments`
+
+Returns the assignments of the course to its members, ordered by due date.
 
 ## Frontend integration boundaries
 
