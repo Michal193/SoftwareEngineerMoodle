@@ -11,10 +11,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
 from app.data import supabase_client
+from app.data.activity_repo import ActivityLogPersistenceError
 from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
+from app.models.activity import ActivityLog, ActivityLogCreate
 from app.models.course_analytics import CourseAnalytics
 from app.models.task import Task, TaskCreate, TaskStatus
-from app.services import analytics_service, notifications_service
+from app.services import activity_service, analytics_service, notifications_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -25,6 +27,10 @@ bearer_scheme = HTTPBearer(auto_error=False)
 class AuthenticatedUser:
     user_id: str
     token: str
+
+
+class CourseEnrollmentVerificationUnavailable(Exception):
+    pass
 
 
 class CourseAuthorizationUnavailable(Exception):
@@ -68,6 +74,42 @@ def get_current_user(
     return AuthenticatedUser(user_id=str(user_id), token=token)
 
 
+def verify_student_course_enrollment(
+    student_id: str,
+    course_id: str,
+    user_token: str,
+) -> bool:
+    """Fail closed until Core/Courses exposes an authoritative enrollment check."""
+    raise CourseEnrollmentVerificationUnavailable
+
+
+def require_student_course_enrollment(
+    current_user: AuthenticatedUser,
+    course_id: str,
+) -> None:
+    try:
+        enrolled = verify_student_course_enrollment(
+            current_user.user_id,
+            course_id,
+            current_user.token,
+        )
+    except (
+        CourseEnrollmentVerificationUnavailable,
+        SupabaseNotConfigured,
+        httpx.HTTPError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course enrollment verification unavailable",
+        ) from exc
+
+    if enrolled is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Student is not enrolled in this course",
+        )
+
+
 def verify_lecturer_course_access(
     user_id: str,
     course_id: str,
@@ -87,14 +129,21 @@ def require_lecturer_course_access(
             course_id,
             current_user.token,
         )
-    except (CourseAuthorizationUnavailable, SupabaseNotConfigured, httpx.HTTPError) as exc:
+    except (
+        CourseAuthorizationUnavailable,
+        SupabaseNotConfigured,
+        httpx.HTTPError,
+    ) as exc:
         raise HTTPException(
             status_code=503,
             detail="Course authorization verification unavailable",
         ) from exc
 
     if authorized is not True:
-        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course")
+        raise HTTPException(
+            status_code=403,
+            detail="Lecturer is not authorized for this course",
+        )
     return current_user
 
 
@@ -232,6 +281,40 @@ def require_internal_service_key(
 @router.get("/ping")
 def ping():
     return analytics_service.ping()
+
+
+@router.post(
+    "/activity",
+    response_model=ActivityLog,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_activity_log(
+    payload: ActivityLogCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    require_student_course_enrollment(current_user, payload.course_id)
+    try:
+        return activity_service.log_student_activity(
+            payload,
+            authenticated_student_id=current_user.user_id,
+            user_token=current_user.token,
+        )
+    except activity_service.ActivityStudentMismatch as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except activity_service.InvalidActivity as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except ActivityLogPersistenceError as exc:
+        logger.error("Supabase returned an invalid activity log response")
+        raise HTTPException(status_code=502, detail="Database returned an invalid response") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+    except Exception:
+        logger.exception("Failed to log student activity")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/courses/{course_id}/analytics", response_model=CourseAnalytics)

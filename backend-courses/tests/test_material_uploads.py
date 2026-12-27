@@ -23,7 +23,7 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
     deletions = []
     supabase_calls = []
 
-    def select(table, query="select=*"):
+    def select(table, query="select=*", access_token=None):
         supabase_calls.append(("select", table))
         if table == "topics":
             return topics or []
@@ -37,11 +37,12 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
             raise storage_error
         uploads.append((bucket, path, content, content_type))
 
-    def insert(table, row):
+    def insert(table, row, access_token=None):
         supabase_calls.append(("insert", table))
         if insert_error:
             raise insert_error
         assert table == "materials"
+        assert access_token == "lecturer-token"
         stored_rows.append(row)
         return [row]
 
@@ -54,11 +55,15 @@ def install_supabase_mocks(monkeypatch, topics=None, insert_error=None, storage_
         access_token="lecturer-token",
     )
     app.dependency_overrides[routes.get_current_lecturer] = lambda: lecturer
+    app.dependency_overrides[routes.get_current_user] = (
+        lambda: authorization_service.UserPrincipal("lecturer-1", "lecturer-token")
+    )
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
         lambda lecturer_id, course_id, access_token: True,
     )
+    monkeypatch.setattr(authorization_service, "verify_course_membership", lambda *_: True)
     monkeypatch.setattr(supabase_client, "select", select)
     monkeypatch.setattr(supabase_client, "upload_storage_object", upload_storage_object)
     monkeypatch.setattr(supabase_client, "insert", insert)
@@ -100,6 +105,7 @@ def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
     assert uploads[0][0] == "course-materials"
     assert uploads[0][2] == b"%PDF-1.7\n"
     assert stored_rows[0]["storage_path"] == uploads[0][1]
+    assert uploads[0][1] == f"not-checked-here/{result['id']}.pdf"
     assert stored_rows[0]["file_size_bytes"] == len(b"%PDF-1.7\n")
     assert authorization_checks == [("lecturer-1", "not-checked-here")]
 

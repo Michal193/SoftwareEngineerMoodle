@@ -60,12 +60,15 @@ def _headers(key: str) -> dict[str, str]:
     }
 
 
-def insert(table: str, row: dict) -> list:
+def insert(table: str, row: dict, access_token: str | None = None) -> list:
     url, key = _config()
+    headers = _headers(key)
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
     response = httpx.post(
         f"{url}/rest/v1/{table}",
         json=row,
-        headers=_headers(key),
+        headers=headers,
         timeout=10,
     )
     response.raise_for_status()
@@ -90,12 +93,15 @@ def select(
     return response.json()
 
 
-def update(table: str, row: dict, query: str) -> list:
+def update(table: str, row: dict, query: str, access_token: str | None = None) -> list:
     url, key = _config()
+    headers = _headers(key)
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
     response = httpx.patch(
         f"{url}/rest/v1/{table}?{query}",
         json=row,
-        headers=_headers(key),
+        headers=headers,
         timeout=10,
     )
     response.raise_for_status()
@@ -140,9 +146,9 @@ def delete_storage_object(bucket: str, path: str) -> None:
     response.raise_for_status()
 
 
-def create_assignment(row: dict) -> dict:
+def create_assignment(row: dict, access_token: str) -> dict:
     try:
-        rows = insert("assignments", row)
+        rows = insert("assignments", row, access_token=access_token)
     except ValueError as exc:
         raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
@@ -150,7 +156,11 @@ def create_assignment(row: dict) -> dict:
     return rows[0]
 
 
-def get_material(material_id: str, course_id: str) -> dict | None:
+def get_material(
+    material_id: str,
+    course_id: str,
+    access_token: str | None = None,
+) -> dict | None:
     query = urlencode(
         {
             "select": "*",
@@ -160,7 +170,7 @@ def get_material(material_id: str, course_id: str) -> dict | None:
         }
     )
     try:
-        rows = select("materials", query)
+        rows = select("materials", query, access_token=access_token)
     except ValueError as exc:
         raise SupabaseResponseError("Supabase returned an invalid material response") from exc
     if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):

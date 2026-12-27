@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AssignmentSubmissionsSection from './AssignmentSubmissionsSection.jsx'
+import { getAssignments } from './assignmentsApi.js'
+import { getMyCourses } from './coursesApi.js'
 import { fetchAssignmentSubmissions } from './submissionsApi.js'
+
+vi.mock('./assignmentsApi.js', () => ({ getAssignments: vi.fn() }))
+vi.mock('./coursesApi.js', () => ({ getMyCourses: vi.fn() }))
 
 vi.mock('./submissionsApi.js', () => ({
   fetchAssignmentSubmissions: vi.fn(),
@@ -20,12 +25,23 @@ const submission = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  getMyCourses.mockResolvedValue([
+    { id: 'course-1', title: 'הנדסת תוכנה', role: 'lecturer' },
+    { id: 'course-2', title: 'קורס שאני לומדת בו', role: 'student' },
+  ])
+  getAssignments.mockResolvedValue([{ id: 'assignment-1', title: 'תרגיל 1' }])
 })
+
+async function chooseAssignment() {
+  render(<AssignmentSubmissionsSection accessToken="my-token" />)
+  fireEvent.change(await screen.findByLabelText('קורס:'), { target: { value: 'course-1' } })
+  fireEvent.change(await screen.findByLabelText('מטלה:'), { target: { value: 'assignment-1' } })
+}
 
 describe('AssignmentSubmissionsSection', () => {
   it('renders student, submission time, and a safe file link', async () => {
     fetchAssignmentSubmissions.mockResolvedValue([submission])
-    render(<AssignmentSubmissionsSection courseId="course-1" assignmentId="assignment-1" />)
+    await chooseAssignment()
 
     fireEvent.click(screen.getByRole('button', { name: 'הצגת הגשות' }))
 
@@ -38,13 +54,13 @@ describe('AssignmentSubmissionsSection', () => {
     expect(fetchAssignmentSubmissions).toHaveBeenCalledWith({
       courseId: 'course-1',
       assignmentId: 'assignment-1',
-      accessToken: undefined,
+      accessToken: 'my-token',
     })
   })
 
   it('shows the Hebrew empty state when there are no submissions', async () => {
     fetchAssignmentSubmissions.mockResolvedValue([])
-    render(<AssignmentSubmissionsSection courseId="course-1" assignmentId="assignment-1" />)
+    await chooseAssignment()
 
     fireEvent.click(screen.getByRole('button', { name: 'הצגת הגשות' }))
 
@@ -54,7 +70,7 @@ describe('AssignmentSubmissionsSection', () => {
 
   it('shows an error when the request fails', async () => {
     fetchAssignmentSubmissions.mockRejectedValue(new Error('נדרשת התחברות כדי לצפות בהגשות.'))
-    render(<AssignmentSubmissionsSection courseId="course-1" assignmentId="assignment-1" />)
+    await chooseAssignment()
 
     fireEvent.click(screen.getByRole('button', { name: 'הצגת הגשות' }))
 
@@ -64,11 +80,29 @@ describe('AssignmentSubmissionsSection', () => {
 
   it('does not make an unsafe file URL clickable', async () => {
     fetchAssignmentSubmissions.mockResolvedValue([{ ...submission, file_url: 'javascript:alert(1)' }])
-    render(<AssignmentSubmissionsSection courseId="course-1" assignmentId="assignment-1" />)
+    await chooseAssignment()
 
     fireEvent.click(screen.getByRole('button', { name: 'הצגת הגשות' }))
 
     expect(await screen.findByText('קישור לקובץ אינו תקין')).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('lists only courses the user teaches, and the assignments of the chosen course', async () => {
+    await chooseAssignment()
+
+    expect(screen.getByRole('option', { name: 'הנדסת תוכנה' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'קורס שאני לומדת בו' })).not.toBeInTheDocument()
+    expect(getAssignments).toHaveBeenCalledWith('course-1', 'my-token')
+  })
+
+  it('says when the course has no assignments, and offers a retry when loading fails', async () => {
+    getAssignments.mockRejectedValueOnce(new Error('השירות אינו זמין כרגע.')).mockResolvedValueOnce([])
+    render(<AssignmentSubmissionsSection accessToken="my-token" />)
+    fireEvent.change(await screen.findByLabelText('קורס:'), { target: { value: 'course-1' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'ניסיון חוזר' }))
+
+    expect(await screen.findByText('עדיין לא פורסמו מטלות בקורס זה.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'הצגת הגשות' })).toBeDisabled()
   })
 })

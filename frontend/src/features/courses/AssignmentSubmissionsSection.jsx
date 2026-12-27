@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { getAssignments } from './assignmentsApi.js'
+import { STAFF } from './courseRoles.js'
+import { getMyCourses } from './coursesApi.js'
 import { fetchAssignmentSubmissions } from './submissionsApi.js'
 
 function safeHttpsUrl(value) {
@@ -18,89 +21,107 @@ function formatSubmittedAt(value) {
   return Number.isNaN(date.getTime()) ? 'תאריך לא זמין' : date.toLocaleString('he-IL')
 }
 
-export default function AssignmentSubmissionsSection({
-  courseId,
-  assignmentId,
-  accessToken,
-}) {
-  const [courseInput, setCourseInput] = useState(courseId ?? '')
-  const [assignmentInput, setAssignmentInput] = useState(assignmentId ?? '')
+// The lecturer picks one of her courses and then an assignment of that course.
+// This only controls the display: the server and the database check the access again.
+export default function AssignmentSubmissionsSection({ accessToken }) {
+  const [courses, setCourses] = useState(null) // null until the list arrives
+  const [courseId, setCourseId] = useState('')
+  const [assignments, setAssignments] = useState(null)
+  const [assignmentId, setAssignmentId] = useState('')
   const [submissions, setSubmissions] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const latestRequest = useRef(0) // an answer to a selection that was replaced is ignored
 
-  useEffect(() => {
-    setCourseInput(courseId ?? '')
-  }, [courseId])
-
-  useEffect(() => {
-    setAssignmentInput(assignmentId ?? '')
-  }, [assignmentId])
-
-  async function loadSubmissions(event) {
-    event.preventDefault()
-    const selectedCourseId = courseInput.trim()
-    const selectedAssignmentId = assignmentInput.trim()
-
-    if (!selectedCourseId || !selectedAssignmentId) {
-      setSubmissions(null)
-      setError('יש להזין מזהה קורס ומזהה מטלה.')
-      return
-    }
-
+  // Runs one request, and shows its result only if nothing newer was requested meanwhile.
+  async function load(request, onResult) {
+    const requestId = ++latestRequest.current
     setLoading(true)
     setError('')
-    setSubmissions(null)
-
     try {
-      const result = await fetchAssignmentSubmissions({
-        courseId: selectedCourseId,
-        assignmentId: selectedAssignmentId,
-        accessToken,
-      })
-      setSubmissions(result)
+      const result = await request()
+      if (requestId === latestRequest.current) onResult(result)
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'אירעה שגיאה בטעינת ההגשות.')
+      if (requestId === latestRequest.current) setError(requestError.message)
     } finally {
-      setLoading(false)
+      if (requestId === latestRequest.current) setLoading(false)
     }
   }
+
+  function loadCourses() {
+    return load(
+      () => getMyCourses(accessToken),
+      result => setCourses(result.filter(course => STAFF.includes(course.role))),
+    )
+  }
+
+  function selectCourse(id) {
+    setCourseId(id)
+    setAssignments(null)
+    setAssignmentId('')
+    setSubmissions(null)
+    if (id) return load(() => getAssignments(id, accessToken), setAssignments)
+    latestRequest.current += 1
+    setLoading(false)
+    setError('')
+  }
+
+  function selectAssignment(id) {
+    latestRequest.current += 1
+    setLoading(false)
+    setError('')
+    setAssignmentId(id)
+    setSubmissions(null)
+  }
+
+  function loadSubmissions(event) {
+    event.preventDefault()
+    setSubmissions(null)
+    return load(
+      () => fetchAssignmentSubmissions({ courseId, assignmentId, accessToken }),
+      setSubmissions,
+    )
+  }
+
+  useEffect(() => {
+    loadCourses()
+  }, [accessToken])
 
   return (
     <section dir="rtl" aria-labelledby="assignment-submissions-heading">
       <h2 id="assignment-submissions-heading">הגשות מטלה</h2>
-      <p>
-        תצוגת מרצה זמנית.
-      </p>
 
-      <form onSubmit={loadSubmissions}>
-        {/* TODO (Team Core): replace the course ID text field when the course-selection/list API is available. */}
-        <label>
-          מזהה קורס
-          <input
-            name="courseId"
-            value={courseInput}
-            onChange={event => setCourseInput(event.target.value)}
-          />
-        </label>
-        {' '}
-        {/* TODO (Team 1 / backend-courses): keep assignment ID as free text until an assignments-list GET endpoint exists; currently only POST /api/courses/{course_id}/assignments is available. */}
-        <label>
-          מזהה מטלה
-          <input
-            name="assignmentId"
-            value={assignmentInput}
-            onChange={event => setAssignmentInput(event.target.value)}
-          />
-        </label>
-        {' '}
-        <button type="submit" disabled={loading}>
-          הצגת הגשות
-        </button>
-      </form>
+      {courses?.length === 0 && <p>אין קורסים שבהם יש לך תפקיד הוראה.</p>}
+      {courses?.length > 0 && (
+        <form onSubmit={loadSubmissions}>
+          <label>
+            קורס:{' '}
+            <select value={courseId} onChange={event => selectCourse(event.target.value)}>
+              <option value="">בחירת קורס</option>
+              {courses.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}
+            </select>
+          </label>{' '}
+          {assignments?.length > 0 && (
+            <label>
+              מטלה:{' '}
+              <select value={assignmentId} onChange={event => selectAssignment(event.target.value)}>
+                <option value="">בחירת מטלה</option>
+                {assignments.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            </label>
+          )}{' '}
+          <button type="submit" disabled={loading || !assignmentId}>הצגת הגשות</button>
+        </form>
+      )}
+      {assignments?.length === 0 && <p>עדיין לא פורסמו מטלות בקורס זה.</p>}
 
-      {loading && <p role="status">טוען הגשות…</p>}
+      {loading && <p role="status">טוען…</p>}
       {error && <p role="alert">{error}</p>}
+      {error && !loading && !assignmentId && (
+        <button type="button" onClick={() => (courseId ? selectCourse(courseId) : loadCourses())}>
+          ניסיון חוזר
+        </button>
+      )}
 
       {submissions?.length === 0 && <p role="status">אין עדיין הגשות למטלה זו.</p>}
 

@@ -85,13 +85,16 @@ begin
   exception when insufficient_privilege then
     null;
   end;
+  -- Supabase lets anon query storage.objects, so RLS answers with no rows instead of an error.
+  -- An error is fine too, where anon has no access to the table at all.
   begin
-    perform id from storage.objects
-      where bucket_id = 'submissions' and name = course_a || '/' || submission_a || '.pdf';
-    raise exception 'Anonymous role must not read submission files';
+    select count(*) into object_count from storage.objects where bucket_id = 'submissions';
   exception when insufficient_privilege then
-    null;
+    object_count := 0;
   end;
+  if object_count <> 0 then
+    raise exception 'Anonymous role must not read submission files';
+  end if;
   reset role;
 
   foreach staff_id in array staff_ids loop

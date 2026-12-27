@@ -45,13 +45,15 @@ def test_material_lookup_is_scoped_to_material_and_course(monkeypatch):
     monkeypatch.setattr(
         supabase_client,
         "select",
-        lambda table, query: calls.append((table, query)) or [material_record()],
+        lambda table, query, access_token: calls.append((table, query, access_token))
+        or [material_record()],
     )
 
-    material = supabase_client.get_material("material-1", "course-1")
+    material = supabase_client.get_material("material-1", "course-1", "student-token")
 
     assert material == material_record()
-    table, query = calls[0]
+    table, query, access_token = calls[0]
+    assert access_token == "student-token"
     assert table == "materials"
     assert parse_qs(query) == {
         "select": ["*"],
@@ -68,7 +70,7 @@ def test_download_for_enrolled_student_returns_signed_url(authorized_client, mon
     monkeypatch.setattr(
         supabase_client,
         "get_material",
-        lambda material_id, course_id: (
+        lambda material_id, course_id, access_token: (
             lookups.append((material_id, course_id)) or material_record()
         ),
     )
@@ -97,7 +99,7 @@ def test_download_for_enrolled_student_returns_signed_url(authorized_client, mon
 
 def test_missing_material_returns_404(authorized_client, monkeypatch):
     enroll_student(monkeypatch)
-    monkeypatch.setattr(supabase_client, "get_material", lambda material_id, course_id: None)
+    monkeypatch.setattr(supabase_client, "get_material", lambda material_id, course_id, access_token: None)
     monkeypatch.setattr(
         supabase_client,
         "create_signed_material_url",
@@ -117,7 +119,7 @@ def test_material_from_another_course_is_not_found(authorized_client, monkeypatc
     monkeypatch.setattr(
         supabase_client,
         "get_material",
-        lambda material_id, course_id: lookups.append((material_id, course_id)) or None,
+        lambda material_id, course_id, access_token: lookups.append((material_id, course_id)) or None,
     )
     monkeypatch.setattr(
         supabase_client,
@@ -144,7 +146,7 @@ def test_material_from_another_course_is_not_found(authorized_client, monkeypatc
 )
 def test_invalid_or_missing_storage_path_returns_400(authorized_client, monkeypatch, material):
     enroll_student(monkeypatch)
-    monkeypatch.setattr(supabase_client, "get_material", lambda material_id, course_id: material)
+    monkeypatch.setattr(supabase_client, "get_material", lambda material_id, course_id, access_token: material)
     monkeypatch.setattr(
         supabase_client,
         "create_signed_material_url",
@@ -366,7 +368,7 @@ def test_storage_adapter_failures_return_502(
     monkeypatch.setattr(
         supabase_client,
         "get_material",
-        lambda material_id, course_id: material_record(),
+        lambda material_id, course_id, access_token: material_record(),
     )
 
     def fake_post(url, **kwargs):

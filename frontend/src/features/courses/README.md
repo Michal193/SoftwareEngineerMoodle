@@ -5,17 +5,20 @@ existing learning materials under course topics.
 
 ## Current behavior
 
-- Active lecturers and teaching assistants can open the assignment-submissions
-  view; course and assignment IDs are still entered manually.
-- The submissions view sends the in-memory session token to the courses API and
-  renders the student, submission time, and short-lived file link.
-- `CoursesWorkspace.jsx` loads topics and materials for the selected course ID.
-- The course ID is currently entered manually and defaults to `course-1`.
-- The lecturer/student switch is temporary and is not connected to an
-  authenticated user's role.
-- Lecturer mode supports topic creation and assigning an existing material to a
+- `CoursesWorkspace.jsx` lists the signed-in user's courses and loads the topics
+  and materials of the selected one.
+- The editing tools appear only when both the account role and the role in the
+  selected course are lecturer or teaching assistant. This only controls the
+  display: the courses service and the database check every action again.
+- `CourseAssignmentsSection.jsx` lists the assignments of the selected course. The
+  publishing form follows the same rule as the editing tools above. An assignment
+  is shown as published only after the server saved it.
+- `AssignmentSubmissionsSection.jsx` lets a lecturer or teaching assistant pick a course and an
+  assignment, and lists the student, submission time and a short-lived file link of each submission.
+- Every request sends the access token of the current login.
+- The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
-- Both modes show topics with their assigned materials. Material links open
+- All members see topics with their assigned materials. Material links open
   `file_url` in a new tab when a URL is provided.
 - `coursesApi.js` calls the courses service using `SERVICES.courses` from
   `src/api.js`. Configure `VITE_COURSES_API_URL` for the browser-accessible
@@ -28,8 +31,11 @@ existing learning materials under course topics.
 The frontend depends on the courses service endpoints documented in
 `backend-courses/README.md`:
 
+- `GET /api/courses/mine`
 - `GET /api/courses/{course_id}/topics`
 - `GET /api/courses/{course_id}/materials`
+- `GET /api/courses/{course_id}/assignments`
+- `POST /api/courses/{course_id}/assignments`
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions`
 - `GET /api/courses/submissions/{submission_id}/download`
 - `POST /api/courses/{course_id}/topics`
@@ -45,8 +51,6 @@ AI processing.
 
 ## Integration follow-ups
 
-- Replace the manual course ID with the course-selection API when available.
-- Replace the temporary role switch with the authenticated user's role.
 - Confirm that the material-upload service returns the material fields listed
   above and that its records are visible to the courses service.
 

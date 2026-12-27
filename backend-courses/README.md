@@ -20,11 +20,33 @@ Run these SQL migrations in Supabase, in order:
 1. `supabase/202612170001_team1_topics.sql`
 2. `supabase/202612170002_team1_materials.sql`
 3. `supabase/202612170003_team1_material_storage.sql`
+4. `supabase/202612270001_team1_materials_access.sql` (also requires
+   `202612140002_course_memberships.sql` and `202612160002_ai_feedback.sql`)
+5. `supabase/202612270002_team1_assignments_access.sql` (also requires
+   `007_team1_assignments.sql`)
+
+If migration 1 or 2 is ever run again, run migration 4 after it: the older files
+restore the old, open read policies. For the same reason, run migration 5 after
+`007_team1_assignments.sql`.
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
-materials to topics. The topic and material table policies are permissive demo
-policies; they do not provide user- or course-based authorization. The storage
+materials to topics. Migration 4 protects the content by course membership:
+
+| Who (active account) | Topics and materials | Files | Assignments |
+|---|---|---|---|
+| Course member, any role | read | open through a signed link | read |
+| Lecturer or teaching assistant of the course | also add, and assign a material to a topic | upload through the service | also publish, in her own name |
+| Admin, or anyone outside the course | no access | no access | no access |
+
+Each file is stored as `<course_id>/<material_id>.<extension>`, and the database
+accepts a new material only if its file is in the folder of the same course. Files
+uploaded before migration 4 keep their old path and stay available to their
+course. Course IDs are part of the file path, so use only English letters, digits,
+`-` and `_` in them.
+
+The service sends the user's own access token to Supabase, so the database
+checks each action too, and no `service_role` key is needed. The storage
 migration keeps the `course-materials` bucket private and limits upload and
 cleanup-delete access to the configured authenticated uploader identity.
 
@@ -108,6 +130,20 @@ Example response:
   "pong": true
 }
 ```
+
+### List my courses
+
+`GET /api/courses/mine`
+
+Returns the signed-in user's courses, with her role in each one:
+
+```json
+[{"id": "course-1", "title": "Software Engineering", "role": "lecturer"}]
+```
+
+A user without courses gets an empty array. All the endpoints below require an
+`Authorization: Bearer <access token>` header. Without a valid token they return
+`401`, and a user without the required role in the course gets `403`.
 
 ### Create a topic
 
@@ -262,6 +298,29 @@ material or topic does not exist (including a topic from another course),
 HTTP `503` when Supabase is not configured, and HTTP `502` for a Supabase HTTP
 error.
 
+### Publish an assignment
+
+`POST /api/courses/{course_id}/assignments`
+
+```json
+{
+  "title": "Exercise 1",
+  "instructions": "Solve questions 1-4",
+  "due_date": "2027-01-10T10:00:00Z",
+  "topic_id": null
+}
+```
+
+Only an active lecturer or teaching assistant of the course may publish. The
+service fills `created_by` from the login. A `topic_id` that is not in this course
+returns `404`, and a missing or blank field returns `422`.
+
+### List assignments
+
+`GET /api/courses/{course_id}/assignments`
+
+Returns the assignments of the course to its members, ordered by due date.
+
 ## Frontend integration boundaries
 
 The frontend depends on the topic and material list endpoints returning JSON
@@ -269,7 +328,6 @@ arrays. Topic records contain `id`, `course_id`, `title`, and `created_at`;
 material records follow the contract above. Assignment requests use the
 `PATCH` endpoint and JSON body documented above.
 
-The frontend currently uses a manually entered course ID and a temporary
-lecturer/student switch. Course selection and authenticated role information
-are external integration dependencies and are not provided by these
-topic/material endpoints.
+The course list and the user's role in each course come from
+`GET /api/courses/mine`. Course memberships are added by the project
+administrator in the `course_memberships` table.
