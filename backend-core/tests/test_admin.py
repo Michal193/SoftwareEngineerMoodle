@@ -155,6 +155,12 @@ def test_deactivate_user_revokes_sessions(setup):
     assert setup["store"].actors == ["admin-1"]
 
 
+def test_deactivating_a_legacy_blocked_account_stores_the_new_value(setup):
+    setup["store"].users["user-2"]["status"] = "blocked"
+    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json={"status": "inactive"})
+    assert response.json()["user"]["status"] == "inactive"
+
+
 @pytest.mark.parametrize("old_status", ["inactive", "blocked"])
 def test_reactivate_user(setup, old_status):
     setup["store"].users["user-2"]["status"] = old_status

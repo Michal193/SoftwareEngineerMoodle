@@ -65,6 +65,11 @@ test('profile PATCH sends only mobile, filters extra response fields', async () 
 test('expired session has actionable error code', async () => {
   await assert.rejects(profileRequest(root, 'test-only-token', undefined, { fetcher: async () => response(401, {}) }), { code: 'SESSION_EXPIRED' })
 })
+test('profile of a deactivated account explains the block', async () => {
+  await assert.rejects(profileRequest(root, 'test-only-token', undefined, {
+    fetcher: async () => response(403, { detail: { code: 'ACCOUNT_INACTIVE' } }),
+  }), { message: 'חשבונך נחסם, פנה למזכירות' })
+})
 test('profile failure never produces save success', async () => {
   await assert.rejects(profileRequest(root, 'test-only-token', '0501234567', { fetcher: async () => response(503, {}) }))
 })

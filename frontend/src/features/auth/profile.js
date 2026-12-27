@@ -18,6 +18,11 @@ export async function profileRequest(baseUrl, token, mobile, { fetcher = fetch, 
     error.code = 'SESSION_EXPIRED'
     throw error
   }
+  if (response.status === 403) {
+    // AB#247: the account was deactivated while the user was signed in.
+    const data = await response.json().catch(() => null)
+    if (data?.detail?.code === 'ACCOUNT_INACTIVE') throw new Error('חשבונך נחסם, פנה למזכירות')
+  }
   if (response.status === 404) throw new Error('טרם הוגדר פרופיל לחשבון. יש לפנות למנהל המערכת.')
   if (response.status === 422) throw new Error('יש להזין מספר נייד תקין.')
   if (!response.ok) throw new Error(UNAVAILABLE)
