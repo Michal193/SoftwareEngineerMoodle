@@ -39,6 +39,13 @@ class LecturerPrincipal:
     access_token: str
 
 
+@dataclass(frozen=True)
+class UserPrincipal:
+    """Any signed-in user, whatever her role is."""
+    user_id: str
+    access_token: str
+
+
 def authenticate_student(authorization: str | None) -> StudentPrincipal:
     if not authorization:
         raise StudentAuthenticationRequired
@@ -83,11 +90,81 @@ def authenticate_lecturer(authorization: str | None) -> LecturerPrincipal:
     ):
         raise LecturerAuthenticationRequired
 
-    # This service has no verified identity-provider contract on this branch.
-    # Replace this adapter once the Core authentication contract is available.
-    raise AuthenticationProviderUnavailable
+    token = token.strip()
+    try:
+        lecturer_id = supabase_client.get_authenticated_user(token)
+        if lecturer_id is None:
+            raise LecturerAuthenticationRequired
+        profiles = supabase_client.select_as_user(
+            "profiles",
+            token,
+            {
+                "select": "role,status",
+                "id": f"eq.{lecturer_id}",
+                "limit": 1,
+            },
+        )
+    except LecturerAuthenticationRequired:
+        raise
+    except (
+        supabase_client.SupabaseNotConfigured,
+        supabase_client.SupabaseResponseError,
+        httpx.HTTPError,
+    ):
+        raise AuthenticationProviderUnavailable from None
+
+    if not profiles:
+        raise LecturerNotAuthorized
+    profile = profiles[0]
+    if (
+        profile.get("role") not in {"lecturer", "teaching_assistant"}
+        or profile.get("status") != "active"
+    ):
+        raise LecturerNotAuthorized
+    return LecturerPrincipal(lecturer_id, token)
 
 
-def verify_lecturer_course_access(lecturer_id: str, course_id: str) -> bool:
-    # Fail closed until the course-access source is provided by the Core service.
-    raise EnrollmentAuthorizationUnavailable
+def verify_lecturer_course_access(
+    lecturer_id: str,
+    course_id: str,
+    access_token: str,
+) -> bool:
+    try:
+        rows = supabase_client.select_as_user(
+            "course_memberships",
+            access_token,
+            {
+                "select": "course_id",
+                "course_id": f"eq.{course_id}",
+                "user_id": f"eq.{lecturer_id}",
+                "role": "in.(lecturer,teaching_assistant)",
+                "limit": 1,
+            },
+        )
+    except (
+        supabase_client.SupabaseNotConfigured,
+        supabase_client.SupabaseResponseError,
+        httpx.HTTPError,
+    ):
+        raise EnrollmentAuthorizationUnavailable from None
+    return bool(rows)
+
+
+def authenticate_user(authorization: str | None) -> UserPrincipal:
+    # The student check validates only the token itself, so it fits every signed-in user.
+    user = authenticate_student(authorization)
+    return UserPrincipal(user.student_id, user.access_token)
+
+
+def verify_course_membership(user: UserPrincipal, course_id: str) -> bool:
+    """True when the user belongs to the course, in any role."""
+    try:
+        rows = supabase_client.select_as_user("course_memberships", user.access_token, {
+            "select": "course_id",
+            "course_id": f"eq.{course_id}",
+            "user_id": f"eq.{user.user_id}",
+            "limit": 1,
+        })
+    except (supabase_client.SupabaseNotConfigured, supabase_client.SupabaseResponseError, httpx.HTTPError):
+        raise EnrollmentAuthorizationUnavailable from None
+    return bool(rows)
