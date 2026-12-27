@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SERVICES } from '../../api.js'
 import { profileRequest } from '../auth/profile.js'
+import TwoFactorSettings from './TwoFactorSettings.jsx'
 
 export default function ProfileForm({ session, onSessionExpired }) {
   const [profile, setProfile] = useState(null)
@@ -42,7 +43,7 @@ export default function ProfileForm({ session, onSessionExpired }) {
     try {
       const data = await profileRequest(SERVICES.core, session.access_token, mobile, { signal: controller.signal })
       if (!controller.signal.aborted) {
-        setProfile(data)
+        setProfile(previous => ({ ...previous, ...data }))
         setMobile(data.mobile || '')
         setNotice('מספר הנייד נשמר בהצלחה.')
       }
@@ -77,5 +78,9 @@ export default function ProfileForm({ session, onSessionExpired }) {
         <button type="submit">שמירת מספר נייד</button>
       </fieldset>
     </form>}
+    {typeof profile?.is_2fa_enabled === 'boolean' && <TwoFactorSettings
+      key={session.access_token} enabled={profile.is_2fa_enabled} token={session.access_token}
+      onSessionExpired={onSessionExpired}
+      onChanged={enabled => setProfile(previous => previous && { ...previous, is_2fa_enabled: enabled })} />}
   </main>
 }
