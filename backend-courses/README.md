@@ -20,11 +20,30 @@ Run these SQL migrations in Supabase, in order:
 1. `supabase/202612170001_team1_topics.sql`
 2. `supabase/202612170002_team1_materials.sql`
 3. `supabase/202612170003_team1_material_storage.sql`
+4. `supabase/202612270001_team1_materials_access.sql` (also requires
+   `202612140002_course_memberships.sql` and `202612160002_ai_feedback.sql`)
+
+If migration 1 or 2 is ever run again, run migration 4 after it: the older files
+restore the old, open read policies.
 
 The migrations create the `topics` and `materials` tables, enable row-level
 security (RLS), reject whitespace-only topic titles, and add a foreign key from
-materials to topics. The topic and material table policies are permissive demo
-policies; they do not provide user- or course-based authorization. The storage
+materials to topics. Migration 4 protects the content by course membership:
+
+| Who (active account) | Topics and materials | Files |
+|---|---|---|
+| Course member, any role | read | open through a signed link |
+| Lecturer or teaching assistant of the course | also add, and assign a material to a topic | upload through the service |
+| Admin, or anyone outside the course | no access | no access |
+
+Each file is stored as `<course_id>/<material_id>.<extension>`, and the database
+accepts a new material only if its file is in the folder of the same course. Files
+uploaded before migration 4 keep their old path and stay available to their
+course. Course IDs are part of the file path, so use only English letters, digits,
+`-` and `_` in them.
+
+The service sends the user's own access token to Supabase, so the database
+checks each action too, and no `service_role` key is needed. The storage
 migration keeps the `course-materials` bucket private and limits upload and
 cleanup-delete access to the configured authenticated uploader identity.
 
@@ -100,6 +119,20 @@ Example response:
   "pong": true
 }
 ```
+
+### List my courses
+
+`GET /api/courses/mine`
+
+Returns the signed-in user's courses, with her role in each one:
+
+```json
+[{"id": "course-1", "title": "Software Engineering", "role": "lecturer"}]
+```
+
+A user without courses gets an empty array. All the endpoints below require an
+`Authorization: Bearer <access token>` header. Without a valid token they return
+`401`, and a user without the required role in the course gets `403`.
 
 ### Create a topic
 
@@ -236,7 +269,6 @@ arrays. Topic records contain `id`, `course_id`, `title`, and `created_at`;
 material records follow the contract above. Assignment requests use the
 `PATCH` endpoint and JSON body documented above.
 
-The frontend currently uses a manually entered course ID and a temporary
-lecturer/student switch. Course selection and authenticated role information
-are external integration dependencies and are not provided by these
-topic/material endpoints.
+The course list and the user's role in each course come from
+`GET /api/courses/mine`. Course memberships are added by the project
+administrator in the `course_memberships` table.
