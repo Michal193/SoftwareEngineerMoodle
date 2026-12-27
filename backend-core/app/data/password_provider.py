@@ -4,15 +4,21 @@ from app.data.supabase_client import _config, SupabaseNotConfigured
 from app.services.auth_service import AuthenticationUnavailable, InvalidCredentials
 
 
+_password_http = httpx.Client(timeout=5)
+
+
 class SupabasePasswordProvider:
     def authenticate(self, email: str, password: str):
         try:
             url, key = _config()
-            response = httpx.post(
+            request = httpx.Request(
+                "POST",
                 f"{url}/auth/v1/token", params={"grant_type": "password"},
                 headers={"apikey": key, "Content-Type": "application/json"},
-                json={"email": email, "password": password}, timeout=5,
+                json={"email": email, "password": password},
             )
+            # Send only per-request headers, even if the provider returns cookies.
+            response = _password_http.send(request)
         except (SupabaseNotConfigured, httpx.HTTPError):
             raise AuthenticationUnavailable() from None
         try:

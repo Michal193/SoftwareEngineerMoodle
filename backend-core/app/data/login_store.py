@@ -2,12 +2,47 @@
 import os
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
+
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from app.services.auth_service import AuthenticationUnavailable, InvalidCredentials
 from app.services.login_attempts import LoginState
 
 LOGIN_DATABASE_SECRET = Path('/run/secrets/login_database_url')
 LOCK_ATTEMPT = ('select failed_attempts, locked from public.login_attempts '
                 'where user_id=%s for update')
+
+
+_pool = None
+_pool_lock = Lock()
+
+
+def _login_pool(dsn):
+    global _pool
+    with _pool_lock:
+        if _pool is None or _pool.conninfo != dsn:
+            previous_pool = _pool
+            _pool = ConnectionPool(
+                dsn, min_size=4, max_size=16, timeout=5, open=True,
+                kwargs={
+                    'sslmode': 'require',
+                    'connect_timeout': 5,
+                    'row_factory': dict_row,
+                    'options': '-c lock_timeout=7000 -c statement_timeout=10000',
+                },
+            )
+            if previous_pool is not None:
+                previous_pool.close()
+        return _pool
+
+
+def close_login_pool():
+    global _pool
+    with _pool_lock:
+        pool, _pool = _pool, None
+    if pool is not None:
+        pool.close()
 
 
 @contextmanager
@@ -19,11 +54,8 @@ def login_connection():
             dsn = os.getenv('LOGIN_DATABASE_URL', '')
         if not dsn:
             raise AuthenticationUnavailable()
-        import psycopg
-        from psycopg.rows import dict_row
-        # TLS is mandatory; never include connection exceptions in public errors.
-        with psycopg.connect(dsn, sslmode='require', connect_timeout=5,
-                             row_factory=dict_row, options='-c lock_timeout=7000 -c statement_timeout=10000') as connection:
+        # The pool commits or rolls back before another login receives the connection.
+        with _login_pool(dsn).connection() as connection:
             yield connection
     except (InvalidCredentials, AuthenticationUnavailable):
         raise

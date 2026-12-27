@@ -1,0 +1,71 @@
+# Standalone 1,000-account benchmark. No shared .env, external network or host ports.
+name: moodle-login-load
+x-core-image: &core-image
+  image: ${CORE_LOAD_IMAGE:?Provide a local backend-core Docker image}
+  pull_policy: never
+  networks: [benchmark]
+services:
+  test-db:
+    image: postgres:17-bookworm
+    entrypoint: [sh, /opt/start-db.sh]
+    environment:
+      POSTGRES_DB: moodle_login_load
+      POSTGRES_USER: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs: [/var/lib/postgresql/data]
+    volumes:
+      - ./infra/login-load/start-db.sh:/opt/start-db.sh:ro
+      - ./infra/test/bootstrap.sql:/docker-entrypoint-initdb.d/001-bootstrap.sql:ro
+      - ./supabase/004_profiles.sql:/docker-entrypoint-initdb.d/004-profiles.sql:ro
+      - ./supabase/005_login_attempts.sql:/docker-entrypoint-initdb.d/005-login-attempts.sql:ro
+      - ./infra/login-load/seed.sql:/docker-entrypoint-initdb.d/006-seed.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, localhost, -d, moodle_login_load, -U, postgres]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    networks: [benchmark]
+  auth-stub:
+    <<: *core-image
+    working_dir: /load
+    entrypoint: [python, -m, uvicorn, auth_stub:app, --host, 0.0.0.0, --port, '8000', --no-access-log]
+    environment:
+      LOGIN_LOAD_PASSWORD: ${LOGIN_LOAD_PASSWORD:?Set a synthetic test password}
+    volumes:
+      - ./infra/login-load:/load:ro
+    healthcheck:
+      test: [CMD, python, -c, 'from urllib.request import urlopen; urlopen("http://localhost:8000/health")']
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  core:
+    <<: *core-image
+    working_dir: /core
+    entrypoint: [python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, '8000', --backlog, '2048', --no-access-log]
+    command: [--workers, '${CORE_LOAD_WORKERS:-1}']
+    environment:
+      LOGIN_DATABASE_URL: 'host=test-db dbname=moodle_login_load user=postgres'
+      SUPABASE_URL: http://auth-stub:8000
+      SUPABASE_KEY: synthetic-public-key
+      BACKUP_SCHEDULE_ENABLED: 'false'
+    volumes:
+      - ${CORE_LOAD_SOURCE_DIR:-./backend-core}:/core:ro
+    depends_on:
+      test-db: {condition: service_healthy}
+      auth-stub: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, 'from urllib.request import urlopen; urlopen("http://localhost:8000/health")']
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  load:
+    <<: *core-image
+    entrypoint: [python, /load/load_login.py]
+    environment:
+      LOGIN_LOAD_PASSWORD: ${LOGIN_LOAD_PASSWORD:?Set a synthetic test password}
+    volumes:
+      - ./backend-core/scripts/load_login.py:/load/load_login.py:ro
+    depends_on:
+      core: {condition: service_healthy}
+networks:
+  benchmark: {internal: true}
