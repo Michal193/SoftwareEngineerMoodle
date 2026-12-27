@@ -5,11 +5,14 @@ import { useEffect, useRef } from 'react'
 // Screens that are NOT open to every signed-in role. A screen missing here is open to all roles.
 export const SCREEN_ROLES = {
   grades: ['student'],
+  'approved-feedback': ['student'],
+  'feedback-review': ['lecturer', 'teaching_assistant'],
   summary: ['student'],
   'saved-summaries': ['student'],
   practice: ['student'],
   suggestions: ['student'],
   'student-tasks': ['student'],
+  'initial-review': ['lecturer', 'teaching_assistant'],
 }
 
 export function Forbidden403({ onHome }) {

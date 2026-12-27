@@ -29,12 +29,12 @@ begin
   insert into public.assignments (id, course_id, title, instructions, due_date)
   values (test_assignment, test_course, 'Submission test', 'Test instructions', now() + interval '1 day');
 
-  valid_path := 'submissions/' || test_course || '/' || test_assignment || '/' || student || '/valid.pdf';
-  duplicate_path := 'submissions/' || test_course || '/' || test_assignment || '/' || student || '/duplicate.pdf';
+  valid_path := test_course || '/' || test_assignment || '/' || student || '/valid.pdf';
+  duplicate_path := test_course || '/' || test_assignment || '/' || student || '/duplicate.pdf';
   insert into storage.objects (bucket_id, name, metadata)
   values
-    ('assignment-submissions', valid_path, jsonb_build_object('size', 8, 'mimetype', 'application/pdf')),
-    ('assignment-submissions', duplicate_path, jsonb_build_object('size', 8, 'mimetype', 'application/pdf'));
+    ('submissions', valid_path, jsonb_build_object('size', 8, 'mimetype', 'application/pdf')),
+    ('submissions', duplicate_path, jsonb_build_object('size', 8, 'mimetype', 'application/pdf'));
 
   perform set_config(
     'request.jwt.claims',
@@ -65,7 +65,8 @@ begin
     first_submission, test_course, test_assignment, student::text,
     'valid.pdf', valid_path, 8, 'application/pdf'
   );
-  if result.file_size_bytes <> 8 or result.content_type <> 'application/pdf' then
+  if result.file_size_bytes <> 8 or result.content_type <> 'application/pdf'
+     or length(btrim(result.student_name)) = 0 then
     raise exception 'Stored metadata did not match the Storage object';
   end if;
 

@@ -9,8 +9,9 @@ from app.data import supabase_client
 from app.services import authorization_service
 
 MATERIALS_BUCKET = "course-materials"
-SUBMISSIONS_BUCKET = "assignment-submissions"
+SUBMISSIONS_BUCKET = "submissions"
 MATERIAL_DOWNLOAD_TTL_SECONDS = 300
+SUBMISSION_FILE_URL_TTL_SECONDS = 300
 
 
 class TopicNotFound(Exception):
@@ -34,6 +35,18 @@ class StudentNotEnrolled(Exception):
 
 
 class InvalidAssignment(Exception):
+    pass
+
+
+class NotCourseMember(Exception):
+    pass
+
+
+class InvalidSubmissionQuery(Exception):
+    pass
+
+
+class InvalidSubmissionStoragePath(Exception):
     pass
 
 
@@ -64,8 +77,161 @@ def _require_lecturer_course_access(
     if authorization_service.verify_lecturer_course_access(
         lecturer.lecturer_id,
         course_id,
+        lecturer.access_token,
     ) is not True:
         raise authorization_service.LecturerNotAuthorized
+
+
+def _validate_submission_storage_path(storage_path: object) -> str:
+    if (
+        not isinstance(storage_path, str)
+        or not storage_path
+        or storage_path != storage_path.strip()
+        or storage_path.startswith("/")
+        or "\\" in storage_path
+        or any(segment in ("", ".", "..") for segment in storage_path.split("/"))
+        or storage_path.split("/")[0] == "submissions"
+    ):
+        raise InvalidSubmissionStoragePath
+    return storage_path
+
+
+def get_assignment_submissions(
+    course_id: str,
+    assignment_id: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> list[dict]:
+    if not isinstance(course_id, str) or not course_id.strip():
+        raise InvalidSubmissionQuery("course_id must not be blank")
+    if not isinstance(assignment_id, str) or not assignment_id.strip():
+        raise InvalidSubmissionQuery("assignment_id must not be blank")
+
+    course_id = course_id.strip()
+    assignment_id = assignment_id.strip()
+    _require_lecturer_course_access(course_id, lecturer)
+
+    rows = supabase_client.get_submissions(course_id, assignment_id, lecturer.access_token)
+    submissions = []
+    for row in rows:
+        if row.get("course_id") != course_id or row.get("assignment_id") != assignment_id:
+            raise supabase_client.SupabaseResponseError(
+                "Supabase returned a submission outside the requested course and assignment"
+            )
+
+        submission_id = row.get("id")
+        student_id = row.get("student_id")
+        student_name = row.get("student_name")
+        submitted_at = row.get("submitted_at")
+        if (
+            not isinstance(submission_id, str)
+            or not submission_id.strip()
+            or not isinstance(student_id, str)
+            or not student_id.strip()
+            or not isinstance(student_name, str)
+            or not student_name.strip()
+            or not isinstance(submitted_at, (str, datetime))
+        ):
+            raise supabase_client.SupabaseResponseError(
+                "Supabase returned an incomplete submission"
+            )
+        try:
+            submitted_at_value = (
+                datetime.fromisoformat(submitted_at.replace("Z", "+00:00"))
+                if isinstance(submitted_at, str)
+                else submitted_at
+            )
+        except ValueError as exc:
+            raise supabase_client.SupabaseResponseError(
+                "Supabase returned an invalid submission timestamp"
+            ) from exc
+        if submitted_at_value.tzinfo is None or submitted_at_value.utcoffset() is None:
+            raise supabase_client.SupabaseResponseError(
+                "Supabase returned a submission timestamp without a timezone"
+            )
+
+        storage_path = row.get("storage_path")
+        file_url = None
+        if storage_path:
+            storage_path = _validate_submission_storage_path(storage_path)
+            file_url = supabase_client.create_signed_submission_url(
+                storage_path,
+                SUBMISSION_FILE_URL_TTL_SECONDS,
+                lecturer.access_token,
+            )
+        elif row.get("file_url"):
+            raise supabase_client.SupabaseResponseError(
+                "Submission is missing a storage path for a fresh signed URL"
+            )
+
+        file_name = row.get("file_name")
+        if file_name is not None and (
+            not isinstance(file_name, str) or not file_name.strip()
+        ):
+            raise supabase_client.SupabaseResponseError(
+                "Supabase returned an invalid submission file name"
+            )
+        if storage_path and file_name is None:
+            raise supabase_client.SupabaseResponseError(
+                "Supabase returned a submission file without a name"
+            )
+
+        submissions.append(
+            {
+                "id": submission_id,
+                "assignment_id": assignment_id,
+                "course_id": course_id,
+                "student_id": student_id,
+                "student_name": student_name,
+                "file_name": file_name,
+                "submitted_at": submitted_at_value,
+                "file_url": file_url,
+            }
+        )
+    return submissions
+
+
+def create_submission_download(
+    submission_id: str,
+    reader: authorization_service.LecturerPrincipal | authorization_service.StudentPrincipal,
+) -> dict:
+    if not isinstance(submission_id, str) or not submission_id.strip():
+        raise InvalidSubmissionQuery("submission_id must not be blank")
+
+    submission = supabase_client.get_submission(submission_id.strip(), reader.access_token)
+    if submission is None:
+        raise SubmissionNotFound
+
+    course_id = submission.get("course_id")
+    if not isinstance(course_id, str) or not course_id.strip():
+        raise supabase_client.SupabaseResponseError(
+            "Supabase returned a submission without a course"
+        )
+    if isinstance(reader, authorization_service.StudentPrincipal):
+        if submission.get("student_id") != reader.student_id:
+            raise SubmissionNotFound
+        if authorization_service.verify_student_enrollment(reader, course_id) is not True:
+            raise StudentNotEnrolled
+    else:
+        _require_lecturer_course_access(course_id, reader)
+
+    storage_path = _validate_submission_storage_path(submission.get("storage_path"))
+    file_name = submission.get("file_name")
+    if not isinstance(file_name, str) or not file_name.strip():
+        raise supabase_client.SupabaseResponseError(
+            "Supabase returned a submission without a file name"
+        )
+
+    expires_in = SUBMISSION_FILE_URL_TTL_SECONDS
+    download_url = supabase_client.create_signed_submission_url(
+        storage_path,
+        expires_in,
+        reader.access_token,
+    )
+    return {
+        "download_url": download_url,
+        "file_name": file_name,
+        "expires_in": expires_in,
+    }
 
 
 def create_topic(
@@ -84,7 +250,9 @@ def create_topic(
             "course_id": f"eq.{course_id}",
         }
     )
-    existing_topics = supabase_client.select("topics", existing_topics_query)
+    existing_topics = supabase_client.select(
+        "topics", existing_topics_query, access_token=lecturer.access_token
+    )
     normalized_title = title.casefold()
     if any(
         str(topic.get("title", "")).strip().casefold() == normalized_title
@@ -95,13 +263,37 @@ def create_topic(
     rows = supabase_client.insert(
         "topics",
         {"course_id": course_id, "title": title},
+        access_token=lecturer.access_token,
     )
     if not rows:
         raise RuntimeError("Supabase did not return the created topic")
     return rows[0]
 
 
-def list_topics(course_id: str) -> list[dict]:
+def list_my_courses(user: authorization_service.UserPrincipal) -> list[dict]:
+    """The user's courses, each with her role in that course."""
+    rows = supabase_client.select_as_user("course_catalog", user.access_token, {
+        "select": "id,title,course_memberships!inner(role)",
+        "course_memberships.user_id": f"eq.{user.user_id}",
+        "order": "title.asc,id.asc",
+        "limit": 200,
+    })
+    try:
+        return [
+            {"id": row["id"], "title": row["title"], "role": row["course_memberships"][0]["role"]}
+            for row in rows
+        ]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise supabase_client.SupabaseResponseError("Invalid course data") from exc
+
+
+def _require_course_membership(course_id: str, user: authorization_service.UserPrincipal) -> None:
+    if authorization_service.verify_course_membership(user, course_id) is not True:
+        raise NotCourseMember
+
+
+def list_topics(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:
+    _require_course_membership(course_id, user)
     query = urlencode(
         {
             "select": "*",
@@ -109,10 +301,11 @@ def list_topics(course_id: str) -> list[dict]:
             "order": "created_at.asc",
         }
     )
-    return supabase_client.select("topics", query)
+    return supabase_client.select("topics", query, access_token=user.access_token)
 
 
-def list_materials(course_id: str) -> list[dict]:
+def list_materials(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:
+    _require_course_membership(course_id, user)
     query = urlencode(
         {
             "select": "*",
@@ -120,7 +313,7 @@ def list_materials(course_id: str) -> list[dict]:
             "order": "created_at.asc",
         }
     )
-    return supabase_client.select("materials", query)
+    return supabase_client.select("materials", query, access_token=user.access_token)
 
 
 def upload_material(
@@ -152,12 +345,13 @@ def upload_material(
                 "course_id": f"eq.{clean_course_id}",
             }
         )
-        if not supabase_client.select("topics", topic_query):
+        if not supabase_client.select("topics", topic_query, access_token=lecturer.access_token):
             raise TopicNotFound
 
     material_id = str(uuid4())
     extension = file_name.rsplit(".", 1)[-1].lower()
-    storage_path = f"{material_id}.{extension}"
+    # The course folder ties the file to its course. The database checks it (AB#262).
+    storage_path = f"{clean_course_id}/{material_id}.{extension}"
     supabase_client.upload_storage_object(
         MATERIALS_BUCKET,
         storage_path,
@@ -178,7 +372,7 @@ def upload_material(
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     try:
-        rows = supabase_client.insert("materials", row)
+        rows = supabase_client.insert("materials", row, access_token=lecturer.access_token)
         if not rows:
             raise RuntimeError("Supabase did not return the saved material")
     except Exception:
@@ -202,7 +396,9 @@ def assign_material_topic(
         raise ValueError("Topic ID cannot be empty")
 
     material_query = urlencode({"select": "*", "id": f"eq.{material_id}"})
-    materials = supabase_client.select("materials", material_query)
+    materials = supabase_client.select(
+        "materials", material_query, access_token=lecturer.access_token
+    )
     if not materials:
         raise MaterialNotFound
 
@@ -216,7 +412,7 @@ def assign_material_topic(
             "course_id": f"eq.{material['course_id']}",
         }
     )
-    topics = supabase_client.select("topics", topic_query)
+    topics = supabase_client.select("topics", topic_query, access_token=lecturer.access_token)
     if not topics:
         raise TopicNotFound
 
@@ -225,6 +421,7 @@ def assign_material_topic(
         "materials",
         {"topic_id": topic_id},
         update_query,
+        access_token=lecturer.access_token,
     )
     if not updated_materials:
         raise MaterialNotFound
@@ -251,6 +448,13 @@ def create_assignment(
     topic_id = assignment.get("topic_id")
     if topic_id is not None and not isinstance(topic_id, str):
         raise InvalidAssignment("topic_id must be a string")
+    topic_id = topic_id.strip() or None if topic_id else None
+    if topic_id and not supabase_client.select_as_user("topics", lecturer.access_token, {
+        "select": "id",
+        "id": f"eq.{topic_id}",
+        "course_id": f"eq.{course_id}",
+    }):
+        raise TopicNotFound
 
     row = {
         "id": str(uuid4()),
@@ -261,7 +465,16 @@ def create_assignment(
         "due_date": due_date.isoformat(),
         "created_by": lecturer.lecturer_id,
     }
-    return supabase_client.create_assignment(row)
+    return supabase_client.create_assignment(row, lecturer.access_token)
+
+
+def list_assignments(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:
+    _require_course_membership(course_id, user)
+    return supabase_client.select_as_user("assignments", user.access_token, {
+        "select": "*",
+        "course_id": f"eq.{course_id}",
+        "order": "due_date.asc,created_at.asc",
+    })
 
 
 def create_material_download(
@@ -272,7 +485,7 @@ def create_material_download(
     if authorization_service.verify_student_enrollment(student, course_id) is not True:
         raise StudentNotEnrolled
 
-    material = supabase_client.get_material(material_id, course_id)
+    material = supabase_client.get_material(material_id, course_id, student.access_token)
     if material is None:
         raise MaterialNotFound
 
@@ -356,7 +569,7 @@ def submit_assignment(
     submission_id = str(uuid4())
     extension = file_name.rsplit(".", 1)[-1].lower()
     storage_path = (
-        f"submissions/{safe_course_id}/{safe_assignment_id}/"
+        f"{safe_course_id}/{safe_assignment_id}/"
         f"{safe_student_id}/{submission_id}.{extension}"
     )
 

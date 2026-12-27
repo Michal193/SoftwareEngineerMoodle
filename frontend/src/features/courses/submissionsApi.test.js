@@ -1,78 +1,89 @@
-import { getMySubmissionReceipt, submitAssignment, SubmissionApiError } from './submissionsApi.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchAssignmentSubmissions } from './submissionsApi.js'
 
-const receipt = {
-  submission_id: 'submission-1',
-  course_id: 'course-1',
-  assignment_id: 'assignment-1',
-  file_name: 'homework.pdf',
-  file_size_bytes: 8,
-  content_type: 'application/pdf',
-  submitted_at: '2026-12-20T12:00:00Z',
-  status: 'submitted',
-}
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
-describe('submissionsApi', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn())
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('submits multipart form data with a bearer token', async () => {
-    fetch.mockResolvedValue({
+describe('fetchAssignmentSubmissions', () => {
+  it('encodes identifiers and sends a bearer token when provided', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => receipt,
+      json: async () => [],
     })
-    const file = new File(['pdf data'], 'homework.pdf', { type: 'application/pdf' })
+    vi.stubGlobal('fetch', fetchMock)
 
-    await expect(submitAssignment('course 1', 'assignment-1', file, 'student-token'))
-      .resolves.toEqual(receipt)
+    await expect(fetchAssignmentSubmissions({
+      courseId: 'course/1',
+      assignmentId: 'assignment 2',
+      accessToken: 'token-value',
+    })).resolves.toEqual([])
 
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/courses/course%201/assignments/assignment-1/submissions'),
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/courses/course%2F1/assignments/assignment%202/submissions'),
       expect.objectContaining({
-        method: 'POST',
-        headers: { Authorization: 'Bearer student-token' },
-        body: expect.any(FormData),
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: 'Bearer token-value',
+        },
       }),
     )
-    expect(fetch.mock.calls[0][1].body.get('file')).toBe(file)
-    expect(fetch.mock.calls[0][1].headers).not.toHaveProperty('Content-Type')
   })
 
-  it('fetches the current student receipt with the bearer token', async () => {
-    fetch.mockResolvedValue({
+  it('omits Authorization when no access token is provided', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => receipt,
+      json: async () => [],
     })
+    vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getMySubmissionReceipt('course-1', 'assignment-1', 'student-token'))
-      .resolves.toEqual(receipt)
+    await fetchAssignmentSubmissions({ courseId: 'course-1', assignmentId: 'assignment-1' })
 
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/submissions/me'),
-      {
-        method: 'GET',
-        headers: { Authorization: 'Bearer student-token' },
-      },
-    )
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ Accept: 'application/json' })
   })
 
-  it('preserves the HTTP status when the server rejects a request', async () => {
-    fetch.mockResolvedValue({
+  it.each([
+    [401, 'נדרשת התחברות'],
+    [403, 'אין לך הרשאה'],
+    [422, 'פרטי הקורס או המטלה אינם תקינים'],
+    [502, 'אירעה שגיאה בקבלת נתוני ההגשות'],
+    [503, 'שירות ההרשאות או ההגשות אינו זמין'],
+  ])('maps HTTP %s to a Hebrew error', async (status, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: false,
-      status: 413,
-      json: async () => ({ detail: 'Too large' }),
-    })
+      status,
+      json: async () => ({ detail: 'invalid input' }),
+    }))
 
-    await expect(getMySubmissionReceipt('course-1', 'assignment-1', 'student-token'))
-      .rejects.toMatchObject({
-        name: 'SubmissionApiError',
-        status: 413,
-        message: 'Too large',
-      })
-    expect(SubmissionApiError).toBeDefined()
+    await expect(fetchAssignmentSubmissions({
+      courseId: 'course-1',
+      assignmentId: 'assignment-1',
+    })).rejects.toThrow(message)
+  })
+
+  it('includes backend validation details for HTTP 422', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({ detail: [{ msg: 'field required' }] }),
+    }))
+
+    await expect(fetchAssignmentSubmissions({
+      courseId: '',
+      assignmentId: 'assignment-1',
+    })).rejects.toThrow('field required')
+  })
+
+  it('rejects malformed success payloads', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: 'submission-1' }],
+    }))
+
+    await expect(fetchAssignmentSubmissions({
+      courseId: 'course-1',
+      assignmentId: 'assignment-1',
+    })).rejects.toThrow('התקבלה תשובה לא תקינה')
   })
 })

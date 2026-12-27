@@ -1,62 +1,72 @@
 import { SERVICES } from '../../api.js'
 
-export class SubmissionApiError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.name = 'SubmissionApiError'
-    this.status = status
-  }
+const errorMessages = {
+  401: 'נדרשת התחברות כדי לצפות בהגשות.',
+  403: 'אין לך הרשאה לצפות בהגשות של מטלה זו.',
+  422: 'פרטי הקורס או המטלה אינם תקינים.',
+  502: 'אירעה שגיאה בקבלת נתוני ההגשות.',
+  503: 'שירות ההרשאות או ההגשות אינו זמין כרגע.',
 }
 
-async function responseBody(response) {
-  try {
-    return await response.json()
-  } catch {
-    return null
-  }
+function isSubmission(value) {
+  return value !== null
+    && typeof value === 'object'
+    && typeof value.id === 'string'
+    && typeof value.assignment_id === 'string'
+    && typeof value.course_id === 'string'
+    && typeof value.student_id === 'string'
+    && typeof value.student_name === 'string'
+    && (value.file_name === null || typeof value.file_name === 'string')
+    && typeof value.submitted_at === 'string'
+    && !Number.isNaN(Date.parse(value.submitted_at))
+    && (value.file_url === null || typeof value.file_url === 'string')
 }
 
-async function requestSubmission(url, options) {
+function validationDetails(detail) {
+  if (typeof detail === 'string' && detail.trim()) return ` ${detail}`
+  if (!Array.isArray(detail)) return ''
+
+  const messages = detail
+    .map(item => {
+      if (typeof item === 'string') return item
+      if (item && typeof item.msg === 'string') return item.msg
+      return ''
+    })
+    .filter(Boolean)
+
+  return messages.length ? ` ${messages.join(' ')}` : ''
+}
+
+export async function fetchAssignmentSubmissions({ courseId, assignmentId, accessToken }) {
+  const headers = { Accept: 'application/json' }
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+
   let response
   try {
-    response = await fetch(url, options)
+    response = await fetch(
+      `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}/submissions`,
+      { method: 'GET', headers },
+    )
   } catch {
-    throw new SubmissionApiError(0, 'לא ניתן להתחבר לשירות המטלות. נסו שוב.')
+    throw new Error('לא ניתן להתחבר לשירות ההגשות. נסו שוב מאוחר יותר.')
   }
 
-  const body = await responseBody(response)
+  let body
+  try {
+    body = await response.json()
+  } catch {
+    body = null
+  }
+
   if (!response.ok) {
-    const message = typeof body?.detail === 'string'
-      ? body.detail
-      : `הבקשה נכשלה (שגיאה ${response.status}).`
-    throw new SubmissionApiError(response.status, message)
+    const message = errorMessages[response.status] || 'אירעה שגיאה בטעינת ההגשות.'
+    const details = response.status === 422 ? validationDetails(body?.detail) : ''
+    throw new Error(`${message}${details}`)
   }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new SubmissionApiError(502, 'השרת החזיר אישור הגשה לא תקין.')
+
+  if (!Array.isArray(body) || !body.every(isSubmission)) {
+    throw new Error('התקבלה תשובה לא תקינה משירות ההגשות.')
   }
+
   return body
-}
-
-export function submitAssignment(courseId, assignmentId, file, accessToken) {
-  const formData = new FormData()
-  formData.append('file', file)
-
-  return requestSubmission(
-    `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}/submissions`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}` },
-      body: formData,
-    },
-  )
-}
-
-export function getMySubmissionReceipt(courseId, assignmentId, accessToken) {
-  return requestSubmission(
-    `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(assignmentId)}/submissions/me`,
-    {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    },
-  )
 }

@@ -25,7 +25,7 @@ def test_material_text_requires_enrollment_before_touching_storage(monkeypatch, 
         assert params["user_id"] == f"eq.{STUDENT}"
         return [{"course_id": COURSE}] if enrolled else []
 
-    def get_material(material_id, course_id):
+    def get_material(material_id, course_id, access_token):
         calls.append(("metadata", material_id, course_id))
         return {"file_name": "lesson.txt", "storage_path": "lesson.txt"}
 

@@ -1,21 +1,13 @@
--- US 58 / AB#58: assignment submissions.
--- Core-owned identity tables and the US 56 assignments table are intentionally
--- not hard foreign-key dependencies, so this migration can run before either merge.
+-- US 58 / AB#58: students submit assignments. Safe to re-run.
+-- DEPENDS ON 007_team1_assignments.sql, 008_team1_submissions.sql (creates the table and the
+-- bucket) and 202612200001_team1_submissions_access.sql (who may read). Run them first.
 begin;
 
-create table if not exists public.submissions (
-  id text primary key,
-  course_id text not null,
-  assignment_id text not null,
-  student_id text not null,
-  file_name text not null,
-  storage_path text not null,
-  file_size_bytes bigint not null,
-  content_type text not null,
-  submitted_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  status text not null default 'submitted'
-);
+alter table public.submissions
+  add column if not exists file_size_bytes bigint,
+  add column if not exists content_type text,
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists status text not null default 'submitted';
 
 do $$
 begin
@@ -41,11 +33,6 @@ alter table public.submissions enable row level security;
 revoke all on table public.submissions from public, anon, authenticated;
 grant select on table public.submissions to authenticated;
 grant insert, update on table public.submissions to service_role;
-
-drop policy if exists submissions_read_own on public.submissions;
-create policy submissions_read_own
-  on public.submissions for select to authenticated
-  using (auth.uid()::text = student_id);
 
 drop policy if exists submissions_service_insert on public.submissions;
 create policy submissions_service_insert
@@ -124,7 +111,7 @@ begin
   end if;
 
   expected_storage_prefix :=
-    'submissions/' || p_course_id || '/' || p_assignment_id || '/' || p_student_id || '/';
+    p_course_id || '/' || p_assignment_id || '/' || p_student_id || '/';
   if left(p_storage_path, length(expected_storage_prefix)) <> expected_storage_prefix then
     raise exception 'Uploaded object does not match the submission'
       using errcode = '42501';
@@ -133,7 +120,7 @@ begin
   select metadata ->> 'size', metadata ->> 'mimetype'
     into storage_file_size, storage_content_type
   from storage.objects
-  where bucket_id = 'assignment-submissions'
+  where bucket_id = 'submissions'
     and name = p_storage_path;
   if not found
     or storage_file_size is null
@@ -155,11 +142,12 @@ begin
 
   insert into public.submissions (
     id, course_id, assignment_id, student_id, file_name,
-    storage_path, file_size_bytes, content_type
+    storage_path, file_size_bytes, content_type, student_name
   )
   values (
     p_id, p_course_id, p_assignment_id, p_student_id, p_file_name,
-    p_storage_path, verified_file_size_bytes, storage_content_type
+    p_storage_path, verified_file_size_bytes, storage_content_type,
+    (select first_name || ' ' || last_name from public.profiles where id = auth.uid())
   )
   on conflict on constraint submissions_one_per_student_assignment do nothing
   returning * into created_submission;
@@ -184,10 +172,10 @@ insert into storage.buckets (
   id, name, public, file_size_limit, allowed_mime_types
 )
 values (
-  'assignment-submissions',
-  'assignment-submissions',
+  'submissions',
+  'submissions',
   false,
-  26214400,
+  5242880,
   array[
     'application/pdf',
     'application/msword',
@@ -213,8 +201,18 @@ create policy "assignment submissions uploader insert"
   for insert
   to authenticated
   with check (
-    bucket_id = 'assignment-submissions'
-    and name like 'submissions/%'
+    bucket_id = 'submissions'
+    and (auth.jwt() -> 'app_metadata' ->> 'storage_role') = 'course_materials_uploader'
+  );
+
+-- Supabase Storage deletes only files that the user can also read (cleanup after a failed save).
+drop policy if exists "assignment submissions uploader read" on storage.objects;
+create policy "assignment submissions uploader read"
+  on storage.objects
+  for select
+  to authenticated
+  using (
+    bucket_id = 'submissions'
     and (auth.jwt() -> 'app_metadata' ->> 'storage_role') = 'course_materials_uploader'
   );
 
@@ -224,8 +222,7 @@ create policy "assignment submissions uploader cleanup"
   for delete
   to authenticated
   using (
-    bucket_id = 'assignment-submissions'
-    and name like 'submissions/%'
+    bucket_id = 'submissions'
     and (auth.jwt() -> 'app_metadata' ->> 'storage_role') = 'course_materials_uploader'
   );
 

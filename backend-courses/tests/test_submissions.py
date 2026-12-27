@@ -1,421 +1,585 @@
-from uuid import UUID
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api import routes
+from app.api.routes import get_current_lecturer, get_current_submission_reader
 from app.data import supabase_client
 from app.main import app
 from app.services import authorization_service
-
-COURSE_ID = "course-1"
-ASSIGNMENT_ID = "assignment-1"
-STUDENT_ID = "student-1"
-STUDENT_TOKEN = "student-token"
 
 
 @pytest.fixture
 def authorized_client():
     app.dependency_overrides.clear()
-    student = authorization_service.StudentPrincipal(STUDENT_ID, STUDENT_TOKEN)
-    app.dependency_overrides[routes.get_current_student] = lambda: student
+    lecturer = authorization_service.LecturerPrincipal(
+        lecturer_id="lecturer-1",
+        access_token="lecturer-token",
+    )
+    app.dependency_overrides[get_current_lecturer] = lambda: lecturer
+    app.dependency_overrides[get_current_submission_reader] = lambda: lecturer
     yield TestClient(app)
     app.dependency_overrides.clear()
 
 
-def install_submission_mocks(monkeypatch, assignment=None, save_error=None, storage_error=None):
-    calls = []
-    saved = {
+def submission_record(**overrides):
+    row = {
         "id": "submission-1",
-        "course_id": COURSE_ID,
-        "assignment_id": ASSIGNMENT_ID,
-        "student_id": STUDENT_ID,
-        "file_name": "homework.pdf",
-        "storage_path": "submissions/course-1/assignment-1/student-1/submission-1.pdf",
-        "file_size_bytes": 8,
-        "content_type": "application/pdf",
-        "submitted_at": "2026-12-20T12:00:00Z",
-        "status": "submitted",
+        "assignment_id": "assignment-1",
+        "course_id": "course-1",
+        "student_id": "student-1",
+        "student_name": "A Student",
+        "file_name": "work.pdf",
+        "storage_path": "course-1/assignment-1/work.pdf",
+        "file_url": None,
+        "submitted_at": "2026-12-15T10:30:00Z",
     }
-
-    def get_assignment(assignment_id, course_id, access_token):
-        calls.append(("assignment", assignment_id, course_id, access_token))
-        return assignment if assignment is not None else {
-            "id": ASSIGNMENT_ID,
-            "course_id": COURSE_ID,
-        }
-
-    def upload_storage_object(bucket, path, content, content_type):
-        calls.append(("upload", bucket, path, content, content_type))
-        if storage_error:
-            raise storage_error
-
-    def create_submission(row, access_token):
-        calls.append(("create", row, access_token))
-        if save_error:
-            raise save_error
-        return {**saved, **row}
-
-    def delete_storage_object(bucket, path):
-        calls.append(("delete", bucket, path))
-
-    monkeypatch.setattr(authorization_service, "verify_student_enrollment", lambda *_: True)
-    monkeypatch.setattr(supabase_client, "get_assignment", get_assignment)
-    monkeypatch.setattr(supabase_client, "upload_storage_object", upload_storage_object)
-    monkeypatch.setattr(supabase_client, "create_submission", create_submission)
-    monkeypatch.setattr(supabase_client, "delete_storage_object", delete_storage_object)
-    return calls, saved
+    row.update(overrides)
+    return row
 
 
-def post_submission(client, content=b"%PDF-1.7", filename="homework.pdf", content_type="application/pdf"):
-    return client.post(
-        f"/api/courses/{COURSE_ID}/assignments/{ASSIGNMENT_ID}/submissions",
-        files={"file": (filename, content, content_type)},
-    )
-
-
-def test_submission_happy_path_returns_receipt_and_saves_private_storage_path(
+def test_lecturer_retrieves_assignment_submissions_with_signed_file_link(
     authorized_client, monkeypatch
 ):
-    calls, _ = install_submission_mocks(monkeypatch)
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 201
-    assert response.json() == {
-        "submission_id": calls[2][1]["id"],
-        "course_id": COURSE_ID,
-        "assignment_id": ASSIGNMENT_ID,
-        "file_name": "homework.pdf",
-        "file_size_bytes": len(b"%PDF-1.7"),
-        "content_type": "application/pdf",
-        "submitted_at": "2026-12-20T12:00:00Z",
-        "status": "submitted",
-    }
-    upload = calls[1]
-    assert upload[0:2] == ("upload", "assignment-submissions")
-    assert upload[2].startswith(
-        f"submissions/{COURSE_ID}/{ASSIGNMENT_ID}/{STUDENT_ID}/"
+    calls = []
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_lecturer_course_access",
+        lambda lecturer_id, course_id, access_token: calls.append(("access", lecturer_id, course_id)) or True,
     )
-    assert str(UUID(upload[2].rsplit("/", 1)[-1].removesuffix(".pdf")))
-    assert calls[2][0] == "create"
-    assert calls[2][1]["storage_path"] == upload[2]
-    assert calls[2][2] == STUDENT_TOKEN
-
-
-def test_unauthenticated_submission_returns_401():
-    app.dependency_overrides.clear()
-
-    response = post_submission(TestClient(app))
-
-    assert response.status_code == 401
-
-
-def test_authentication_provider_unavailable_returns_503(monkeypatch):
-    app.dependency_overrides.clear()
-    monkeypatch.setenv("SUPABASE_URL", "")
-    monkeypatch.setenv("SUPABASE_KEY", "")
-
-    response = TestClient(app).post(
-        f"/api/courses/{COURSE_ID}/assignments/{ASSIGNMENT_ID}/submissions",
-        files={"file": ("homework.pdf", b"%PDF-1.7", "application/pdf")},
-        headers={"Authorization": "Bearer student-token"},
-    )
-
-    assert response.status_code == 503
-
-
-def test_unenrolled_student_returns_403_before_assignment_lookup(
-    authorized_client, monkeypatch
-):
-    calls, _ = install_submission_mocks(monkeypatch)
-    monkeypatch.setattr(authorization_service, "verify_student_enrollment", lambda *_: False)
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 403
-    assert not any(call[0] in {"assignment", "upload", "create"} for call in calls)
-
-
-def test_enrollment_provider_unavailable_returns_503(
-    authorized_client, monkeypatch
-):
-    calls, _ = install_submission_mocks(monkeypatch)
-
-    def enrollment_unavailable(*_):
-        raise authorization_service.EnrollmentAuthorizationUnavailable
-
-    monkeypatch.setattr(authorization_service, "verify_student_enrollment", enrollment_unavailable)
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 503
-    assert not any(call[0] in {"assignment", "upload", "create"} for call in calls)
-
-
-def test_missing_assignment_returns_404_without_upload(authorized_client, monkeypatch):
-    calls, _ = install_submission_mocks(monkeypatch, assignment=None)
     monkeypatch.setattr(
         supabase_client,
-        "get_assignment",
-        lambda *args: calls.append(("assignment-missing", *args)) or None,
+        "get_submissions",
+        lambda course_id, assignment_id, access_token: (
+            calls.append(("query", course_id, assignment_id, access_token))
+            or [submission_record()]
+        ),
     )
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 404
-    assert not any(call[0] == "upload" for call in calls)
-
-
-def test_unmerged_assignments_schema_returns_503(authorized_client, monkeypatch):
-    calls, _ = install_submission_mocks(monkeypatch)
-
-    def assignments_unavailable(*_):
-        raise supabase_client.SupabaseDependencyUnavailable
-
-    monkeypatch.setattr(supabase_client, "get_assignment", assignments_unavailable)
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 503
-    assert not any(call[0] in {"upload", "create"} for call in calls)
-
-
-def test_empty_file_returns_400_without_upload(authorized_client, monkeypatch):
-    calls, _ = install_submission_mocks(monkeypatch)
-
-    response = post_submission(authorized_client, content=b"")
-
-    assert response.status_code == 400
-    assert not any(call[0] == "upload" for call in calls)
-
-
-@pytest.mark.parametrize(
-    ("filename", "content_type"),
-    [
-        ("homework.exe", "application/octet-stream"),
-        ("homework.pdf", "text/plain"),
-    ],
-)
-def test_unsupported_or_mismatched_format_returns_400(
-    authorized_client, monkeypatch, filename, content_type
-):
-    calls, _ = install_submission_mocks(monkeypatch)
-
-    response = post_submission(
-        authorized_client,
-        filename=filename,
-        content_type=content_type,
-    )
-
-    assert response.status_code == 400
-    assert not any(call[0] == "upload" for call in calls)
-
-
-def test_oversized_file_returns_413_without_upload(authorized_client, monkeypatch):
-    calls, _ = install_submission_mocks(monkeypatch)
-    monkeypatch.setattr(routes, "MAX_FILE_SIZE", 4)
-
-    response = post_submission(authorized_client, content=b"12345")
-
-    assert response.status_code == 413
-    assert not any(call[0] == "upload" for call in calls)
-
-
-def test_storage_configuration_unavailable_returns_503(authorized_client, monkeypatch):
-    calls, _ = install_submission_mocks(
-        monkeypatch,
-        storage_error=supabase_client.SupabaseNotConfigured("storage is not configured"),
-    )
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 503
-    assert not any(call[0] == "create" for call in calls)
-
-
-def test_database_failure_cleans_up_uploaded_object(authorized_client, monkeypatch):
-    error = httpx.ConnectError(
-        "database unavailable",
-        request=httpx.Request("POST", "https://supabase.example/rest/v1/rpc/create_assignment_submission"),
-    )
-    calls, _ = install_submission_mocks(monkeypatch, save_error=error)
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 502
-    upload = next(call for call in calls if call[0] == "upload")
-    cleanup = next(call for call in calls if call[0] == "delete")
-    assert cleanup == ("delete", "assignment-submissions", upload[2])
-
-
-def test_duplicate_submission_returns_409_and_cleans_up_new_upload(
-    authorized_client, monkeypatch
-):
-    calls, _ = install_submission_mocks(
-        monkeypatch,
-        save_error=supabase_client.SubmissionAlreadyExists(),
-    )
-
-    response = post_submission(authorized_client)
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == "You have already submitted this assignment"
-    upload = next(call for call in calls if call[0] == "upload")
-    assert ("delete", "assignment-submissions", upload[2]) in calls
-
-
-def test_submission_read_is_filtered_to_authenticated_student(
-    authorized_client, monkeypatch
-):
-    calls, saved = install_submission_mocks(monkeypatch)
     monkeypatch.setattr(
         supabase_client,
-        "get_student_submission",
-        lambda course_id, assignment_id, student_id, token: (
-            calls.append(("read", course_id, assignment_id, student_id, token))
-            or {**saved, "student_id": student_id}
+        "create_signed_submission_url",
+        lambda storage_path, expires_in, access_token: (
+            calls.append(("sign", storage_path, expires_in, access_token))
+            or "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed"
         ),
     )
 
     response = authorized_client.get(
-        f"/api/courses/{COURSE_ID}/assignments/{ASSIGNMENT_ID}/submissions/me"
+        "/api/courses/course-1/assignments/assignment-1/submissions",
     )
 
     assert response.status_code == 200
-    assert response.json()["submission_id"] == saved["id"]
-    assert ("read", COURSE_ID, ASSIGNMENT_ID, STUDENT_ID, STUDENT_TOKEN) in calls
-    assert "student_id" not in response.json()
-
-
-def test_submission_query_adapter_filters_by_all_ownership_ids(monkeypatch):
-    captured = []
-    monkeypatch.setattr(
-        supabase_client,
-        "select_as_user",
-        lambda table, token, params: captured.append((table, token, params)) or [],
-    )
-
-    result = supabase_client.get_student_submission(
-        COURSE_ID,
-        ASSIGNMENT_ID,
-        STUDENT_ID,
-        STUDENT_TOKEN,
-    )
-
-    assert result is None
-    assert captured == [
-        (
-            "submissions",
-            STUDENT_TOKEN,
-            {
-                "select": (
-                    "id,course_id,assignment_id,student_id,file_name,"
-                    "file_size_bytes,content_type,submitted_at,status"
-                ),
-                "course_id": f"eq.{COURSE_ID}",
-                "assignment_id": f"eq.{ASSIGNMENT_ID}",
-                "student_id": f"eq.{STUDENT_ID}",
-                "order": "submitted_at.desc",
-                "limit": "1",
-            },
-        )
-    ]
-
-
-def test_assignment_lookup_is_scoped_to_assignment_and_course(monkeypatch):
-    captured = []
-    monkeypatch.setattr(
-        supabase_client,
-        "select_as_user",
-        lambda table, token, params: captured.append((table, token, params)) or [],
-    )
-
-    assert supabase_client.get_assignment(
-        ASSIGNMENT_ID,
-        COURSE_ID,
-        STUDENT_TOKEN,
-    ) is None
-    assert captured == [
-        (
-            "assignments",
-            STUDENT_TOKEN,
-            {
-                "select": "id,course_id",
-                "id": f"eq.{ASSIGNMENT_ID}",
-                "course_id": f"eq.{COURSE_ID}",
-                "limit": "1",
-            },
-        )
-    ]
-
-
-def test_submission_rpc_forwards_student_jwt(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supabase.example")
-    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
-    calls = []
-    row = {
+    assert response.json() == [{
         "id": "submission-1",
-        "course_id": COURSE_ID,
-        "assignment_id": ASSIGNMENT_ID,
-        "student_id": STUDENT_ID,
-        "file_name": "homework.pdf",
-        "storage_path": "submissions/course-1/assignment-1/student-1/file.pdf",
-        "file_size_bytes": 8,
-        "content_type": "application/pdf",
-        "submitted_at": "2026-12-20T12:00:00Z",
-        "status": "submitted",
+        "assignment_id": "assignment-1",
+        "course_id": "course-1",
+        "student_id": "student-1",
+        "student_name": "A Student",
+        "file_name": "work.pdf",
+        "submitted_at": "2026-12-15T10:30:00Z",
+        "file_url": "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed",
+    }]
+    assert calls == [
+        ("access", "lecturer-1", "course-1"),
+        ("query", "course-1", "assignment-1", "lecturer-token"),
+        ("sign", "course-1/assignment-1/work.pdf", 300, "lecturer-token"),
+    ]
+
+
+def test_no_submissions_returns_empty_list(authorized_client, monkeypatch):
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    monkeypatch.setattr(supabase_client, "get_submissions", lambda *_: [])
+
+    response = authorized_client.get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_ai_submission_download_returns_short_lived_signed_url(
+    authorized_client, monkeypatch
+):
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submission",
+        lambda submission_id, access_token: (
+            calls.append(("lookup", submission_id, access_token))
+            or submission_record()
+        ),
+    )
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_lecturer_course_access",
+        lambda lecturer_id, course_id, access_token: (
+            calls.append(("access", lecturer_id, course_id, access_token)) or True
+        ),
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda storage_path, expires_in, access_token: (
+            calls.append(("sign", storage_path, expires_in, access_token))
+            or "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed"
+        ),
+    )
+
+    response = authorized_client.get("/api/courses/submissions/submission-1/download")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "download_url": "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed",
+        "file_name": "work.pdf",
+        "expires_in": 300,
     }
+    assert calls == [
+        ("lookup", "submission-1", "lecturer-token"),
+        ("access", "lecturer-1", "course-1", "lecturer-token"),
+        ("sign", "course-1/assignment-1/work.pdf", 300, "lecturer-token"),
+    ]
+
+
+def test_ai_submission_download_hides_missing_submission(
+    authorized_client, monkeypatch
+):
+    monkeypatch.setattr(supabase_client, "get_submission", lambda *_: None)
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda *_: pytest.fail("must not sign a URL for a missing submission"),
+    )
+
+    response = authorized_client.get("/api/courses/submissions/missing/download")
+
+    assert response.status_code == 404
+
+
+def test_ai_submission_download_rejects_non_course_lecturer(
+    authorized_client, monkeypatch
+):
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submission",
+        lambda *_: submission_record(),
+    )
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_lecturer_course_access",
+        lambda *_: False,
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda *_: pytest.fail("must not sign a URL for an unauthorized lecturer"),
+    )
+
+    response = authorized_client.get("/api/courses/submissions/submission-1/download")
+
+    assert response.status_code == 403
+
+
+def test_ai_submission_download_allows_student_to_read_own_submission(
+    authorized_client, monkeypatch
+):
+    student = authorization_service.StudentPrincipal("student-1", "student-token")
+    app.dependency_overrides[get_current_submission_reader] = lambda: student
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submission",
+        lambda *_: submission_record(),
+    )
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_student_enrollment",
+        lambda user, course_id: user.student_id == "student-1" and course_id == "course-1",
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda storage_path, expires_in, access_token: (
+            "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed"
+        ),
+    )
+
+    response = authorized_client.get("/api/courses/submissions/submission-1/download")
+
+    assert response.status_code == 200
+    assert response.json()["expires_in"] == 300
+
+
+def test_ai_submission_download_does_not_allow_student_to_read_another_submission(
+    authorized_client, monkeypatch
+):
+    app.dependency_overrides[get_current_submission_reader] = lambda: (
+        authorization_service.StudentPrincipal("student-2", "student-token")
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submission",
+        lambda *_: submission_record(),
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda *_: pytest.fail("must not sign another student's submission"),
+    )
+
+    response = authorized_client.get("/api/courses/submissions/submission-1/download")
+
+    assert response.status_code == 404
+
+
+def test_ai_submission_download_rejects_invalid_storage_path(
+    authorized_client, monkeypatch
+):
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submission",
+        lambda *_: submission_record(storage_path="../private.pdf"),
+    )
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda *_: pytest.fail("must not sign an unsafe storage path"),
+    )
+
+    response = authorized_client.get("/api/courses/submissions/submission-1/download")
+
+    assert response.status_code == 502
+
+
+def test_stored_non_signed_url_is_not_returned(authorized_client, monkeypatch):
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submissions",
+        lambda *_: [submission_record(storage_path=None, file_url="https://example.supabase.co/object/file")],
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "validate_submission_file_url",
+        lambda *_: pytest.fail("stored URLs must not bypass fresh URL signing"),
+    )
+
+    response = authorized_client.get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+    )
+
+    assert response.status_code == 502
+
+
+@pytest.mark.parametrize(
+    "storage_path",
+    [
+        "../private.pdf",
+        "/absolute/file.pdf",
+        "course-1\\private.pdf",
+        "course-1//file.pdf",
+        "submissions/course-1/file.pdf",
+    ],
+)
+def test_unsafe_submission_storage_path_is_rejected(
+    authorized_client, monkeypatch, storage_path
+):
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submissions",
+        lambda *_: [submission_record(storage_path=storage_path)],
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_submission_url",
+        lambda *_: pytest.fail("must not sign a URL for an unsafe storage path"),
+    )
+
+    response = authorized_client.get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+    )
+
+    assert response.status_code == 502
+
+
+@pytest.mark.parametrize("authorization", [None, "Basic abc", "Bearer", "Bearer two tokens"])
+def test_missing_or_malformed_lecturer_authentication_returns_401(authorization):
+    app.dependency_overrides.clear()
+    headers = {} if authorization is None else {"Authorization": authorization}
+
+    response = TestClient(app).get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+        headers=headers,
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_lecturer_authentication_provider_unavailable_returns_503(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
+    app.dependency_overrides.clear()
+
+    response = TestClient(app).get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+        headers={"Authorization": "Bearer lecturer-token"},
+    )
+
+    assert response.status_code == 503
+
+
+def test_non_instructor_gets_403_without_querying_submissions(authorized_client, monkeypatch):
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_lecturer_course_access",
+        lambda *_: False,
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submissions",
+        lambda *_: pytest.fail("must not query submissions for a non-instructor"),
+    )
+
+    response = authorized_client.get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+    )
+
+    assert response.status_code == 403
+
+
+def test_course_role_provider_unavailable_returns_503(authorized_client):
+    response = authorized_client.get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+    )
+
+    assert response.status_code == 503
+
+
+def test_blank_course_or_assignment_id_returns_422(authorized_client):
+    for path in (
+        "/api/courses/%20%20/assignments/assignment-1/submissions",
+        "/api/courses/course-1/assignments/%20/submissions",
+    ):
+        response = authorized_client.get(path)
+        assert response.status_code == 422
+
+
+def test_submissions_query_filters_and_orders_newest_first(monkeypatch):
+    requests = []
+
+    def fake_select(table, query, access_token=None):
+        requests.append((table, query, access_token))
+        return []
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+
+    assert supabase_client.get_submissions("course-1", "assignment-1", "lecturer-token") == []
+    table, query, access_token = requests[0]
+    assert table == "submissions"
+    assert parse_qs(query) == {
+        "select": ["*"],
+        "course_id": ["eq.course-1"],
+        "assignment_id": ["eq.assignment-1"],
+        "order": ["submitted_at.desc"],
+    }
+    assert access_token == "lecturer-token"
+
+
+def test_submission_lookup_is_scoped_and_uses_user_token(monkeypatch):
+    requests = []
+
+    def fake_select(table, query, access_token=None):
+        requests.append((table, query, access_token))
+        return []
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+
+    assert supabase_client.get_submission("submission-1", "lecturer-token") is None
+
+    table, query, access_token = requests[0]
+    assert table == "submissions"
+    assert parse_qs(query) == {
+        "select": ["*"],
+        "id": ["eq.submission-1"],
+        "limit": ["1"],
+    }
+    assert access_token == "lecturer-token"
+
+
+def test_lecturer_authentication_checks_active_course_staff_role(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "get_authenticated_user",
+        lambda token: calls.append(("identity", token)) or "lecturer-1",
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "select_as_user",
+        lambda table, token, params: (
+            calls.append((table, token, params))
+            or [{"role": "teaching_assistant", "status": "active"}]
+        ),
+    )
+
+    lecturer = authorization_service.authenticate_lecturer("Bearer lecturer-token")
+
+    assert lecturer == authorization_service.LecturerPrincipal("lecturer-1", "lecturer-token")
+    assert calls[0] == ("identity", "lecturer-token")
+    assert calls[1][0:2] == ("profiles", "lecturer-token")
+    assert calls[1][2]["id"] == "eq.lecturer-1"
+
+
+def test_student_role_cannot_authenticate_as_lecturer(monkeypatch):
+    monkeypatch.setattr(supabase_client, "get_authenticated_user", lambda _token: "student-1")
+    monkeypatch.setattr(
+        supabase_client,
+        "select_as_user",
+        lambda *_: [{"role": "student", "status": "active"}],
+    )
+
+    with pytest.raises(authorization_service.LecturerNotAuthorized):
+        authorization_service.authenticate_lecturer("Bearer student-token")
+
+
+def test_submission_reader_authentication_accepts_active_student(monkeypatch):
+    monkeypatch.setattr(supabase_client, "get_authenticated_user", lambda _token: "student-1")
+    monkeypatch.setattr(
+        supabase_client,
+        "select_as_user",
+        lambda *_: [{"role": "student", "status": "active"}],
+    )
+
+    reader = authorization_service.authenticate_submission_reader("Bearer student-token")
+
+    assert reader == authorization_service.StudentPrincipal("student-1", "student-token")
+
+
+def test_lecturer_course_access_uses_caller_token_and_staff_membership(monkeypatch):
+    requests = []
+    monkeypatch.setattr(
+        supabase_client,
+        "select_as_user",
+        lambda table, token, params: requests.append((table, token, params)) or [{}],
+    )
+
+    assert authorization_service.verify_lecturer_course_access(
+        "lecturer-1",
+        "course-1",
+        "lecturer-token",
+    )
+
+    assert requests == [
+        (
+            "course_memberships",
+            "lecturer-token",
+            {
+                "select": "course_id",
+                "course_id": "eq.course-1",
+                "user_id": "eq.lecturer-1",
+                "role": "in.(lecturer,teaching_assistant)",
+                "limit": 1,
+            },
+        )
+    ]
+
+
+def test_signed_submission_url_uses_submissions_bucket_and_encodes_path(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+    requests = []
 
     def fake_post(url, **kwargs):
-        calls.append((url, kwargs))
+        requests.append((url, kwargs))
         return httpx.Response(
             200,
-            json=row,
+            json={"signedURL": "/object/sign/submissions/course-1/work%20file.pdf?token=test"},
             request=httpx.Request("POST", url),
         )
 
-    monkeypatch.setattr(supabase_client.httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "post", fake_post)
 
-    assert supabase_client.create_submission(row, STUDENT_TOKEN) == row
-    url, options = calls[0]
-    assert url == (
-        "https://supabase.example/rest/v1/rpc/create_assignment_submission"
+    signed_url = supabase_client.create_signed_submission_url(
+        "course-1/work file.pdf",
+        300,
+        "lecturer-token",
     )
-    assert options["headers"]["apikey"] == "anon-key"
-    assert options["headers"]["Authorization"] == f"Bearer {STUDENT_TOKEN}"
-    assert options["json"]["p_student_id"] == STUDENT_ID
-    assert "service_role" not in options["headers"]["apikey"]
+
+    assert requests[0][0] == (
+        "https://example.supabase.co/storage/v1/object/sign/submissions/"
+        "course-1/work%20file.pdf"
+    )
+    assert requests[0][1]["json"] == {"expiresIn": 300}
+    assert requests[0][1]["headers"]["apikey"] == "anon-key"
+    assert requests[0][1]["headers"]["Authorization"] == "Bearer lecturer-token"
+    assert signed_url == (
+        "https://example.supabase.co/storage/v1/object/sign/submissions/"
+        "course-1/work%20file.pdf?token=test"
+    )
 
 
-def test_submission_rpc_translates_duplicate_assignment_conflict(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supabase.example")
+@pytest.mark.parametrize(
+    "signed_url",
+    [
+        "/object/public/submissions/file?token=test",
+        "/object/sign/submissions/file",
+    ],
+)
+def test_signed_submission_url_rejects_non_signed_or_unsigned_urls(
+    monkeypatch, signed_url
+):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, **kwargs: httpx.Response(
+            200,
+            json={"signedURL": signed_url},
+            request=httpx.Request("POST", url),
+        ),
+    )
+
+    with pytest.raises(supabase_client.SupabaseResponseError):
+        supabase_client.create_signed_submission_url(
+            "course-1/file.pdf",
+            300,
+            "lecturer-token",
+        )
+
+
+def test_stored_file_url_requires_configured_https_host(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_KEY", "anon-key")
 
-    def fake_post(url, **kwargs):
-        return httpx.Response(
-            409,
-            json={
-                "code": "23505",
-                "message": "Student already submitted this assignment",
-            },
-            request=httpx.Request("POST", url),
-        )
+    assert supabase_client.validate_submission_file_url(
+        "https://example.supabase.co/storage/v1/object/file"
+    ) == "https://example.supabase.co/storage/v1/object/file"
 
-    monkeypatch.setattr(supabase_client.httpx, "post", fake_post)
+    for file_url in (
+        "http://example.supabase.co/storage/file",
+        "https://other.example/file",
+        "https://user:password@example.supabase.co/file",
+    ):
+        with pytest.raises(supabase_client.SupabaseResponseError):
+            supabase_client.validate_submission_file_url(file_url)
 
-    with pytest.raises(supabase_client.SubmissionAlreadyExists):
-        supabase_client.create_submission(
-            {
-                "id": "submission-1",
-                "course_id": COURSE_ID,
-                "assignment_id": ASSIGNMENT_ID,
-                "student_id": STUDENT_ID,
-                "file_name": "homework.pdf",
-                "storage_path": "submissions/course-1/assignment-1/student-1/homework.pdf",
-                "file_size_bytes": 8,
-                "content_type": "application/pdf",
-            },
-            STUDENT_TOKEN,
-        )
+
+def test_non_parseable_submission_timestamp_returns_gateway_error(
+    authorized_client, monkeypatch
+):
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submissions",
+        lambda *_: [submission_record(submitted_at="not-a-timestamp", storage_path=None)],
+    )
+
+    response = authorized_client.get(
+        "/api/courses/course-1/assignments/assignment-1/submissions",
+    )
+
+    assert response.status_code == 502

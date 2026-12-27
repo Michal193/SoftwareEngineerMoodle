@@ -3,9 +3,9 @@ import {
   getMySubmissionReceipt,
   SubmissionApiError,
   submitAssignment,
-} from './submissionsApi.js'
+} from './submitAssignmentApi.js'
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024
+const MAX_FILE_SIZE = 5 * 1024 * 1024
 const ALLOWED_CONTENT_TYPES = {
   pdf: ['application/pdf'],
   doc: ['application/msword'],
@@ -32,8 +32,14 @@ function errorMessage(error) {
       return 'אין הרשאה להגיש מטלה בקורס זה.'
     case 404:
       return 'המטלה או ההגשה לא נמצאה.'
+    case 400:
+      return 'הקובץ אינו תקין. בדקו את הסוג ואת התוכן שלו ונסו שוב.'
+    case 409:
+      return 'כבר הגשת את המטלה הזאת.'
     case 413:
-      return 'הקובץ גדול מהמותר (25 MiB).'
+      return 'הקובץ גדול מהמותר (5 MiB).'
+    case 502:
+      return 'לא התקבל אישור שההגשה נשמרה. בדקו אם יש הגשה קיימת לפני שמנסים שוב.'
     case 503:
       return 'שירות ההגשות אינו זמין כרגע. נסו שוב מאוחר יותר.'
     default:
@@ -44,7 +50,7 @@ function errorMessage(error) {
 function validateFile(file) {
   if (!file) return 'יש לבחור קובץ להגשה.'
   if (file.size === 0) return 'לא ניתן להגיש קובץ ריק.'
-  if (file.size > MAX_FILE_SIZE) return 'הקובץ גדול מהמותר (25 MiB).'
+  if (file.size > MAX_FILE_SIZE) return 'הקובץ גדול מהמותר (5 MiB).'
 
   const extension = file.name.includes('.')
     ? file.name.split('.').pop().toLowerCase()
@@ -144,7 +150,7 @@ export default function SubmitAssignmentForm({ courseId, assignment, accessToken
             setError('')
           }}
         />
-        <p>פורמטים מותרים: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV. עד 25 MiB.</p>
+        <p>פורמטים מותרים: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV. עד 5 MiB.</p>
         <button type="submit" disabled={loading}>
           {loading ? 'שולחת…' : 'שליחת המטלה'}
         </button>

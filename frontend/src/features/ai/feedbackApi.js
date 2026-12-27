@@ -22,7 +22,10 @@ async function call(path, accessToken, { method = 'GET', body, signal } = {}) {
     if (e.name === 'AbortError') throw e
     throw new Error(GENERIC_ERROR)
   }
-  if (!response.ok) throw new Error(ERRORS[response.status] || GENERIC_ERROR)
+  if (!response.ok) {
+    // The status lets a screen react to an expired session (task 159).
+    throw Object.assign(new Error(ERRORS[response.status] || GENERIC_ERROR), { status: response.status })
+  }
   return response.json()
 }
 

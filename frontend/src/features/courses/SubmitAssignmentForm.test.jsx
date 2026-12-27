@@ -4,9 +4,9 @@ import {
   getMySubmissionReceipt,
   SubmissionApiError,
   submitAssignment,
-} from './submissionsApi.js'
+} from './submitAssignmentApi.js'
 
-vi.mock('./submissionsApi.js', () => {
+vi.mock('./submitAssignmentApi.js', () => {
   class SubmissionApiError extends Error {
     constructor(status, message) {
       super(message)
@@ -84,9 +84,9 @@ describe('SubmitAssignmentForm', () => {
     expect(submitAssignment).not.toHaveBeenCalled()
   })
 
-  it('rejects files larger than 25 MiB before sending', async () => {
+  it('rejects files larger than 5 MiB before sending', async () => {
     const oversizedFile = new File(
-      [new Uint8Array(25 * 1024 * 1024 + 1)],
+      [new Uint8Array(5 * 1024 * 1024 + 1)],
       'homework.pdf',
       { type: 'application/pdf' },
     )
@@ -96,7 +96,7 @@ describe('SubmitAssignmentForm', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'שליחת המטלה' }))
 
-    expect(await screen.findByText('הקובץ גדול מהמותר (25 MiB).')).toBeInTheDocument()
+    expect(await screen.findByText('הקובץ גדול מהמותר (5 MiB).')).toBeInTheDocument()
     expect(submitAssignment).not.toHaveBeenCalled()
   })
 
@@ -123,7 +123,8 @@ describe('SubmitAssignmentForm', () => {
     [401, 'נדרשת התחברות מחדש כדי להגיש את המטלה.'],
     [403, 'אין הרשאה להגיש מטלה בקורס זה.'],
     [404, 'המטלה או ההגשה לא נמצאה.'],
-    [413, 'הקובץ גדול מהמותר (25 MiB).'],
+    [409, 'כבר הגשת את המטלה הזאת.'],
+    [413, 'הקובץ גדול מהמותר (5 MiB).'],
     [503, 'שירות ההגשות אינו זמין כרגע. נסו שוב מאוחר יותר.'],
   ])('shows a clear message for HTTP %s', async (status, message) => {
     submitAssignment.mockRejectedValue(new SubmissionApiError(status, 'server error'))
