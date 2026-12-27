@@ -10,3 +10,9 @@ class CourseAnalytics(BaseModel):
     assignments_count: int
     submitted_count: int | None
     enrolled_count: int | None
+
+class DashboardData(BaseModel):
+    course_id: str
+    analytics: CourseAnalytics
+    open_tasks_count: int
+    completed_tasks_count: int
