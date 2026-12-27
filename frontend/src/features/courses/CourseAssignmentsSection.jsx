@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import ErrorBoundary from './ErrorBoundary.jsx'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
@@ -8,7 +9,12 @@ function formatDueDate(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('he-IL')
 }
 
+// AB#281: a crash in this screen shows a message instead of a blank page.
 export default function CourseAssignmentsSection() {
+  return <ErrorBoundary><AssignmentsContent /></ErrorBoundary>
+}
+
+function AssignmentsContent() {
   const [courseId, setCourseId] = useState('course-1')
   const [role, setRole] = useState('lecturer')
   const [assignments, setAssignments] = useState([])
