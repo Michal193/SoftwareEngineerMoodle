@@ -1,12 +1,12 @@
 import { createServer } from "node:http";
 import { performance } from "node:perf_hooks";
 
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 25 * 1024 * 1024;
 const ITERATIONS = 20;
 const LOCAL_SIZES = [
   { label: "1 MiB", bytes: 1 * 1024 * 1024 },
   { label: "10 MiB", bytes: 10 * 1024 * 1024 },
-  { label: "20 MiB", bytes: 20 * 1024 * 1024 },
+  { label: "25 MiB", bytes: 25 * 1024 * 1024 },
 ];
 const liveMode = process.argv.includes("--live");
 
@@ -17,7 +17,7 @@ function percentile95(samples) {
 
 function assertSize(sizeBytes, description) {
   if (sizeBytes > MAX_BYTES) {
-    throw new Error(`${description} is larger than the 20 MiB limit.`);
+    throw new Error(`${description} is larger than the 25 MiB limit.`);
   }
 }
 

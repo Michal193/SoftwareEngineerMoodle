@@ -39,6 +39,6 @@ async def backup_loop() -> None:
         try:
             # run_backup is regular (blocking) code, so run it in a thread
             result = await asyncio.to_thread(backup_service.run_backup)
-            log.info("Nightly backup saved: %s", result["file"])
+            log.info("Nightly backup saved: %s (off-site: %s)", result["file"], result.get("offsite") or "off")
         except Exception as e:  # a failed backup must never crash the server
             log.error("Nightly backup failed: %s", e)

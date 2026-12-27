@@ -5,7 +5,7 @@ taken at one moment and saved by the data layer (backup_storage).
 """
 from datetime import datetime, timezone
 
-from app.data import backup_storage
+from app.data import backup_offsite, backup_storage
 from app.data import supabase_client as db
 
 # Tables to back up. Add "profiles" once the backend can read all of it
@@ -49,13 +49,22 @@ def create_snapshot(tables: list[str] | None = None) -> dict:
 
 
 def run_backup(tables: list[str] | None = None) -> dict:
-    """Take a snapshot, save it, and return a short summary."""
+    """Take a snapshot, save it locally, send a copy off-site (if on), and return a short summary.
+
+    The local file is written first, so a failed upload never loses the backup itself.
+    A failed upload still raises, so the nightly job logs it as an error.
+    """
     snapshot = create_snapshot(tables)
     # 2026-12-01T10:15:30 -> 2026-12-01T10-15-30 (":" is not allowed in Windows file names)
     stamp = snapshot["created_at"][:19].replace(":", "-")
-    file_path = backup_storage.save_snapshot(snapshot, f"backup_{stamp}.json")
+    file_name = f"backup_{stamp}.json"
+    file_path = backup_storage.save_snapshot(snapshot, file_name)
+    offsite = None
+    if backup_offsite.is_enabled():
+        offsite = backup_offsite.upload(backup_storage.to_bytes(snapshot), file_name)
     return {
         "file": file_path,
+        "offsite": offsite,
         "created_at": snapshot["created_at"],
         "rows_per_table": {name: len(rows) for name, rows in snapshot["tables"].items()},
     }
