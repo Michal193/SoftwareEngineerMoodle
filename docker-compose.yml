@@ -65,6 +65,8 @@ services:
       - SERVICE_NAME=backend-core
       # Supply in the launching shell; never share this secret with frontend.
       - LOGIN_DATABASE_URL=${LOGIN_DATABASE_URL:-}
+      # Off-site backup (Task #210): the backup-writer password, also only from the launching shell.
+      - BACKUP_WRITER_PASSWORD=${BACKUP_WRITER_PASSWORD:-}
       - WATCHFILES_FORCE_POLLING=true
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
