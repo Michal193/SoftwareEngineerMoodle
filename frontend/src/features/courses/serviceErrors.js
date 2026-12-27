@@ -22,14 +22,20 @@ export class ServiceError extends Error {
   }
 }
 
-// Our services write some messages in Hebrew for the user. Other texts are meant for developers.
-function hebrewDetail(status, detail) {
-  return status < 500 && typeof detail === 'string' && /[א-ת]/.test(detail) ? detail : ''
-}
+// Hebrew answers that backend-courses writes for the user. Only these exact texts are displayed.
+// Any other text may hold technical details, also when part of it is in Hebrew.
+const USER_MESSAGES = new Set([
+  'חובה להזין שם לנושא',
+  'חובה לבחור נושא תקין',
+  'הנושא המבוקש לא נמצא',
+  'חומר הלימוד לא נמצא',
+  'כבר קיים נושא בשם זה בקורס',
+])
 
 export function messageFor(status, detail) {
   if (status >= 500) return UNAVAILABLE
-  return hebrewDetail(status, detail) || MESSAGES[status] || REJECTED
+  if (USER_MESSAGES.has(detail)) return detail
+  return MESSAGES[status] || REJECTED
 }
 
 // Sends a request and returns the JSON answer, or throws a ServiceError that is safe to display.

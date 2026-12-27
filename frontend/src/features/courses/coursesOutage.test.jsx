@@ -1,5 +1,5 @@
 // AB#281: the course screens while other parts of the system fail.
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import CourseAssignmentsSection from './CourseAssignmentsSection.jsx'
 import CoursesWorkspace from './CoursesWorkspace.jsx'
@@ -68,6 +68,53 @@ it('keeps the form and does not claim success when the connection is lost while 
   expect(screen.queryByText('המטלה פורסמה בהצלחה.')).toBeNull()
   expect(screen.getByLabelText('כותרת המטלה')).toHaveValue('מטלה ראשונה')
   expect(screen.getByText('עדיין לא פורסמו מטלות בקורס זה.')).toBeVisible()
+})
+
+// Reads work, and every write gets the given answer.
+async function openAsLecturer(writeAnswer) {
+  const courses = [{ ...COURSES[0], role: 'lecturer' }]
+  serve(async (url, options) => {
+    if (options?.method) return writeAnswer()
+    return url.endsWith('/mine') ? Response.json(courses) : content(url)
+  })
+  const view = render(<CoursesWorkspace session={{ ...session, user: { id: 'u2', role: 'lecturer' } }} />)
+  await screen.findByText('שיוך חומר לנושא')
+  return view
+}
+
+function createTopic() {
+  fireEvent.change(screen.getByPlaceholderText('שם הנושא'), { target: { value: 'נושא חדש' } })
+  fireEvent.click(screen.getByRole('button', { name: 'צור נושא' }))
+}
+
+it('keeps the topic title when the answer to creating it is cut off', async () => {
+  await openAsLecturer(() => new Response('{', { status: 201 }))
+  createTopic()
+  expect(await screen.findByRole('alert')).toHaveTextContent('לא התקבל אישור שהפעולה נשמרה')
+  expect(screen.getByPlaceholderText('שם הנושא')).toHaveValue('נושא חדש')
+})
+
+it('does not claim that a material was assigned when the answer is cut off', async () => {
+  await openAsLecturer(() => new Response('{', { status: 200 }))
+  fireEvent.click(await screen.findByRole('button', { name: 'שמור שיוך' }))
+  // Choosing the topic is required before saving.
+  expect(await screen.findByRole('alert')).toHaveTextContent('חובה לבחור נושא לחומר')
+  const row = screen.getByRole('button', { name: 'שמור שיוך' }).closest('li')
+  fireEvent.change(row.querySelector('select'), { target: { value: 't1' } })
+  fireEvent.click(screen.getByRole('button', { name: 'שמור שיוך' }))
+  await waitFor(() =>
+    expect(screen.getByRole('alert')).toHaveTextContent('לא התקבל אישור שהפעולה נשמרה'))
+  expect(screen.queryByText('השיוך נשמר בהצלחה')).toBeNull()
+  expect(row.querySelector('select')).toHaveValue('t1')
+})
+
+it('shows no technical text when the server mixes it with Hebrew', async () => {
+  const { container } = await openAsLecturer(() => Response.json(
+    { detail: 'שגיאה: SELECT * FROM course_topics failed, Supabase HTTP 409' }, { status: 400 }))
+  createTopic()
+  expect(await screen.findByRole('alert')).toHaveTextContent('לא ניתן לבצע את הפעולה')
+  expect(container).not.toHaveTextContent(TECHNICAL)
+  expect(container).not.toHaveTextContent('SELECT')
 })
 
 it('replaces a crashed course screen with a Hebrew message', async () => {
