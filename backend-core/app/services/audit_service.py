@@ -7,7 +7,7 @@ from uuid import UUID
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
-FIELDS = ("id", "created_at", "actor_id", "actor_role", "action", "target_user_id", "changes")
+FIELDS = ("id", "created_at", "actor_id", "actor_role", "action", "target_user_id", "path", "method", "changes")
 
 
 class InvalidQuery(ValueError):
