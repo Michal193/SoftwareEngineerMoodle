@@ -122,3 +122,58 @@ def test_fixture_does_not_touch_other_rows():
     result = find_duplicates(import_rows(), existing_ids())
     # e.g. row 14 (8 digits, fixed to 9) and row 4 are new people, not duplicates
     assert 14 not in result and 4 not in result
+
+
+# ---------- edge cases (AB#284, US 71) ----------
+
+def test_unicode_digits_become_ascii():
+    # Arabic-Indic and full-width digits are the same number as ASCII digits
+    assert normalize_national_id("٩٠٨٣٠١٦٦٦") == "908301666"
+    assert normalize_national_id("９０８３０１６６６") == "908301666"
+    assert normalize_national_id("٨٣٠١٦٦٦") == "008301666"   # and the leading zero is restored
+
+
+def test_same_person_written_with_arabic_and_ascii_digits_is_a_duplicate():
+    rows = [{"row_number": 2, "national_id": normalize_national_id("908301666")},
+            {"row_number": 3, "national_id": normalize_national_id("٩٠٨٣٠١٦٦٦")}]
+    result = find_duplicates(rows, existing_ids=set())
+    assert set(result) == {3} and result[3].first_row == 2
+
+
+def test_digit_like_symbols_are_left_for_validation():
+    # superscripts look like digits but are not numbers; validation must reject them
+    assert normalize_national_id("²³⁴⁵⁶") == "²³⁴⁵⁶"
+    assert normalize_national_id("908\t301666") == "908\t301666"   # a tab is not removed
+
+
+def test_too_short_or_too_long_ids_are_not_padded():
+    assert normalize_national_id("1234") == "1234"
+    assert normalize_national_id("1234567890") == "1234567890"
+
+
+def test_empty_or_missing_id_becomes_empty_string():
+    assert normalize_national_id(None) == ""
+    assert normalize_national_id("   ") == ""
+
+
+def test_three_rows_with_one_id_all_point_to_the_kept_row():
+    rows = [{"row_number": n, "national_id": "908301666"} for n in (5, 9, 14)]
+    result = find_duplicates(rows, existing_ids=set())
+    assert set(result) == {9, 14}
+    assert result[9].first_row == 5 and result[14].first_row == 5
+
+
+def test_existing_id_matches_a_row_that_lost_its_leading_zero():
+    rows = [{"row_number": 2, "national_id": normalize_national_id("8301666")}]
+    result = find_duplicates(rows, existing_ids={"008301666"})
+    assert result[2].reason == EXISTS_IN_SYSTEM
+
+
+def test_largest_allowed_file_is_handled_quickly():
+    # contract limit: 1,000 rows. Here every row has the same ID.
+    import time
+    rows = [{"row_number": n, "national_id": "908301666"} for n in range(2, 1002)]
+    start = time.perf_counter()
+    result = find_duplicates(rows, existing_ids=set())
+    assert time.perf_counter() - start < 1
+    assert len(result) == 999 and 2 not in result

@@ -10,10 +10,13 @@ import io
 from app.services.import_duplicates import DUPLICATE_IN_FILE, EXISTS_IN_SYSTEM, Duplicate
 
 IMPORTED = "imported"
+UNKNOWN = "unknown"
+NOT_ATTEMPTED = "not_attempted"
 SKIPPED = "skipped"      # duplicate national ID (my part, AB#208)
 REJECTED = "rejected"    # content error (validation, AB#205/AB#212)
 
-OUTCOME_LABELS = {IMPORTED: "נקלט", SKIPPED: "דולג – כפילות", REJECTED: "נדחה – שגיאה"}
+OUTCOME_LABELS = {UNKNOWN: "נדרשת בדיקה – תוצאה לא ידועה",
+                  NOT_ATTEMPTED: "לא בוצע", IMPORTED: "נקלט", SKIPPED: "דולג – כפילות", REJECTED: "נדחה – שגיאה"}
 
 
 def duplicate_reason(duplicate: Duplicate) -> str:
@@ -38,6 +41,8 @@ def outcome_for_create_result(status: str, reason: str = "") -> tuple[str, str]:
     national_id_exists can still happen at import time even after the preview
     (someone else created the user in between), so it is handled here too.
     """
+    if status in (UNKNOWN, NOT_ATTEMPTED):
+        return status, reason
     if status == "created":
         return IMPORTED, ""
     if status == "national_id_exists":
@@ -57,9 +62,9 @@ def build_report(row_outcomes: list[dict]) -> dict:
     """
     summary = {IMPORTED: 0, SKIPPED: 0, REJECTED: 0}
     for row in row_outcomes:
-        if row["outcome"] not in summary:
+        if row["outcome"] not in OUTCOME_LABELS:
             raise ValueError(f"unknown outcome: {row['outcome']}")
-        summary[row["outcome"]] += 1
+        summary[row["outcome"]] = summary.get(row["outcome"], 0) + 1
     summary["total"] = len(row_outcomes)
 
     problems = sorted((r for r in row_outcomes if r["outcome"] != IMPORTED),
