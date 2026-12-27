@@ -363,3 +363,15 @@ it('discards a prior draft after successful generation of a different summary', 
   await chooseOriginal('demo')
   expect(screen.queryByText(originalText)).not.toBeInTheDocument()
 })
+
+it('highlights course navigation and resumes the enrolled course from the dashboard', async () => {
+  mockServer()
+  render(<App />)
+  click('first')
+  fireEvent.click(await screen.findByRole('button', { name: 'קורס אמיתי' }))
+  expect(await screen.findByText('חומר אמיתי')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'הקורסים שלי' })).toHaveAttribute('aria-current', 'page')
+  click('עמוד הבית')
+  fireEvent.click(await screen.findByRole('button', { name: 'חזרה לקורס' }))
+  expect(await screen.findByText('חומר אמיתי')).toBeVisible()
+})

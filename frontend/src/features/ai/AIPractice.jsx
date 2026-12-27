@@ -134,7 +134,7 @@ export default function AIPractice({ session, onSessionExpired }) {
   const question = attempt?.questions[currentQuestion]
   const answeredCount = answers.filter(answer => answer !== null).length
 
-  return <main>
+  return <main className="content-page">
     <h1>תרגול וסימולציית מבחן</h1>
     {!attempt && <>
       <p>התוצאות פרטיות ומיועדות לתרגול.</p>

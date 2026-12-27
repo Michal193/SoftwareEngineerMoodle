@@ -40,11 +40,11 @@ export default function ApprovedFeedback({ accessToken, onSessionExpired }) {
       <button type="button" disabled={isLoading} onClick={() => setReload(n => n + 1)}>רענון</button>
 
       {isLoading && <p role="status">טוען משוב…</p>}
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
+      {error && <p role="alert" className="error-text">{error}</p>}
       {!isLoading && !error && items.length === 0 && <p>עדיין אין משוב מאושר להצגה.</p>}
 
       {items.map(item => (
-        <article key={item.id}>
+        <article className="content-card" key={item.id}>
           <h2>מטלה {item.assignment_id} · הגשה {item.submission_id}</h2>
           <p><strong>ציון: {Number(item.score)}</strong></p>
           <p style={{ whiteSpace: 'pre-wrap' }}>{item.feedback_text}</p>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import StatusMessage from "../../components/StatusMessage.jsx";
 
 const APPROACHING_WINDOW_MS = 48 * 60 * 60 * 1000;
 const STATUS_RANK = {
@@ -32,31 +33,6 @@ function getDueMeta(dueDateStr) {
     return { level: "approaching", label: "Due Soon", formatted, timestamp: dueTime };
   }
   return { level: "normal", label: "Upcoming", formatted, timestamp: dueTime };
-}
-
-function getCardStyles(level) {
-  if (level === "overdue") {
-    return {
-      border: "1px solid #ef4444",
-      backgroundColor: "#fef2f2",
-      badgeBg: "#fee2e2",
-      badgeColor: "#b91c1c",
-    };
-  }
-  if (level === "approaching") {
-    return {
-      border: "1px solid #f59e0b",
-      backgroundColor: "#fffbeb",
-      badgeBg: "#fef3c7",
-      badgeColor: "#b45309",
-    };
-  }
-  return {
-    border: "1px solid #e5e7eb",
-    backgroundColor: "#ffffff",
-    badgeBg: "#f3f4f6",
-    badgeColor: "#374151",
-  };
 }
 
 function compareTasks(a, b, sortBy, direction) {
@@ -96,178 +72,48 @@ export default function AssignmentList({
     return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection));
   }, [tasks, sortBy, sortDirection]);
 
-  if (loading) {
-    return <p style={{ color: "#6b7280" }}>Loading open assignments...</p>;
-  }
-
-  if (error) {
-    return (
-      <div
-        role="alert"
-        style={{
-          padding: "12px 14px",
-          borderRadius: "8px",
-          backgroundColor: "#fef2f2",
-          border: "1px solid #fecaca",
-          color: "#991b1b",
-        }}
-      >
-        {error}
-      </div>
-    );
-  }
-
+  if (loading) return <StatusMessage>Loading open assignments...</StatusMessage>;
+  if (error) return <StatusMessage tone="error">{error}</StatusMessage>;
   if (sortedOpenTasks.length === 0) {
-    return (
-      <div
-        style={{
-          padding: "20px",
-          borderRadius: "8px",
-          border: "1px dashed #d1d5db",
-          color: "#6b7280",
-          textAlign: "center",
-        }}
-      >
-        No open assignments right now.
-      </div>
-    );
+    return <StatusMessage tone="empty">No open assignments right now.</StatusMessage>;
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: "8px",
-          flexWrap: "wrap",
-          fontSize: "13px",
-          color: "#374151",
-        }}
-      >
-        <label htmlFor="assignment-sort-select" style={{ fontWeight: 600 }}>
-          Sort by:
-        </label>
-        <select
-          id="assignment-sort-select"
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "6px",
-            border: "1px solid #d1d5db",
-            backgroundColor: "#ffffff",
-            color: "#111827",
-          }}
-        >
+    <>
+      <div className="action-row">
+        <label htmlFor="assignment-sort-select">Sort by:</label>
+        <select id="assignment-sort-select" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
           <option value="due_date">Due Date</option>
           <option value="status">Status</option>
           <option value="course_id">Course</option>
         </select>
-
-        <button
-          type="button"
-          onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
-          aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "6px",
-            border: "1px solid #d1d5db",
-            backgroundColor: "#f9fafb",
-            color: "#111827",
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
+        <button type="button" onClick={() => setSortDirection((previous) => previous === "asc" ? "desc" : "asc")}
+          aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}>
           {sortDirection === "asc" ? "↑ Asc" : "↓ Desc"}
         </button>
       </div>
-
-      <ul
-        style={{
-          listStyle: "none",
-          padding: 0,
-          margin: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: "10px",
-        }}
-      >
+      <ul className="assignment-grid" aria-label="Open assignments">
         {sortedOpenTasks.map((task) => {
           const dueMeta = getDueMeta(task.due_date);
-          const styles = getCardStyles(dueMeta.level);
           const isCompleting = completingIds.includes(task.id);
-
           return (
-            <li
-              key={task.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                padding: "12px 16px",
-                borderRadius: "8px",
-                border: styles.border,
-                backgroundColor: styles.backgroundColor,
-              }}
-            >
-              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <strong>{task.title}</strong>
-                  <span
-                    style={{
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      backgroundColor: styles.badgeBg,
-                      color: styles.badgeColor,
-                    }}
-                  >
-                    {dueMeta.label}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: "12px",
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      backgroundColor: "#eef2ff",
-                      color: "#3730a3",
-                    }}
-                  >
-                    {task.course_id}
-                  </span>
+            <li key={task.id}>
+              <article className="assignment-tile assignment-tile--details" data-deadline={dueMeta.level}>
+                <strong>{task.title}</strong>
+                <span className="assignment-tile__course">{task.course_id}</span>
+                <div className="assignment-tile__meta">
+                  <span className="badge">{dueMeta.label}</span>
+                  <span>Due: {dueMeta.formatted}</span>
+                  <span>Status: {task.status.replace("_", " ")}</span>
                 </div>
-
-                <div style={{ fontSize: "13px", color: "#4b5563" }}>
-                  Due: <span>{dueMeta.formatted}</span> · Status:{" "}
-                  <span>{task.status.replace("_", " ")}</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={isCompleting || !onComplete}
-                onClick={() => onComplete && onComplete(task.id)}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: "6px",
-                  border: "1px solid #16a34a",
-                  backgroundColor: isCompleting ? "#86efac" : "#16a34a",
-                  color: "#ffffff",
-                  fontWeight: 600,
-                  cursor: isCompleting ? "not-allowed" : "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {isCompleting ? "Completing..." : "Mark Done"}
-              </button>
+                <button type="button" disabled={isCompleting || !onComplete} onClick={() => onComplete?.(task.id)}>
+                  {isCompleting ? "Completing..." : "Mark Done"}
+                </button>
+              </article>
             </li>
           );
         })}
       </ul>
-    </div>
+    </>
   );
 }

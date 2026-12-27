@@ -280,7 +280,7 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
       {loading && <p role="status">אנא המתינו...</p>}
 
       {error && (
-        <p role="alert" style={{ color: 'crimson' }}>
+        <p role="alert" className="error-text">
           {error}
         </p>
       )}

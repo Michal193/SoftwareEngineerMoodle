@@ -74,7 +74,7 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
     }
   }, [page, retry, token, onSessionExpired])
 
-  return <main>
+  return <main className="content-page">
     <h1>משוב על המטלות שלי</h1>
     {!visible && <p role="status">טוען משוב…</p>}
     {visible?.failed && <>

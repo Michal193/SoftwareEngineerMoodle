@@ -54,11 +54,11 @@ export default function RegisterForm({ onRegistered }) {
     }
   }
 
-  return <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 480, margin: '40px auto', padding: 16 }}>
-    <h1>הרשמה למערכת</h1>
+  return <main className="auth-form">
+    <h1>הרשמה לאתר</h1>
     <form onSubmit={submit} aria-busy={pending} noValidate>
-      <fieldset disabled={pending} style={{ display: 'grid', gap: 12 }}>
-        <legend>פרטי הרשמה</legend>
+      <fieldset disabled={pending} className="field-stack">
+        <legend className="visually-hidden">פרטי הרשמה</legend>
         <label htmlFor="first-name">שם פרטי</label>
         <input id="first-name" name="first_name" autoComplete="given-name" required maxLength={100}
           value={firstName} onChange={e => setFirstName(e.target.value)} />
@@ -82,11 +82,11 @@ export default function RegisterForm({ onRegistered }) {
         <input id="register-password" name="password" type="password" autoComplete="new-password" required
           aria-describedby="password-hint" value={password} onChange={e => setPassword(e.target.value)} />
         <small id="password-hint">{PASSWORD_HINT}</small>
-        <button type="submit" disabled={pending}>
+        <button className="primary-button" type="submit" disabled={pending}>
           {pending ? 'שולח בקשת הרשמה…' : 'הרשמה'}
         </button>
       </fieldset>
-      {error && <p id="registration-error" role="alert" style={{ color: 'crimson' }}>{error}</p>}
+      {error && <p id="registration-error" role="alert">{error}</p>}
     </form>
   </main>
 }

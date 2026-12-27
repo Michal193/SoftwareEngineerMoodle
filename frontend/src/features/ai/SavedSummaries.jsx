@@ -55,7 +55,7 @@ export default function SavedSummaries({ session, onSessionExpired }) {
   const rows = Array.isArray(resultForTarget?.data) ? resultForTarget.data : null
   const summary = summaryId && resultForTarget?.data
 
-  return <main>
+  return <main className="content-page">
     <h1>סיכומים שמורים</h1>
     {summaryId && <button onClick={() => setSummaryId(null)}>חזרה לרשימה</button>}
     {!resultForTarget && <p role="status">טוען סיכומים…</p>}

@@ -54,7 +54,7 @@ export default function PracticeResults({ results, isLoading = false, error = ''
   }
 
   if (error) {
-    return <p dir="rtl" role="alert" style={{ ...box, color: 'crimson' }}>{TEXT.error}</p>
+    return <p dir="rtl" role="alert" style={{ ...box, color: 'var(--pink)' }}>{TEXT.error}</p>
   }
 
   if (results === null || results === undefined) return null
@@ -62,12 +62,12 @@ export default function PracticeResults({ results, isLoading = false, error = ''
   const wrongAnswers = getWrongAnswers(results)
 
   if (wrongAnswers === null) {
-    return <p dir="rtl" role="alert" style={{ ...box, color: 'crimson' }}>{TEXT.invalidData}</p>
+    return <p dir="rtl" role="alert" style={{ ...box, color: 'var(--pink)' }}>{TEXT.invalidData}</p>
   }
 
   if (wrongAnswers.length === 0) {
     return (
-      <p dir="rtl" role="status" style={{ ...box, color: 'green', fontWeight: 'bold' }}>
+      <p dir="rtl" role="status" style={{ ...box, color: 'var(--success)', fontWeight: 'bold' }}>
         {TEXT.success}
       </p>
     )
@@ -79,11 +79,11 @@ export default function PracticeResults({ results, isLoading = false, error = ''
       {wrongAnswers.map((item, index) => (
         <article key={`${item.questionId ?? 'q'}-${index}`} style={box}>
           <p><strong>{item.questionText}</strong></p>
-          <p style={{ color: 'crimson' }}>
+          <p className="error-text">
             {TEXT.yourAnswer}: {String(item.studentAnswer).trim() === '' ? TEXT.noAnswer : item.studentAnswer}
           </p>
-          <p style={{ color: 'green' }}>{TEXT.correctAnswer}: {item.correctAnswer}</p>
-          <p style={{ background: '#f4f6fb', borderRadius: 6, padding: 12 }}>
+          <p style={{ color: 'var(--success)' }}>{TEXT.correctAnswer}: {item.correctAnswer}</p>
+          <p style={{ background: 'var(--surface-raised)', borderRadius: 6, padding: 12 }}>
             <strong>{TEXT.explanation}:</strong>{' '}
             {isNonEmptyText(item.explanation) ? item.explanation : TEXT.noExplanation}
           </p>

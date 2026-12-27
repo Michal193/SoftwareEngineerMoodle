@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import book from './assets/moodle-book.png'
+import PageDock from './components/PageDock.jsx'
+import LearningDashboard from './features/courses/LearningDashboard.jsx'
 import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
 import InitialReview from './features/ai/InitialReview.jsx'
@@ -26,7 +29,7 @@ import ResetPassword from './features/auth/ResetPassword.jsx'
 import { clearAuthRedirect, readAuthRedirect } from './features/auth/passwordReset.js'
 import UserImportPreview from './features/core/UserImportPreview.jsx'
 import UserBlocking from './features/core/UserBlocking.jsx'
-import RoleDashboard from './features/core/RoleDashboard.jsx'
+import RoleDashboard, { ROLE_DASHBOARDS } from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
 const POLL_INTERVAL_MS = 10000
@@ -57,6 +60,8 @@ export default function App() {
   const [authRedirect] = useState(() => readAuthRedirect())
   const [screen, setScreen] = useState(() => (authRedirect ? 'reset-password' : 'login'))
   useEffect(() => { if (authRedirect) clearAuthRedirect() }, [authRedirect])
+  const [recentCourseId, setRecentCourseId] = useState('')
+  const content = useRef(null)
   const [notice, setNotice] = useState('')
   const [toasts, setToasts] = useState([])
   const [activeGradeContext, setActiveGradeContext] = useState(null)
@@ -73,6 +78,14 @@ export default function App() {
   const lifecycle = useRef(null)
   const session = login?.session
   const instance = login?.instance
+  const pageKey = session && screen === 'login' ? 'home' : screen
+  const previousPage = useRef(pageKey)
+  useEffect(() => {
+    if (previousPage.current === pageKey) return
+    previousPage.current = pageKey
+    // Preserve the 403 heading's own focus when ProtectedRoute rejects a screen.
+    if (!content.current?.contains(document.activeElement)) content.current?.focus()
+  }, [pageKey])
 
   const isActiveSession = useCallback(() =>
     Boolean(instance && lifecycle.current?.instance === instance && !lifecycle.current.expired),
@@ -80,6 +93,7 @@ export default function App() {
 
   const showLogin = useCallback(() => {
     setLogin(null)
+    setRecentCourseId('')
     setScreen('login')
     setNotice('ההתחברות הסתיימה. יש להתחבר מחדש.')
     resetNotificationState()
@@ -227,91 +241,112 @@ export default function App() {
     }
   }
 
-  return <div dir="rtl">
-    <nav aria-label="ניווט ראשי">
-      <button onClick={() => navigate('login')}>{session ? 'עמוד הבית' : 'התחברות'}</button>{' '}
-      {session?.user.role === 'student' && <button onClick={() => navigate('grades')}>לוח ציונים</button>}{' '}
-      {!session && <button onClick={() => navigate('register')}>הרשמה</button>}{' '}
-      {session && <button onClick={() => navigate('profile')}>הפרופיל שלי</button>}{' '}
-      {session?.user.role === 'student' && <>
-        <button onClick={() => navigate('summary')}>סיכום חומר לימודי</button>{' '}
-        <button onClick={() => navigate('saved-summaries')}>סיכומים שמורים</button>{' '}
-        <button onClick={() => navigate('practice')}>תרגול וסימולציה</button>{' '}
-        <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
-        <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
-      </>}
-      {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
-      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
-      {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
-      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
-      {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
-      {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
-      {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
-      {session?.user.role === 'admin' && <>
-        <button onClick={() => navigate('user-import')}>ייבוא משתמשים</button>{' '}
-        <button onClick={() => navigate('user-blocking')}>חסימת משתמשים</button>{' '}
-      </>}
-      <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
-    </nav>
-    {notice && <p role="status">{notice}</p>}
-    {demoNotice && session && <p role="status">{demoNotice}</p>}
-    <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
-    {screen === 'grades' && session?.user.role === 'student' ?
-      <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
-      screen === 'infra' ? <InfraCheck /> :
-      screen === 'reset-password' && !session ?
-      <ResetPassword redirect={authRedirect} onDone={() => navigate('login')} onRequestNew={() => navigate('forgot-password')} /> :
-      screen === 'forgot-password' && !session ?
-      <ForgotPassword onBack={() => navigate('login')} /> :
-      screen === 'user-import' && session?.user.role === 'admin' ?
-      <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
-      screen === 'user-blocking' && session?.user.role === 'admin' ?
-      <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
-      screen === 'register' && !session ?
-      <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
-      <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?
-      <main><AISummary
-        session={session}
-        onSessionExpired={expireSession}
-        onSaveSessionExpired={preserveSummaryOnExpiration}
-        draft={summaryDraft?.ownerId === session.user.id ? summaryDraft.summary : null}
-        onDiscardDraft={discardSummaryDraft}
-      /></main> :
-      screen === 'saved-summaries' && session ?
-      <SavedSummaries key={session.user.id} session={session} onSessionExpired={expireSession} /> :
-      screen === 'practice' && session ?
-      <AIPractice key={session.user.id} session={session} onSessionExpired={expireSession} /> :
-      screen === 'suggestions' && session ?
-      <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
-      screen === 'initial-review' && session ?
-      <main><InitialReview key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
-      screen === 'courses' && session ?
-      <main><CoursesWorkspace session={session} /></main> :
-      screen === 'assignments' && session ?
-      <main><CourseAssignmentsSection /></main> :
-      screen === 'student-tasks' && session?.user.role === 'student' ?
-      <main><AssignmentDashboard token={session.access_token} /></main> :
-      screen === 'notifications-settings' && session ?
-      <main><NotificationSettingsPage session={session} /></main> :
-      screen === 'approved-feedback' && session ?
-      <main><ApprovedFeedback key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
-      screen === 'feedback-review' && session ?
-      <main><FeedbackReview key={session.user.id} accessToken={session.access_token} /></main> :
-      screen === 'grade-view' && session ?
-      <main>
-        <GradeViewPlaceholder
-          context={activeGradeContext}
-          onHome={() => navigate('login')}
-          onOpenSettings={() => navigate('notifications-settings')}
-        />
-      </main> : session ?
-      <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut} /> : <>
-      <LoginForm onLogin={handleLogin} />
-      <p style={{ textAlign: 'center' }}>
-        <button type="button" onClick={() => navigate('forgot-password')}>שכחתי סיסמה</button>
-      </p>
-    </>}
-    </ProtectedRoute>
+  const signedInRole = session?.user.role
+  const authScreen = !session && ['login', 'register', 'forgot-password', 'reset-password'].includes(screen)
+  const signedInPages = [
+    ['login', 'עמוד הבית'],
+    ...(ROLE_DASHBOARDS[signedInRole]?.items ?? []),
+    ['infra', 'בדיקת תשתית'],
+  ]
+  const activeScreen = screen === 'course-details' ? 'course-library' : screen === 'grade-view' ? 'grades' : screen
+  const learningProps = {
+    session, recentCourseId,
+    onOpenCourse(id) {
+      setRecentCourseId(id)
+      navigate('course-details')
+    },
+    onNavigate: navigate,
+    onSessionExpired: expireSession,
+  }
+
+  return <div className={session ? 'site site--signed-in' : 'site'} dir="rtl">
+    <header className="site-header">
+      <button type="button" className="brand" dir="ltr" onClick={() => navigate('login')}>
+        <img src={book} alt="" width={43} height={22} /><span>Moodle</span>
+      </button>
+      {!session && <nav className="auth-nav" aria-label="ניווט ראשי">
+        <button type="button" aria-current={screen === 'login' ? 'page' : undefined}
+          onClick={() => navigate('login')}>התחברות</button>
+        <button type="button" aria-current={screen === 'register' ? 'page' : undefined}
+          onClick={() => navigate('register')}>הרשמה</button>
+      </nav>}
+      {session
+        ? <button type="button" className="header-action" onClick={signOut}>יציאה</button>
+        : <button type="button" className="header-action" onClick={() => navigate('infra')}>בדיקת תשתית</button>}
+    </header>
+    {session && <PageDock pages={signedInPages} activePage={activeScreen} onNavigate={navigate} />}
+    <div className="site-layout">
+      {notice && <p className="site-notice" role="status">{notice}</p>}
+      {demoNotice && session && <p className="site-notice" role="status">{demoNotice}</p>}
+      <div key={pageKey} ref={content} tabIndex={-1} role="region" aria-label="תוכן העמוד"
+        className={authScreen ? 'screen screen--auth page-enter' : 'screen screen-body page-enter'}>
+        {authScreen && <div className="auth-art" aria-hidden="true"><img src={book} alt="" width={1774} height={887} /></div>}
+        <div className={authScreen ? 'auth-body' : undefined}>
+          <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
+            {screen === 'grades' && session?.user.role === 'student' ?
+              <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
+              screen === 'infra' ? <InfraCheck /> :
+              screen === 'reset-password' && !session ?
+              <ResetPassword redirect={authRedirect} onDone={() => navigate('login')} onRequestNew={() => navigate('forgot-password')} /> :
+              screen === 'forgot-password' && !session ?
+              <ForgotPassword onBack={() => navigate('login')} /> :
+              screen === 'user-import' && session?.user.role === 'admin' ?
+              <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
+              screen === 'user-blocking' && session?.user.role === 'admin' ?
+              <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
+              screen === 'register' && !session ?
+              <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
+              <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?
+              <main><AISummary
+                session={session}
+                onSessionExpired={expireSession}
+                onSaveSessionExpired={preserveSummaryOnExpiration}
+                draft={summaryDraft?.ownerId === session.user.id ? summaryDraft.summary : null}
+                onDiscardDraft={discardSummaryDraft}
+              /></main> :
+              screen === 'saved-summaries' && session ?
+              <SavedSummaries key={session.user.id} session={session} onSessionExpired={expireSession} /> :
+              screen === 'practice' && session ?
+              <AIPractice key={session.user.id} session={session} onSessionExpired={expireSession} /> :
+              screen === 'suggestions' && session ?
+              <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
+              screen === 'initial-review' && session ?
+              <main><InitialReview key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
+              screen === 'course-library' && signedInRole === 'student' ?
+              <LearningDashboard {...learningProps} screen="courses" /> :
+              screen === 'course-details' && signedInRole === 'student' ?
+              <LearningDashboard {...learningProps} screen="course" courseId={recentCourseId} /> :
+              screen === 'courses' && session ?
+              <main><CoursesWorkspace session={session} /></main> :
+              screen === 'assignments' && session ?
+              <main><CourseAssignmentsSection /></main> :
+              screen === 'student-tasks' && session?.user.role === 'student' ?
+              <main><AssignmentDashboard token={session.access_token} /></main> :
+              screen === 'notifications-settings' && session ?
+              <main><NotificationSettingsPage session={session} /></main> :
+              screen === 'approved-feedback' && session ?
+              <main><ApprovedFeedback key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
+              screen === 'feedback-review' && session ?
+              <main><FeedbackReview key={session.user.id} accessToken={session.access_token} /></main> :
+              screen === 'grade-view' && session ?
+              <main>
+                <GradeViewPlaceholder
+                  context={activeGradeContext}
+                  onHome={() => navigate('login')}
+                  onOpenSettings={() => navigate('notifications-settings')}
+                />
+              </main> : session ?
+              <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut}>
+                {signedInRole === 'student' && <LearningDashboard {...learningProps} screen="home" />}
+                <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>
+              </RoleDashboard> : <>
+              <LoginForm onLogin={handleLogin} />
+              <button type="button" className="auth-switch" onClick={() => navigate('forgot-password')}>שכחתי סיסמה</button>
+            </>}
+          </ProtectedRoute>
+        </div>
+      </div>
+    </div>
     {session && (
       <NotificationToast
         toasts={toasts}

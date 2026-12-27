@@ -251,8 +251,8 @@ export default function FeedbackReview({ accessToken, renderSubmission }) {
         </div>
       )}
 
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
-      {notice && <p role="status" style={{ color: 'green' }}>{notice}</p>}
+      {error && <p role="alert" className="error-text">{error}</p>}
+      {notice && <p role="status" style={{ color: 'var(--success)' }}>{notice}</p>}
     </section>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import { SERVICES } from '../../api.js'
 import { profileRequest } from '../auth/profile.js'
 
@@ -56,14 +57,14 @@ export default function ProfileForm({ session, onSessionExpired }) {
     }
   }
 
-  return <main style={{ maxWidth: 480, margin: '40px auto', padding: 16 }}>
+  return <main className="content-page content-page--form">
     <h1>הפרופיל שלי</h1>
-    {pending && <p role="status">טוען…</p>}
-    {error && <p role="alert">{error}</p>}
+    {pending && <StatusMessage>טוען פרופיל…</StatusMessage>}
+    {error && <StatusMessage tone="error">{error}</StatusMessage>}
     {error && !profile && !pending && <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)}>ניסיון טעינה נוסף</button>}
-    {notice && <p role="status">{notice}</p>}
-    {profile && <form onSubmit={save}>
-      <fieldset disabled={pending} style={{ display: 'grid', gap: 12 }}>
+    {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
+    {profile && <form className="content-card" onSubmit={save}>
+      <fieldset disabled={pending} className="field-stack">
         <legend>פרטי משתמש</legend>
         <label htmlFor="profile-name">שם מלא</label>
         <input id="profile-name" value={profile.full_name || ''} readOnly />

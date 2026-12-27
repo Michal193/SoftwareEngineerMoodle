@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
 
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
-
 function formatDueDate(value) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('he-IL')
@@ -20,7 +18,7 @@ export default function CourseAssignmentsSection() {
   }
 
   return (
-    <section dir="rtl" style={box}>
+    <section dir="rtl" className="content-page">
       <h2>מטלות הקורס</h2>
       <div>
         <label htmlFor="course-id">מזהה קורס</label>
@@ -51,10 +49,10 @@ export default function CourseAssignmentsSection() {
         {courseAssignments.length === 0 ? (
           <p>עדיין לא פורסמו מטלות בקורס זה.</p>
         ) : (
-          <ul>
+          <ul className="assignment-grid">
             {courseAssignments.map(assignment => (
               <li key={assignment.id}>
-                <article>
+                <article className="assignment-tile assignment-tile--details">
                   <h4>{assignment.title}</h4>
                   <p>{assignment.instructions}</p>
                   <p>מועד הגשה: {formatDueDate(assignment.due_date)}</p>

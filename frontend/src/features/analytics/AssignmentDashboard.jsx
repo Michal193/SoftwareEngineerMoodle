@@ -160,49 +160,14 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   }
 
   return (
-    <section
-      style={{
-        border: "1px solid #ccc",
-        borderRadius: 8,
-        padding: 16,
-        marginBottom: 16,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <h2 style={{ margin: 0 }}>Open Assignments</h2>
-        <button
-          type="button"
-          onClick={fetchTasks}
-          disabled={loading}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "6px",
-            border: "1px solid #d1d5db",
-            backgroundColor: "#f9fafb",
-            cursor: loading ? "not-allowed" : "pointer",
-          }}
-        >
+    <section className="content-page">
+      <div className="action-row">
+        <h2>Open Assignments</h2>
+        <button type="button" onClick={fetchTasks} disabled={loading}>
           {loading ? "Refreshing..." : "Refresh"}
         </button>
       </div>
-
-      <form
-        onSubmit={handleCreateTask}
-        aria-label="Add Task"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 8,
-          marginBottom: 16,
-        }}
-      >
+      <form onSubmit={handleCreateTask} aria-label="Add Task" className="content-card action-row">
         <label>
           Title{" "}
           <input

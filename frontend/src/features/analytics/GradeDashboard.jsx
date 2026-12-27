@@ -25,7 +25,7 @@ export default function GradeDashboard({
         borderRadius: "10px",
         padding: "20px",
         marginBottom: "16px",
-        backgroundColor: "#ffffff",
+        backgroundColor: "var(--surface)",
       }}
     >
       {/* Header */}
@@ -40,10 +40,10 @@ export default function GradeDashboard({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: "1.25rem", color: "#111827" }}>
+          <h2 style={{ margin: 0, fontSize: "1.25rem", color: "var(--text)" }}>
             Grade Dashboard
           </h2>
-          <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "#6b7280" }}>
+          <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "var(--muted)" }}>
             Overall academic average and visual grade distribution
           </p>
         </div>
@@ -53,8 +53,8 @@ export default function GradeDashboard({
             fontWeight: 600,
             padding: "4px 10px",
             borderRadius: "999px",
-            backgroundColor: "#eff6ff",
-            color: "#1d4ed8",
+            backgroundColor: "var(--surface-raised)",
+            color: "var(--sky)",
             border: "1px solid #bfdbfe",
           }}
         >
@@ -69,8 +69,8 @@ export default function GradeDashboard({
             padding: "10px 12px",
             marginBottom: "16px",
             borderRadius: "6px",
-            backgroundColor: "#fef2f2",
-            color: "#991b1b",
+            backgroundColor: "var(--surface-raised)",
+            color: "var(--pink)",
             border: "1px solid #fecaca",
           }}
         >
@@ -99,7 +99,7 @@ export default function GradeDashboard({
             padding: "24px 16px",
             borderRadius: "10px",
             background: "linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)",
-            color: "#ffffff",
+            color: "var(--text)",
             boxShadow: "0 2px 6px rgba(37, 99, 235, 0.2)",
           }}
         >
@@ -152,7 +152,7 @@ export default function GradeDashboard({
             padding: "16px",
             borderRadius: "10px",
             border: "1px solid #e5e7eb",
-            backgroundColor: "#f9fafb",
+            backgroundColor: "var(--surface-raised)",
           }}
         >
           <div
@@ -163,18 +163,18 @@ export default function GradeDashboard({
               marginBottom: "12px",
             }}
           >
-            <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#1f2937" }}>
+            <h3 style={{ margin: 0, fontSize: "0.95rem", color: "var(--text)" }}>
               Course Average Breakdown
             </h3>
-            <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>Scale 0–100</span>
+            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>Scale 0–100</span>
           </div>
 
           {loading ? (
-            <p role="status" style={{ color: "#6b7280", margin: "auto 0" }}>
+            <p role="status" style={{ color: "var(--muted)", margin: "auto 0" }}>
               Loading chart...
             </p>
           ) : courseGrades.length === 0 ? (
-            <p style={{ color: "#6b7280", margin: "auto 0" }}>
+            <p style={{ color: "var(--muted)", margin: "auto 0" }}>
               No course grade data available for chart.
             </p>
           ) : (
@@ -197,7 +197,7 @@ export default function GradeDashboard({
                         justifyContent: "space-between",
                         fontSize: "0.82rem",
                         marginBottom: "4px",
-                        color: "#374151",
+                        color: "var(--muted)",
                       }}
                     >
                       <span>
@@ -210,7 +210,7 @@ export default function GradeDashboard({
                         width: "100%",
                         height: "10px",
                         borderRadius: "999px",
-                        backgroundColor: "#e5e7eb",
+                        backgroundColor: "var(--line)",
                         overflow: "hidden",
                       }}
                     >
@@ -219,7 +219,7 @@ export default function GradeDashboard({
                           width: `${score}%`,
                           height: "100%",
                           borderRadius: "999px",
-                          backgroundColor: score >= 85 ? "#2563eb" : "#60a5fa",
+                          backgroundColor: score >= 85 ? "var(--blue)" : "var(--sky)",
                           transition: "width 0.3s ease",
                         }}
                       />

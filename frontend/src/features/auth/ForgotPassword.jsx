@@ -14,17 +14,17 @@ export default function ForgotPassword({ onBack }) {
     try { setMessage(await requestReset(email)) } catch (err) { setError(err.message) } finally { setPending(false) }
   }
 
-  return <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 480, margin: '40px auto', padding: 16 }}>
+  return <main className="auth-form">
     <h1>שכחתי סיסמה</h1>
     <p>נשלח קישור חד-פעמי לאיפוס הסיסמה לכתובת המייל שלך.</p>
-    <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+    <form onSubmit={submit} className="field-stack">
       <label htmlFor="reset-email">כתובת מייל</label>
       <input id="reset-email" type="email" autoComplete="email" required dir="ltr"
         value={email} onChange={e => setEmail(e.target.value)} disabled={pending} />
-      <button disabled={pending || !email.trim()}>{pending ? 'שולח…' : 'שליחת קישור'}</button>
+      <button className="primary-button" disabled={pending || !email.trim()}>{pending ? 'שולח…' : 'שליחת קישור'}</button>
     </form>
     {message && <p role="status">{message}</p>}
-    {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
+    {error && <p role="alert">{error}</p>}
     <button type="button" onClick={onBack}>חזרה להתחברות</button>
   </main>
 }

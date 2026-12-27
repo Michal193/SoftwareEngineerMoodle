@@ -5,6 +5,8 @@ export const ROLE_DASHBOARDS = {
   student: {
     title: 'לוח בקרה – סטודנט',
     items: [
+      ['course-library', 'הקורסים שלי'],
+      ['student-tasks', 'רשימת המשימות שלי'],
       ['grades', 'לוח ציונים'],
       ['summary', 'סיכום חומר לימודי'],
       ['saved-summaries', 'סיכומים שמורים'],
@@ -13,7 +15,6 @@ export const ROLE_DASHBOARDS = {
       ['approved-feedback', 'ציון ומשוב מאושר'],
       ['assignments', 'מטלות קורס'],
       ['courses', 'נושאים וחומרי לימוד'],
-      ['student-tasks', 'רשימת המשימות שלי'],
       ['notifications-settings', 'הגדרות התראות'],
       ['profile', 'הפרופיל שלי'],
     ],
@@ -28,11 +29,13 @@ export const ROLE_DASHBOARDS = {
   },
   admin: {
     title: 'לוח בקרה – אדמין',
-    items: [['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
+    items: [['user-import', 'ייבוא משתמשים'], ['user-blocking', 'חסימת משתמשים'],
+      ['assignments', 'מטלות קורס'], ['courses', 'נושאים וחומרי לימוד'],
+      ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
   },
 }
 
-export default function RoleDashboard({ session, onNavigate, onSignOut }) {
+export default function RoleDashboard({ session, onNavigate, onSignOut, children }) {
   const dashboard = ROLE_DASHBOARDS[session.user.role]
 
   // Never guess a default role (same rule as the backend, #237).
@@ -48,10 +51,11 @@ export default function RoleDashboard({ session, onNavigate, onSignOut }) {
     <h1>{dashboard.title}</h1>
     {session.user.username && <p>שלום {session.user.username}</p>}
     <p>התחברת בהצלחה.</p>
-    <ul>
+    {children}
+    <ul className="dashboard-links">
       {dashboard.items.map(([screen, label]) =>
         <li key={screen}>
-          {/* The accessible name differs from the top nav button so both can coexist. */}
+          {/* Distinguish the dashboard shortcut from the Dock button. */}
           <button aria-label={`מעבר אל ${label}`} onClick={() => onNavigate(screen)}>{label}</button>
         </li>)}
     </ul>

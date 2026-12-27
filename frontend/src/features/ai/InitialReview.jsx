@@ -76,7 +76,7 @@ export default function InitialReview({ accessToken, onSessionExpired }) {
           <progress aria-label="הקובץ בהכנה" /> מכינים את קובץ ההגשה לניתוח, נא להמתין…
         </p>
       )}
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
+      {error && <p role="alert" className="error-text">{error}</p>}
       {result && (
         <p role="status">
           הקובץ <bdi>{result.fileName}</bdi> נקרא בהצלחה ({result.characters} תווים) ומוכן לניתוח.
