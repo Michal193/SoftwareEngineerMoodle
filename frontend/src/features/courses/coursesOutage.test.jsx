@@ -19,7 +19,9 @@ function serve(courses) {
   }))
 }
 
-const content = async url => Response.json(url.endsWith('/topics')
+const session = { access_token: 'token', user: { id: 'u1', role: 'student' } }
+const COURSES = [{ id: 'course-1', title: 'הנדסת תוכנה', role: 'student' }]
+const content = async url => Response.json(url.endsWith('/mine') ? COURSES : url.endsWith('/topics')
   ? [{ id: 't1', title: 'מבוא' }]
   : [{ id: 'm1', topic_id: 't1', title: 'מצגת ראשונה', file_name: 'intro.pdf' }])
 
@@ -33,7 +35,7 @@ function publish() {
 
 it('shows course materials while backend-ai is down, and does not depend on it', async () => {
   serve(content)
-  render(<CoursesWorkspace />)
+  render(<CoursesWorkspace session={session} />)
   expect(await screen.findByText(/מצגת ראשונה/)).toBeVisible()
   expect(screen.queryByRole('alert')).toBeNull()
   expect(fetch.mock.calls.some(([url]) => url.includes('/api/ai/'))).toBe(false)
@@ -45,7 +47,7 @@ it.each([
   ['a timeout', async () => { throw new DOMException('signal timed out', 'TimeoutError') }],
 ])('explains %s in Hebrew without technical details', async (_name, failure) => {
   serve(failure)
-  const { container } = render(<CoursesWorkspace />)
+  const { container } = render(<CoursesWorkspace session={session} />)
   expect(await screen.findByRole('alert')).toHaveTextContent('השירות אינו זמין כרגע')
   expect(container).not.toHaveTextContent(TECHNICAL)
 })
@@ -70,9 +72,12 @@ it('keeps the form and does not claim success when the connection is lost while 
 
 // Reads work, and every write gets the given answer.
 async function openAsLecturer(writeAnswer) {
-  serve(async (url, options) => (options?.method ? writeAnswer() : content(url)))
-  const view = render(<CoursesWorkspace />)
-  fireEvent.click(screen.getByRole('button', { name: 'מצב מרצה' }))
+  const courses = [{ ...COURSES[0], role: 'lecturer' }]
+  serve(async (url, options) => {
+    if (options?.method) return writeAnswer()
+    return url.endsWith('/mine') ? Response.json(courses) : content(url)
+  })
+  const view = render(<CoursesWorkspace session={{ ...session, user: { id: 'u2', role: 'lecturer' } }} />)
   await screen.findByText('שיוך חומר לנושא')
   return view
 }
@@ -114,8 +119,8 @@ it('shows no technical text when the server mixes it with Hebrew', async () => {
 
 it('replaces a crashed course screen with a Hebrew message', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  serve(async () => Response.json([null])) // a broken row that cannot be displayed
-  const { container } = render(<CoursesWorkspace />)
+  serve(async url => Response.json(url.endsWith('/mine') ? COURSES : [null])) // a broken row that cannot be displayed
+  const { container } = render(<CoursesWorkspace session={session} />)
   expect(await screen.findByText(/אירעה תקלה בהצגת המסך/)).toBeVisible()
   expect(container).not.toHaveTextContent(TECHNICAL)
 })

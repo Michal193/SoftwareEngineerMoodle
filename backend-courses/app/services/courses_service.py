@@ -36,6 +36,10 @@ class InvalidAssignment(Exception):
     pass
 
 
+class NotCourseMember(Exception):
+    pass
+
+
 def ping() -> dict:
     return {"domain": "courses", "pong": True}
 
@@ -47,6 +51,7 @@ def _require_lecturer_course_access(
     if authorization_service.verify_lecturer_course_access(
         lecturer.lecturer_id,
         course_id,
+        lecturer.access_token,
     ) is not True:
         raise authorization_service.LecturerNotAuthorized
 
@@ -67,7 +72,9 @@ def create_topic(
             "course_id": f"eq.{course_id}",
         }
     )
-    existing_topics = supabase_client.select("topics", existing_topics_query)
+    existing_topics = supabase_client.select(
+        "topics", existing_topics_query, access_token=lecturer.access_token
+    )
     normalized_title = title.casefold()
     if any(
         str(topic.get("title", "")).strip().casefold() == normalized_title
@@ -78,13 +85,37 @@ def create_topic(
     rows = supabase_client.insert(
         "topics",
         {"course_id": course_id, "title": title},
+        access_token=lecturer.access_token,
     )
     if not rows:
         raise RuntimeError("Supabase did not return the created topic")
     return rows[0]
 
 
-def list_topics(course_id: str) -> list[dict]:
+def list_my_courses(user: authorization_service.UserPrincipal) -> list[dict]:
+    """The user's courses, each with her role in that course."""
+    rows = supabase_client.select_as_user("course_catalog", user.access_token, {
+        "select": "id,title,course_memberships!inner(role)",
+        "course_memberships.user_id": f"eq.{user.user_id}",
+        "order": "title.asc,id.asc",
+        "limit": 200,
+    })
+    try:
+        return [
+            {"id": row["id"], "title": row["title"], "role": row["course_memberships"][0]["role"]}
+            for row in rows
+        ]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise supabase_client.SupabaseResponseError("Invalid course data") from exc
+
+
+def _require_course_membership(course_id: str, user: authorization_service.UserPrincipal) -> None:
+    if authorization_service.verify_course_membership(user, course_id) is not True:
+        raise NotCourseMember
+
+
+def list_topics(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:
+    _require_course_membership(course_id, user)
     query = urlencode(
         {
             "select": "*",
@@ -92,10 +123,11 @@ def list_topics(course_id: str) -> list[dict]:
             "order": "created_at.asc",
         }
     )
-    return supabase_client.select("topics", query)
+    return supabase_client.select("topics", query, access_token=user.access_token)
 
 
-def list_materials(course_id: str) -> list[dict]:
+def list_materials(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:
+    _require_course_membership(course_id, user)
     query = urlencode(
         {
             "select": "*",
@@ -103,7 +135,7 @@ def list_materials(course_id: str) -> list[dict]:
             "order": "created_at.asc",
         }
     )
-    return supabase_client.select("materials", query)
+    return supabase_client.select("materials", query, access_token=user.access_token)
 
 
 def upload_material(
@@ -135,12 +167,13 @@ def upload_material(
                 "course_id": f"eq.{clean_course_id}",
             }
         )
-        if not supabase_client.select("topics", topic_query):
+        if not supabase_client.select("topics", topic_query, access_token=lecturer.access_token):
             raise TopicNotFound
 
     material_id = str(uuid4())
     extension = file_name.rsplit(".", 1)[-1].lower()
-    storage_path = f"{material_id}.{extension}"
+    # The course folder ties the file to its course. The database checks it (AB#262).
+    storage_path = f"{clean_course_id}/{material_id}.{extension}"
     supabase_client.upload_storage_object(
         MATERIALS_BUCKET,
         storage_path,
@@ -161,7 +194,7 @@ def upload_material(
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     try:
-        rows = supabase_client.insert("materials", row)
+        rows = supabase_client.insert("materials", row, access_token=lecturer.access_token)
         if not rows:
             raise RuntimeError("Supabase did not return the saved material")
     except Exception:
@@ -185,7 +218,9 @@ def assign_material_topic(
         raise ValueError("Topic ID cannot be empty")
 
     material_query = urlencode({"select": "*", "id": f"eq.{material_id}"})
-    materials = supabase_client.select("materials", material_query)
+    materials = supabase_client.select(
+        "materials", material_query, access_token=lecturer.access_token
+    )
     if not materials:
         raise MaterialNotFound
 
@@ -199,7 +234,7 @@ def assign_material_topic(
             "course_id": f"eq.{material['course_id']}",
         }
     )
-    topics = supabase_client.select("topics", topic_query)
+    topics = supabase_client.select("topics", topic_query, access_token=lecturer.access_token)
     if not topics:
         raise TopicNotFound
 
@@ -208,6 +243,7 @@ def assign_material_topic(
         "materials",
         {"topic_id": topic_id},
         update_query,
+        access_token=lecturer.access_token,
     )
     if not updated_materials:
         raise MaterialNotFound
@@ -255,7 +291,7 @@ def create_material_download(
     if authorization_service.verify_student_enrollment(student, course_id) is not True:
         raise StudentNotEnrolled
 
-    material = supabase_client.get_material(material_id, course_id)
+    material = supabase_client.get_material(material_id, course_id, student.access_token)
     if material is None:
         raise MaterialNotFound
 

@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   assignMaterialTopic,
   createTopic,
   getMaterials,
+  getMyCourses,
   getTopics,
 } from './coursesApi'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import UploadMaterialForm from './UploadMaterialForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
+const STAFF = ['lecturer', 'teaching_assistant']
+const ROLE_NAMES = { lecturer: 'מרצה', teaching_assistant: 'מתרגל/ת', student: 'סטודנט/ית' }
 
 // AB#281: a crash in this screen shows a message instead of a blank page.
 export default function CoursesWorkspace({ session }) {
@@ -16,10 +19,10 @@ export default function CoursesWorkspace({ session }) {
 }
 
 function CourseContent({ session }) {
-  // TODO: Replace the manual course ID with the course-selection API when it is available.
-  const [courseId, setCourseId] = useState('course-1')
-  // TODO: Replace this temporary toggle with the signed-in user's role from the auth integration.
-  const [mode, setMode] = useState('student')
+  const accessToken = session?.access_token
+  const [courses, setCourses] = useState(null) // null until the list arrives
+  const [courseId, setCourseId] = useState('')
+  const latestCourse = useRef('') // an answer for a course that was replaced is ignored
   const [topics, setTopics] = useState([])
   const [materials, setMaterials] = useState([])
   const [topicTitle, setTopicTitle] = useState('')
@@ -29,18 +32,38 @@ function CourseContent({ session }) {
   const [topicError, setTopicError] = useState('')
   const [assignmentError, setAssignmentError] = useState('')
   const [assignmentSuccess, setAssignmentSuccess] = useState('')
+  const course = courses?.find(item => item.id === courseId)
+  // Only decides what to display. backend-courses and the database check every action again.
+  const canManage = STAFF.includes(course?.role) && STAFF.includes(session?.user?.role)
   const safeTopics = Array.isArray(topics) ? topics : []
   const safeMaterials = Array.isArray(materials) ? materials : []
 
-  async function loadCourseContent() {
-    if (!courseId.trim()) {
-      setError('חובה להזין מזהה קורס')
-      setTopics([])
-      setMaterials([])
-      return
-    }
-
+  async function loadCourses() {
     setLoading(true)
+    setError('')
+    try {
+      const result = await getMyCourses(accessToken)
+      setCourses(result)
+      if (result.length) selectCourse(result[0].id)
+      else setLoading(false)
+    } catch (requestError) {
+      setError(requestError.message)
+      setLoading(false)
+    }
+  }
+
+  function selectCourse(id) {
+    latestCourse.current = id
+    setCourseId(id)
+    setTopics([])
+    setMaterials([])
+    setAssignmentDrafts({})
+    return loadCourseContent(id)
+  }
+
+  // quiet: refresh the lists without hiding the screen, so messages in the forms stay visible.
+  async function loadCourseContent(id = courseId, { quiet = false } = {}) {
+    if (!quiet) setLoading(true)
     setError('')
     setTopicError('')
     setAssignmentError('')
@@ -48,24 +71,25 @@ function CourseContent({ session }) {
 
     try {
       const [topicsResult, materialsResult] = await Promise.all([
-        getTopics(courseId.trim()),
-        // TODO: Confirm the materials API contract with the team responsible for material uploads.
-        getMaterials(courseId.trim()),
+        getTopics(id, accessToken),
+        getMaterials(id, accessToken),
       ])
+      if (latestCourse.current !== id) return
       setTopics(topicsResult)
       setMaterials(materialsResult)
     } catch (requestError) {
+      if (latestCourse.current !== id) return
       setError(requestError.message)
       setTopics([])
       setMaterials([])
     } finally {
-      setLoading(false)
+      if (latestCourse.current === id) setLoading(false)
     }
   }
 
   useEffect(() => {
-    loadCourseContent()
-  }, [])
+    loadCourses()
+  }, [accessToken])
 
   function setAssignmentDraft(materialId, topicId) {
     setAssignmentDrafts(current => ({ ...current, [materialId]: topicId }))
@@ -84,7 +108,7 @@ function CourseContent({ session }) {
     setAssignmentError('')
 
     try {
-      await createTopic(courseId.trim(), title)
+      await createTopic(courseId, title, accessToken)
       setTopicTitle('')
       await loadCourseContent()
     } catch (requestError) {
@@ -105,7 +129,7 @@ function CourseContent({ session }) {
     setTopicError('')
 
     try {
-      await assignMaterialTopic(materialId, topicId)
+      await assignMaterialTopic(materialId, topicId, accessToken)
       await loadCourseContent()
       setAssignmentSuccess('השיוך נשמר בהצלחה')
     } catch (requestError) {
@@ -117,42 +141,30 @@ function CourseContent({ session }) {
     <section style={box} dir="rtl">
       <h2>נושאים וחומרי לימוד</h2>
 
-      <form
-        onSubmit={event => {
-          event.preventDefault()
-          loadCourseContent()
-        }}
-        style={{ marginBottom: 16 }}
-      >
-        <label>
-          מזהה קורס:{' '}
-          <input
-            value={courseId}
-            onChange={event => setCourseId(event.target.value)}
-            style={{ direction: 'ltr' }}
-          />
-        </label>{' '}
-        <button type="submit">טען קורס</button>{' '}
-        <button
-          type="button"
-          onClick={() => setMode('lecturer')}
-          disabled={mode === 'lecturer'}
-        >
-          מצב מרצה
-        </button>{' '}
-        <button
-          type="button"
-          onClick={() => setMode('student')}
-          disabled={mode === 'student'}
-        >
-          מצב סטודנט
-        </button>
-      </form>
+      {courses?.length > 0 && (
+        <p>
+          <label>
+            קורס:{' '}
+            <select value={courseId} onChange={event => selectCourse(event.target.value)}>
+              {courses.map(item => (
+                <option key={item.id} value={item.id}>{item.title}</option>
+              ))}
+            </select>
+          </label>{' '}
+          {course && <span>התפקיד שלך בקורס: {ROLE_NAMES[course.role] ?? course.role}</span>}
+        </p>
+      )}
+      {courses?.length === 0 && <p>עדיין אין קורסים שמשויכים אלייך.</p>}
 
       {loading && <p>טוען נושאים וחומרי לימוד…</p>}
       {error && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {error}</p>}
+      {error && !loading && (
+        <button type="button" onClick={() => (course ? loadCourseContent() : loadCourses())}>
+          ניסיון חוזר
+        </button>
+      )}
 
-      {!loading && !error && mode === 'lecturer' && (
+      {!loading && !error && canManage && (
         <>
           <section style={{ ...box, marginTop: 16 }}>
             <h3>יצירת נושא חדש</h3>
@@ -168,9 +180,9 @@ function CourseContent({ session }) {
           </section>
 
           <UploadMaterialForm
-            courseId={courseId.trim()}
-            accessToken={session?.access_token}
-            onUploadSuccess={loadCourseContent}
+            courseId={courseId}
+            accessToken={accessToken}
+            onUploadSuccess={() => loadCourseContent(courseId, { quiet: true })}
           />
 
           <section style={{ ...box, marginTop: 16 }}>
@@ -244,7 +256,7 @@ function CourseContent({ session }) {
         </>
       )}
 
-      {!loading && !error && (
+      {!loading && !error && course && (
         <section style={{ marginTop: 16 }}>
           {safeTopics.length === 0 ? (
             <p>אין נושאים בקורס.</p>
