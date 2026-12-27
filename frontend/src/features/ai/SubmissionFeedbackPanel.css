@@ -1,0 +1,20 @@
+.submission-feedback-panel {
+  direction: rtl;
+  text-align: right;
+}
+
+.submission-feedback-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 768px) {
+  .submission-feedback-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.submission-feedback-multiline {
+  white-space: pre-line;
+}

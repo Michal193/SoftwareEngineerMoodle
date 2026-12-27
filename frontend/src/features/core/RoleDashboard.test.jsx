@@ -18,6 +18,12 @@ describe('RoleDashboard (#238)', () => {
     expect(screen.queryByRole('button', { name: 'מעבר אל לוח ציונים' })).not.toBeInTheDocument()
   })
 
+  it.each([['lecturer', true], ['teaching_assistant', true], ['admin', false], ['student', false]])(
+    'offers the initial review to %s: %s', (role, offered) => {
+      render(<RoleDashboard session={sessionFor(role)} onNavigate={() => {}} onSignOut={() => {}} />)
+      expect(Boolean(screen.queryByRole('button', { name: 'מעבר אל בדיקה ראשונית' }))).toBe(offered)
+    })
+
   it('shows an error and no menu for an unknown role', () => {
     render(<RoleDashboard session={sessionFor('hacker')} onNavigate={() => {}} onSignOut={() => {}} />)
     expect(screen.getByRole('alert')).toHaveTextContent('לא זוהה תפקיד')

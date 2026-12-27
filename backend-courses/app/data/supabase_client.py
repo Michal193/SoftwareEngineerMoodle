@@ -15,6 +15,14 @@ class SupabaseResponseError(Exception):
     pass
 
 
+class SubmissionAlreadyExists(Exception):
+    pass
+
+
+class SupabaseDependencyUnavailable(Exception):
+    pass
+
+
 def _config() -> tuple[str, str]:
     url, key = os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_KEY", "")
     if not url or not key or "your_" in url or "your_" in key:
@@ -60,12 +68,15 @@ def _headers(key: str) -> dict[str, str]:
     }
 
 
-def insert(table: str, row: dict) -> list:
+def insert(table: str, row: dict, access_token: str | None = None) -> list:
     url, key = _config()
+    headers = _headers(key)
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
     response = httpx.post(
         f"{url}/rest/v1/{table}",
         json=row,
-        headers=_headers(key),
+        headers=headers,
         timeout=10,
     )
     response.raise_for_status()
@@ -90,12 +101,15 @@ def select(
     return response.json()
 
 
-def update(table: str, row: dict, query: str) -> list:
+def update(table: str, row: dict, query: str, access_token: str | None = None) -> list:
     url, key = _config()
+    headers = _headers(key)
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
     response = httpx.patch(
         f"{url}/rest/v1/{table}?{query}",
         json=row,
-        headers=_headers(key),
+        headers=headers,
         timeout=10,
     )
     response.raise_for_status()
@@ -140,9 +154,9 @@ def delete_storage_object(bucket: str, path: str) -> None:
     response.raise_for_status()
 
 
-def create_assignment(row: dict) -> dict:
+def create_assignment(row: dict, access_token: str) -> dict:
     try:
-        rows = insert("assignments", row)
+        rows = insert("assignments", row, access_token=access_token)
     except ValueError as exc:
         raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
@@ -150,46 +164,11 @@ def create_assignment(row: dict) -> dict:
     return rows[0]
 
 
-def list_assignments(course_id: str, access_token: str) -> list[dict]:
-    query = urlencode(
-        {
-            "select": "*",
-            "course_id": f"eq.{course_id}",
-            "order": "due_date.asc,created_at.asc",
-        }
-    )
-    try:
-        rows = select("assignments", query, access_token)
-    except ValueError as exc:
-        raise SupabaseResponseError("Supabase returned an invalid assignments response") from exc
-    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-        raise SupabaseResponseError("Supabase returned an invalid assignments response")
-    return rows
-
-
-def get_assignment(
-    assignment_id: str,
+def get_material(
+    material_id: str,
     course_id: str,
-    access_token: str,
+    access_token: str | None = None,
 ) -> dict | None:
-    query = urlencode(
-        {
-            "select": "*",
-            "id": f"eq.{assignment_id}",
-            "course_id": f"eq.{course_id}",
-            "limit": "1",
-        }
-    )
-    try:
-        rows = select("assignments", query, access_token)
-    except ValueError as exc:
-        raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
-    if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
-        raise SupabaseResponseError("Supabase returned an invalid assignment response")
-    return rows[0] if rows else None
-
-
-def get_material(material_id: str, course_id: str) -> dict | None:
     query = urlencode(
         {
             "select": "*",
@@ -199,12 +178,292 @@ def get_material(material_id: str, course_id: str) -> dict | None:
         }
     )
     try:
-        rows = select("materials", query)
+        rows = select("materials", query, access_token=access_token)
     except ValueError as exc:
         raise SupabaseResponseError("Supabase returned an invalid material response") from exc
     if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
         raise SupabaseResponseError("Supabase returned an invalid material response")
     return rows[0] if rows else None
+
+
+def get_submission(submission_id: str, access_token: str) -> dict | None:
+    query = urlencode(
+        {
+            "select": "*",
+            "id": f"eq.{submission_id}",
+            "limit": "1",
+        }
+    )
+    try:
+        rows = select("submissions", query, access_token=access_token)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid submission response") from exc
+    if not isinstance(rows, list) or (rows and not isinstance(rows[0], dict)):
+        raise SupabaseResponseError("Supabase returned an invalid submission response")
+    return rows[0] if rows else None
+
+
+def get_submissions(
+    course_id: str,
+    assignment_id: str,
+    access_token: str,
+) -> list[dict]:
+    query = urlencode(
+        {
+            "select": "*",
+            "course_id": f"eq.{course_id}",
+            "assignment_id": f"eq.{assignment_id}",
+            "order": "submitted_at.desc",
+        }
+    )
+    try:
+        rows = select("submissions", query, access_token=access_token)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid submissions response") from exc
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise SupabaseResponseError("Supabase returned an invalid submissions response")
+    return rows
+
+
+def _encode_storage_path(storage_path: str, bucket_name: str) -> str:
+    if (
+        not isinstance(storage_path, str)
+        or not storage_path
+        or storage_path != storage_path.strip()
+        or storage_path.startswith("/")
+        or "\\" in storage_path
+    ):
+        raise SupabaseResponseError("Supabase storage path is invalid")
+
+    segments = storage_path.split("/")
+    if any(segment in ("", ".", "..") for segment in segments) or segments[0] == bucket_name:
+        raise SupabaseResponseError("Supabase storage path is invalid")
+    return "/".join(quote(segment, safe="") for segment in segments)
+
+
+def _normalize_submission_signed_url(signed_url: str, base_url: str) -> str:
+    try:
+        parsed = urlsplit(signed_url)
+        base = urlsplit(base_url)
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
+
+    if base.scheme != "https":
+        raise SupabaseResponseError("Supabase storage must use HTTPS")
+
+    if parsed.scheme or parsed.netloc:
+        try:
+            same_host = parsed.hostname == base.hostname and parsed.port == base.port
+        except ValueError as exc:
+            raise SupabaseResponseError("Supabase returned an invalid signed URL") from exc
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or not same_host
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise SupabaseResponseError("Supabase returned an unexpected signed URL")
+        return signed_url
+
+    if parsed.path.startswith("/storage/v1/"):
+        path = parsed.path
+    elif parsed.path.startswith("/"):
+        path = f"/storage/v1{parsed.path}"
+    else:
+        path = f"/storage/v1/{parsed.path}"
+
+    return urlunsplit((base.scheme, base.netloc, path, parsed.query, parsed.fragment))
+
+
+def validate_submission_file_url(file_url: str) -> str:
+    url, _ = _config()
+    try:
+        parsed = urlsplit(file_url)
+        base = urlsplit(url)
+        same_host = parsed.hostname == base.hostname and parsed.port == base.port
+    except (TypeError, ValueError) as exc:
+        raise SupabaseResponseError("Submission file URL is invalid") from exc
+
+    if (
+        parsed.scheme != "https"
+        or base.scheme != "https"
+        or not parsed.netloc
+        or not same_host
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise SupabaseResponseError("Submission file URL is not an allowed HTTPS URL")
+    return file_url
+
+
+def create_signed_submission_url(
+    storage_path: str,
+    expires_in: int,
+    access_token: str,
+) -> str:
+    url, key = _config()
+    encoded_path = _encode_storage_path(storage_path, "submissions")
+    endpoint = f"{url}/storage/v1/object/sign/submissions/{encoded_path}"
+    headers = _headers(key)
+    headers["Authorization"] = f"Bearer {access_token}"
+    response = httpx.post(
+        endpoint,
+        json={"expiresIn": expires_in},
+        headers=headers,
+        timeout=10,
+    )
+    response.raise_for_status()
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signing response") from exc
+    if not isinstance(payload, dict):
+        raise SupabaseResponseError("Supabase returned an invalid signing response")
+
+    signed_url = payload.get("signedURL") or payload.get("signedUrl")
+    if not isinstance(signed_url, str) or not signed_url:
+        raise SupabaseResponseError("Supabase signing response did not contain a signed URL")
+    normalized_url = _normalize_submission_signed_url(signed_url, url)
+    parsed_url = urlsplit(normalized_url)
+    if (
+        not parsed_url.path.startswith("/storage/v1/object/sign/submissions/")
+        or not parsed_url.query
+    ):
+        raise SupabaseResponseError("Supabase returned an unexpected submission signed URL")
+    return normalized_url
+
+
+def get_assignment(
+    assignment_id: str,
+    course_id: str,
+    access_token: str,
+) -> dict | None:
+    try:
+        rows = select_as_user(
+            "assignments",
+            access_token,
+            {
+                "select": "*",
+                "id": f"eq.{assignment_id}",
+                "course_id": f"eq.{course_id}",
+                "limit": "1",
+            },
+        )
+    except httpx.HTTPStatusError as error:
+        body = error.response.text.lower()
+        if error.response.status_code == 404 and (
+            "pgrst205" in body or "could not find the table" in body
+        ):
+            raise SupabaseDependencyUnavailable(
+                "The assignments table is not available"
+            ) from error
+        raise
+    if not rows:
+        return None
+    if not {"id", "course_id"}.issubset(rows[0]):
+        raise SupabaseResponseError("Supabase returned an invalid assignment response")
+    return rows[0]
+
+
+def create_submission(row: dict, access_token: str) -> dict:
+    url, key = _config()
+    response = httpx.post(
+        f"{url}/rest/v1/rpc/create_assignment_submission",
+        json={
+            "p_id": row["id"],
+            "p_course_id": row["course_id"],
+            "p_assignment_id": row["assignment_id"],
+            "p_student_id": row["student_id"],
+            "p_file_name": row["file_name"],
+            "p_storage_path": row["storage_path"],
+            "p_file_size_bytes": row["file_size_bytes"],
+            "p_content_type": row["content_type"],
+        },
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        if response.status_code == 409:
+            try:
+                details = response.json()
+            except ValueError:
+                details = {}
+            if (
+                isinstance(details, dict)
+                and details.get("code") == "23505"
+                and details.get("message") == "Student already submitted this assignment"
+            ):
+                raise SubmissionAlreadyExists from error
+        raise
+
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise SupabaseResponseError("Supabase returned an invalid submission response") from error
+    if isinstance(payload, list) and len(payload) == 1 and isinstance(payload[0], dict):
+        payload = payload[0]
+    required_fields = {
+        "id",
+        "course_id",
+        "assignment_id",
+        "student_id",
+        "file_name",
+        "storage_path",
+        "file_size_bytes",
+        "content_type",
+        "submitted_at",
+        "status",
+    }
+    if not isinstance(payload, dict) or not required_fields.issubset(payload):
+        raise SupabaseResponseError("Supabase returned an invalid submission response")
+    return payload
+
+
+def get_student_submission(
+    course_id: str,
+    assignment_id: str,
+    student_id: str,
+    access_token: str,
+) -> dict | None:
+    rows = select_as_user(
+        "submissions",
+        access_token,
+        {
+            "select": (
+                "id,course_id,assignment_id,student_id,file_name,"
+                "file_size_bytes,content_type,submitted_at,status"
+            ),
+            "course_id": f"eq.{course_id}",
+            "assignment_id": f"eq.{assignment_id}",
+            "student_id": f"eq.{student_id}",
+            "order": "submitted_at.desc",
+            "limit": "1",
+        },
+    )
+    if not rows:
+        return None
+    required_fields = {
+        "id",
+        "course_id",
+        "assignment_id",
+        "student_id",
+        "file_name",
+        "file_size_bytes",
+        "content_type",
+        "submitted_at",
+        "status",
+    }
+    if not required_fields.issubset(rows[0]):
+        raise SupabaseResponseError("Supabase returned an invalid submission response")
+    return rows[0]
 
 
 def get_authenticated_user(token: str) -> str | None:
@@ -258,7 +517,6 @@ def download_material_bytes(signed_url: str, max_bytes: int) -> bytes:
 
 
 def create_signed_material_url(storage_path: str, expires_in: int, access_token: str) -> str:
-    """Use the requesting student's JWT, not service_role, so Storage RLS checks the reader."""
     url, key = _config()
     encoded_path = "/".join(quote(segment, safe="") for segment in storage_path.split("/"))
     endpoint = f"{url}/storage/v1/object/sign/course-materials/{encoded_path}"
