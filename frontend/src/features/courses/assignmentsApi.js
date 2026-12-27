@@ -1,4 +1,5 @@
 import { SERVICES } from '../../api.js'
+import { auth, requestArray } from './coursesApi.js'
 import { NOT_CONFIRMED, requestJson, ServiceError } from './serviceErrors.js'
 
 const FIELDS = {
@@ -18,14 +19,19 @@ function validationMessage(detail) {
     : 'הבקשה לא תקינה. בדקו את פרטי המטלה ונסו שוב.'
 }
 
-export async function publishAssignment(courseId, payload) {
+// The published assignments of a course. The server returns them only to its members.
+export function getAssignments(courseId, accessToken) {
+  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/assignments`, accessToken)
+}
+
+export async function publishAssignment(courseId, payload, accessToken) {
   let assignment
   try {
     assignment = await requestJson(
       `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...auth(accessToken) },
         body: JSON.stringify({
           title: payload.title,
           instructions: payload.instructions,
@@ -36,30 +42,11 @@ export async function publishAssignment(courseId, payload) {
     )
   } catch (error) {
     if (error.status === 422) error.message = validationMessage(error.detail)
-    if (
-      error.status === 503 &&
-      typeof error.detail === 'string' &&
-      /lecturer authentication is not configured|authentication provider unavailable/i.test(error.detail)
-    ) {
-      // TODO: remove fallback once Team Core auth is merged
-      return {
-        assignment: {
-          id: globalThis.crypto?.randomUUID?.() || `local-${Date.now()}`,
-          course_id: courseId,
-          title: payload.title,
-          instructions: payload.instructions,
-          due_date: payload.due_date,
-          topic_id: payload.topic_id || null,
-          created_at: new Date().toISOString(),
-        },
-        notice: 'האימות עדיין אינו זמין. המטלה נשמרה מקומית לתצוגה זמנית בלבד.',
-      }
-    }
     throw error
   }
 
   if (!assignment?.id) { // only an answer with an ID confirms that it was saved
     throw new ServiceError(NOT_CONFIRMED)
   }
-  return { assignment, notice: '' }
+  return assignment
 }

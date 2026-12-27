@@ -15,9 +15,9 @@ const request = (path, options, settings) =>
   requestJson(`${SERVICES.courses}${path}`, options, settings)
 
 // The signed-in user's token. The server decides what she may see or change.
-const auth = accessToken => (accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+export const auth = accessToken => (accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
 
-async function requestArray(path, accessToken) {
+export async function requestArray(path, accessToken) {
   const data = await request(path, { headers: auth(accessToken) })
   if (!Array.isArray(data)) {
     throw new ServiceError(UNAVAILABLE)

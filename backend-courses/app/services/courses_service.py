@@ -269,6 +269,13 @@ def create_assignment(
     topic_id = assignment.get("topic_id")
     if topic_id is not None and not isinstance(topic_id, str):
         raise InvalidAssignment("topic_id must be a string")
+    topic_id = topic_id.strip() or None if topic_id else None
+    if topic_id and not supabase_client.select_as_user("topics", lecturer.access_token, {
+        "select": "id",
+        "id": f"eq.{topic_id}",
+        "course_id": f"eq.{course_id}",
+    }):
+        raise TopicNotFound
 
     row = {
         "id": str(uuid4()),
@@ -279,7 +286,16 @@ def create_assignment(
         "due_date": due_date.isoformat(),
         "created_by": lecturer.lecturer_id,
     }
-    return supabase_client.create_assignment(row)
+    return supabase_client.create_assignment(row, lecturer.access_token)
+
+
+def list_assignments(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:
+    _require_course_membership(course_id, user)
+    return supabase_client.select_as_user("assignments", user.access_token, {
+        "select": "*",
+        "course_id": f"eq.{course_id}",
+        "order": "due_date.asc,created_at.asc",
+    })
 
 
 def create_material_download(

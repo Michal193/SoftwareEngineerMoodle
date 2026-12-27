@@ -146,9 +146,9 @@ def delete_storage_object(bucket: str, path: str) -> None:
     response.raise_for_status()
 
 
-def create_assignment(row: dict) -> dict:
+def create_assignment(row: dict, access_token: str) -> dict:
     try:
-        rows = insert("assignments", row)
+        rows = insert("assignments", row, access_token=access_token)
     except ValueError as exc:
         raise SupabaseResponseError("Supabase returned an invalid assignment response") from exc
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):

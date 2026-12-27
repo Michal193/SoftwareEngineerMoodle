@@ -192,6 +192,8 @@ def _create_assignment(
         raise HTTPException(status_code=503, detail="Course access verification is not configured")
     except courses_service.InvalidAssignment as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except courses_service.TopicNotFound:
+        raise HTTPException(status_code=404, detail=TOPIC_NOT_FOUND_DETAIL)
     except SupabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Supabase is not configured")
     except SupabaseResponseError:
@@ -467,6 +469,35 @@ def create_assignment(
     lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
 ):
     return _create_assignment(course_id, assignment, lecturer)
+
+
+@router.get(
+    "/{course_id}/assignments",
+    response_model=list[AssignmentResponse],
+    summary="List course assignments",
+    description="List the assignments of a course for its members, ordered by due date.",
+    responses={
+        401: {"description": "Authentication is required"},
+        403: {"description": "The user is not a member of this course"},
+        502: {"description": "Supabase could not return the assignments"},
+        503: {"description": "Supabase is not configured"},
+    },
+)
+def list_assignments(
+    course_id: str,
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
+    """Return the assignments of the specified course."""
+    try:
+        return courses_service.list_assignments(course_id, user)
+    except courses_service.NotCourseMember as exc:
+        raise HTTPException(status_code=403, detail="User is not a member of this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (SupabaseResponseError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Failed to fetch assignments from Supabase") from exc
 
 
 @router.get(
