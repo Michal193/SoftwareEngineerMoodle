@@ -190,3 +190,85 @@ def test_internal_error_is_sanitized(monkeypatch, auth_as_student_a):
     assert res.status_code == 500
     assert res.json() == {"detail": "Internal server error"}
     assert "sensitive_db_connection_string_leak" not in res.text
+
+
+# --- Task #121: Logic & Data Validation Tests ---
+
+
+def test_list_tasks_empty_for_student(monkeypatch, auth_as_student_a):
+    monkeypatch.setattr(supabase_client, "select", lambda *args, **kwargs: [])
+
+    res = client.get(
+        "/api/analytics/tasks",
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+@pytest.mark.parametrize(
+    "bad_due_date",
+    [
+        "not-a-date",
+        "2026-13-45T12:00:00Z",
+        "2026-02-30T12:00:00+00:00",
+    ],
+)
+def test_create_task_invalid_due_date_rejected(auth_as_student_a, bad_due_date):
+    res = client.post(
+        "/api/analytics/tasks",
+        json={
+            "course_id": "CS101",
+            "title": "Invalid Date Task",
+            "due_date": bad_due_date,
+        },
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert res.status_code == 422
+
+
+def test_create_task_valid_due_date_accepted(monkeypatch, auth_as_student_a):
+    valid_due_date = "2026-12-20T15:00:00+00:00"
+
+    def fake_insert(table, row, user_token=None):
+        task = _sample_task(task_id=11, student_id=row["student_id"])
+        task["due_date"] = valid_due_date
+        return [task]
+
+    monkeypatch.setattr(supabase_client, "insert", fake_insert)
+
+    res = client.post(
+        "/api/analytics/tasks",
+        json={
+            "course_id": "CS101",
+            "title": "Valid Date Task",
+            "due_date": valid_due_date,
+        },
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert res.status_code == 201
+    returned_dt = datetime.fromisoformat(res.json()["due_date"].replace("Z", "+00:00"))
+    assert returned_dt == datetime.fromisoformat(valid_due_date)
+
+
+def test_create_task_invalid_status_rejected(auth_as_student_a):
+    res = client.post(
+        "/api/analytics/tasks",
+        json={
+            "course_id": "CS101",
+            "title": "Bad Status Task",
+            "status": "unknown_status",
+        },
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert res.status_code == 422
+
+
+def test_complete_nonexistent_task_returns_404(monkeypatch, auth_as_student_a):
+    monkeypatch.setattr(supabase_client, "select", lambda *args, **kwargs: [])
+
+    res = client.patch(
+        "/api/analytics/tasks/999/complete",
+        headers={"Authorization": "Bearer token-a"},
+    )
+    assert res.status_code == 404
