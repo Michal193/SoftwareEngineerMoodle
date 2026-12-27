@@ -131,6 +131,29 @@ localized duplicate-title message. Duplicate detection currently runs in the
 service before insertion; it is not backed by a database uniqueness
 constraint.
 
+### Read the grade log (admins only)
+
+`GET /api/courses/audit-logs` with `Authorization: Bearer <token>`
+
+Every save of a grade or feedback, newest first, from `grade_audit_logs`. The rows
+are written by a database trigger on the AI team's `ai_feedback` table. Run first, in
+order: `supabase/202612270003_team1_grade_audit_log.sql` and
+`supabase/202612270005_team1_log_feedback_saves.sql`.
+
+Optional filters: `submission_id`, `date_from` (included) and `date_to` (not
+included). Dates need a time zone, for example `2026-12-27T00:00:00Z`.
+`limit` is 1 to 500, default 100. For the next page send `before` with the
+`next_before` of the last answer.
+
+```json
+{"rows": [{"id": 7, "submission_id": "s1", "action": "grade_change", "previous_grade": 70, "new_grade": 85}], "next_before": null}
+```
+
+(The row is shortened here. All the columns of the table are returned.)
+
+`401` no valid token, `403` not an active admin, `422` invalid filter, `503` the
+role cannot be checked or Supabase is not configured, `502` the log cannot be read.
+
 ### List topics
 
 `GET /api/courses/{course_id}/topics`

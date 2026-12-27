@@ -27,6 +27,20 @@ class LecturerNotAuthorized(Exception):
     pass
 
 
+class AdminAuthenticationRequired(Exception):
+    pass
+
+
+class AdminNotAuthorized(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class AdminPrincipal:
+    admin_id: str
+    access_token: str
+
+
 @dataclass(frozen=True)
 class StudentPrincipal:
     student_id: str
@@ -57,6 +71,27 @@ def authenticate_student(authorization: str | None) -> StudentPrincipal:
     if student_id is None:
         raise StudentAuthenticationRequired
     return StudentPrincipal(student_id, token)
+
+
+def authenticate_admin(authorization: str | None) -> AdminPrincipal:
+    """The caller is signed in and is an active admin in Core's profiles table."""
+    try:
+        # The student check validates only the token itself, so it fits every signed-in user.
+        user = authenticate_student(authorization)
+    except StudentAuthenticationRequired:
+        raise AdminAuthenticationRequired from None
+
+    try:
+        profiles = supabase_client.select_as_user("profiles", user.access_token, {
+            "select": "role,status",
+            "id": f"eq.{user.student_id}",
+            "limit": 1,
+        })
+    except (supabase_client.SupabaseNotConfigured, supabase_client.SupabaseResponseError, httpx.HTTPError):
+        raise AuthenticationProviderUnavailable from None
+    if not profiles or profiles[0].get("role") != "admin" or profiles[0].get("status") != "active":
+        raise AdminNotAuthorized
+    return AdminPrincipal(user.student_id, user.access_token)
 
 
 def verify_student_enrollment(student: StudentPrincipal, course_id: str) -> bool:
