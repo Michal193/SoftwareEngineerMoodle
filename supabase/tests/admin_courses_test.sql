@@ -1,4 +1,4 @@
--- Test for 202612270005_admin_courses.sql (AB#246, AB#255).
+-- Test for 202612280002_admin_courses.sql (AB#246, AB#255).
 -- Run in Supabase -> SQL Editor AFTER the migration. Everything is rolled back at the end.
 --   * "Success. No rows returned"  -> every check passed.
 --   * a red error starting with "FAIL" -> the message says which check failed.

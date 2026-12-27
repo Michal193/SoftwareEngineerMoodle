@@ -1,7 +1,7 @@
 """Admin rules and account status (AB#209, AB#215, AB#247). No HTTP, no database.
 
 One status field: 'active' or 'inactive'. Only 'active' gives access, so the older
-value 'blocked' (before migration 202612270004) is denied in the same way.
+value 'blocked' (before migration 202612280001) is denied in the same way.
 
 - require_active: every protected request checks the CURRENT status in profiles,
   so a user who is deactivated while logged in loses access on her next request,
