@@ -23,8 +23,14 @@
 -- Known limitation (review by Shira, 23/12): a call WITHOUT a user (401) cannot be checked.
 -- Anyone with the public anon key can write a fake 401 with any path, and a flood of fake
 -- calls can use up the shared limit of 60 per minute and hide real 401s in that minute.
--- So these rows are marked changes.verified = false, and they are a hint, not proof.
--- Rows WITH a user (403) are verified: who comes from her token. To make 401s trustworthy,
+-- So these rows are marked changes.identity_verified = false, and they are a hint, not proof.
+-- Rows WITH a user have identity_verified = true: WHO comes from her token.
+-- identity_verified says only who called, NOT that a 403 really happened (review: Esther,
+-- 27/12): a signed-in user can call the function herself and log a fake 403 - but only
+-- about herself (never someone else), and at most 30 a minute. The database cannot see
+-- the HTTP answer; that the 403 really happened is known only to the caller, Yael's
+-- middleware (#251), which calls the function only after it sent a real 401/403.
+-- To make 401s trustworthy,
 -- the server would need its own trusted identity to call this function (future work).
 
 alter table public.audit_log add column if not exists path text;
@@ -85,7 +91,7 @@ begin
   insert into public.audit_log (actor_id, actor_role, action, target_user_id, path, method, changes)
   values (uid, who, 'unauthorized_access', uid, p_path, upper(p_method),
           jsonb_build_object('status', p_status, 'user_role', coalesce(user_role, 'none'),
-                             'verified', uid is not null));
+                             'identity_verified', uid is not null));
   return true;
 end;
 $$;
