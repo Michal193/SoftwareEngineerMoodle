@@ -42,6 +42,11 @@ def login(body: LoginRequest, repository=Depends(get_auth_repository)):
             return LoginResponse.model_validate(session)
         except ValidationError:
             raise auth_service.AuthenticationUnavailable() from None
+    except auth_service.AccountInactive:
+        # AB#245: must come before InvalidCredentials, its parent class.
+        raise HTTPException(status_code=403, detail={
+            "code": "ACCOUNT_INACTIVE",
+            "message": "חשבונך הושבת זמנית. יש לפנות למנהל המערכת."}) from None
     except auth_service.InvalidCredentials:
         raise HTTPException(status_code=401, detail="שם משתמש או סיסמה שגויים") from None
     except auth_service.AuthenticationUnavailable:

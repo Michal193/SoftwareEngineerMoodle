@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 import pytest
 from app.data import auth_repository as module
-from app.services.auth_service import InvalidCredentials, AuthenticationUnavailable
+from app.services.auth_service import AccountInactive, InvalidCredentials, AuthenticationUnavailable
 from app.services.login_attempts import LoginState
 
 
@@ -41,6 +41,7 @@ def setup(monkeypatch):
             yield connection.saved
     class Provider:
         calls = 0
+        signed_out = []
         error = None
         user_id = 'test-id'
         def authenticate(self, email, password):
@@ -50,6 +51,8 @@ def setup(monkeypatch):
             if Provider.error: raise Provider.error
             return {'access_token': 'test-token', 'token_type': 'bearer', 'expires_in': 3600,
                     'user': {'id': Provider.user_id}}
+        def sign_out(self, access_token):
+            Provider.signed_out.append(access_token)
     monkeypatch.setattr(module, 'login_connection', connect)
     monkeypatch.setattr(module, 'PostgresLoginStore', Store)
     monkeypatch.setattr(module, 'SupabasePasswordProvider', Provider)
@@ -81,13 +84,36 @@ def test_rejected_attempts_commit_and_lockout_skips_provider(setup):
     assert provider.calls == 3
 
 
-@pytest.mark.parametrize('blocked', [False, True])
-def test_unknown_or_blocked_profile_rejects_before_provider(setup, blocked):
+def test_unknown_profile_rejects_before_provider(setup):
     connection, provider = setup
-    if blocked: connection.profile['status'] = 'blocked'
-    else: connection.profile = None
+    connection.profile = None
     with pytest.raises(InvalidCredentials): login()
     assert provider.calls == 0
+
+
+@pytest.mark.parametrize('status', ['inactive', 'blocked'])
+def test_inactive_account_with_correct_password_gets_no_session(setup, status):
+    """AB#245: a clear reason, no session returned, and the provider session is closed."""
+    connection, provider = setup
+    connection.profile.update(role='lecturer', status=status)
+    with pytest.raises(AccountInactive): login()
+    assert provider.signed_out == ['test-token']
+    assert connection.commits == 0
+
+
+def test_inactive_account_with_wrong_password_does_not_reveal_status(setup):
+    connection, provider = setup
+    connection.profile['status'] = 'inactive'
+    provider.error = InvalidCredentials()
+    for attempt in range(1, 4):
+        with pytest.raises(InvalidCredentials) as raised: login()
+        assert not isinstance(raised.value, AccountInactive)
+        assert connection.saved.failed_attempts == attempt
+    # Locked: even the correct password now gets only the generic error.
+    provider.error = None
+    with pytest.raises(InvalidCredentials) as raised: login()
+    assert not isinstance(raised.value, AccountInactive)
+    assert provider.calls == 3
 
 
 def test_outage_rolls_back_instead_of_counting_password_failure(setup):
@@ -117,17 +143,18 @@ def test_failed_commit_on_third_rejection_does_not_persist_lock(setup):
     assert connection.commits == 0
 
 
-def test_profile_blocked_during_provider_call_cannot_receive_session(setup, monkeypatch):
+def test_profile_deactivated_during_provider_call_cannot_receive_session(setup, monkeypatch):
     connection, provider = setup
     connection.saved.failed_attempts = 2
     original = provider.authenticate
     def authenticate(self, email, password):
         session = original(self, email, password)
-        connection.profile['status'] = 'blocked'
+        connection.profile['status'] = 'inactive'
         return session
     monkeypatch.setattr(provider, 'authenticate', authenticate)
-    with pytest.raises(InvalidCredentials): login()
+    with pytest.raises(AccountInactive): login()
     assert provider.calls == 1
+    assert provider.signed_out == ['test-token']
     assert connection.saved == LoginState(failed_attempts=2)
     assert connection.commits == 0
 
