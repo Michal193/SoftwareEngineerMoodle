@@ -15,7 +15,16 @@ it.each([400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503, 504])(
     expect(error.message).not.toMatch(/[A-Za-z0-9{}]/)
   })
 
-it('keeps a Hebrew explanation of the server, but not for a server failure', () => {
+it.each([400, 401, 403, 404, 409, 413, 422, 429])(
+  'hides a detail of status %s that mixes Hebrew with technical text', async status => {
+    answer(Response.json(
+      { detail: 'שגיאה: duplicate key, SELECT * FROM course_topics (HTTP 409)' }, { status }))
+    const error = await requestJson('/x').catch(e => e)
+    expect(error.message).toMatch(/[א-ת]/)
+    expect(error.message).not.toMatch(/[A-Za-z0-9*()]/)
+  })
+
+it('keeps a known Hebrew explanation of the server, but not for a server failure', () => {
   expect(messageFor(400, 'כבר קיים נושא בשם זה בקורס')).toBe('כבר קיים נושא בשם זה בקורס')
   expect(messageFor(503, 'שגיאה פנימית')).toBe(UNAVAILABLE)
 })

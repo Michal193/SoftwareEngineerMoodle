@@ -30,11 +30,24 @@ it('does not accept an answer that is not a list', async () => {
 })
 
 it('sends topic changes to the courses service', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: '1' })))
+  vi.stubGlobal('fetch', vi.fn(async url => Response.json(url.endsWith('/topics')
+    ? { id: '1', title: 'נושא' } : { id: 'm', topic_id: '1' })))
   await createTopic('c', 'נושא')
   await assignMaterialTopic('m', '1')
   expect(fetch.mock.calls.map(([url, { method }]) => [method, url.replace(/.*\/api/, '')])).toEqual([
     ['POST', '/courses/c/topics'], ['PATCH', '/courses/materials/m/topic']])
+})
+
+it.each([['cut off', '{'], ['empty', ''], ['without the saved row', '{}'], ['a list', '[]']])(
+  'does not confirm a topic change when the answer is %s', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 201 })))
+    await expect(createTopic('c', 'נושא')).rejects.toThrow(NOT_CONFIRMED)
+    await expect(assignMaterialTopic('m', '1')).rejects.toThrow(NOT_CONFIRMED)
+  })
+
+it('does not confirm an assignment to a different topic', async () => {
+  answer({ id: 'm', topic_id: '2' }, 200)
+  await expect(assignMaterialTopic('m', '1')).rejects.toThrow(NOT_CONFIRMED)
 })
 
 it('names the wrong assignment fields instead of the raw validation answer', async () => {
