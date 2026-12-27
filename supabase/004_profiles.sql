@@ -54,8 +54,14 @@ begin
 end;
 $$;
 revoke all on function public.create_signup_profile() from public, anon, authenticated;
+-- The availability monitor's Auth user (AB#280) is a machine, not a student: no profile for it.
+-- app_metadata is set only by an administrator; a user cannot change it at sign-up, so nobody
+-- can use this to sign up without a profile. Same condition as 202612270004 (Team 1), so running
+-- this file again no longer removes it.
 drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile after insert on auth.users
-  for each row execute function public.create_signup_profile();
+  for each row
+  when ((new.raw_app_meta_data ->> 'machine_role') is distinct from 'availability_monitor')
+  execute function public.create_signup_profile();
 
 commit;
