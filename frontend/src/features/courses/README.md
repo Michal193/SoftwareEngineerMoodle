@@ -20,6 +20,8 @@ existing learning materials under course topics.
   topic. It also shows the current assignment status.
 - All members see topics with their assigned materials. Material links open
   `file_url` in a new tab when a URL is provided.
+- `course-materials/CourseMaterialsList.jsx` lets a student download the materials of her courses (up to 25 MiB)
+  through a short-lived link. `node src/features/courses/downloadPerformance.test.mjs` measures download time.
 - `coursesApi.js` calls the courses service using `SERVICES.courses` from
   `src/api.js`. Configure `VITE_COURSES_API_URL` for the browser-accessible
   service URL.
