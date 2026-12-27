@@ -1,4 +1,6 @@
 """Business rules of the feedback review (task 157, US 87)."""
+from uuid import UUID
+
 from app.data import feedback_repository as repository
 
 
@@ -79,3 +81,50 @@ def _saved(rows: list) -> dict:
     if not rows:
         raise SaveFailed
     return rows[0]
+
+
+def get_submission_feedback_bundle(
+    token: str,
+    assignment_id: str,
+    student_id: str | UUID,
+    submission_id: str | None = None,
+) -> dict:
+    student_key = str(student_id)
+    filters = {
+        "assignment_id": f"eq.{assignment_id}",
+        "student_id": f"eq.{student_key}",
+    }
+    if submission_id:
+        filters["submission_id"] = f"eq.{submission_id}"
+
+    entries = repository.list_submission_feedback(token, filters)
+    if not entries:
+        raise FeedbackNotFound
+
+    feedback_ids = [row["id"] for row in entries if row.get("id") is not None]
+    attachments = repository.list_feedback_attachments(token, feedback_ids)
+
+    attachments_by_feedback: dict[int, list] = {}
+    for att in attachments:
+        fid = att.get("feedback_id")
+        if fid is not None:
+            attachments_by_feedback.setdefault(fid, []).append(att)
+
+    lecturer_feedback = []
+    ai_feedback = []
+    for row in entries:
+        enriched = {**row, "attachments": attachments_by_feedback.get(row.get("id"), [])}
+        if row.get("source_type") == "ai":
+            ai_feedback.append(enriched)
+        else:
+            lecturer_feedback.append(enriched)
+
+    first = entries[0]
+    return {
+        "assignment_id": assignment_id,
+        "student_id": student_key,
+        "submission_id": submission_id or first.get("submission_id"),
+        "course_id": first.get("course_id"),
+        "lecturer_feedback": lecturer_feedback,
+        "ai_feedback": ai_feedback,
+    }

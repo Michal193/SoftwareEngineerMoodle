@@ -89,6 +89,22 @@ def list_feedback(
     return _run(service.list_feedback, token, status, submission_id)
 
 
+@router.get("/assignments/{assignment_id}/students/{student_id}/bundle")
+def get_submission_feedback_bundle(
+    assignment_id: str = Path(min_length=1, max_length=100),
+    student_id: UUID = Path(...),
+    submission_id: str | None = Query(default=None, min_length=1, max_length=100),
+    token: str = Depends(current_token),
+):
+    return _run(
+        service.get_submission_feedback_bundle,
+        token,
+        assignment_id,
+        str(student_id),
+        submission_id,
+    )
+
+
 @router.get("/{feedback_id}")
 def get_feedback(feedback_id: int = Path(ge=1, le=MAX_ID), token: str = Depends(current_token)):
     return _run(service.get_feedback, token, feedback_id)
