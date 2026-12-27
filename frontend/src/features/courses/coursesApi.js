@@ -71,6 +71,12 @@ export function createTopic(courseId, title) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ title }),
+  }).then(topic => {
+    // Saved only if the server returned the new topic.
+    if (typeof topic?.id !== 'string' || typeof topic.title !== 'string') {
+      throw new ServiceError(NOT_CONFIRMED)
+    }
+    return topic
   })
 }
 
@@ -79,5 +85,11 @@ export function assignMaterialTopic(materialId, topicId) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ topic_id: topicId }),
+  }).then(material => {
+    // Saved only if the server returned this material with the chosen topic.
+    if (material?.id !== materialId || material.topic_id !== topicId) {
+      throw new ServiceError(NOT_CONFIRMED)
+    }
+    return material
   })
 }
