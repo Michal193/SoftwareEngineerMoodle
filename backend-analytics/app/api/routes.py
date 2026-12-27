@@ -11,8 +11,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
 from app.data import supabase_client
-from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.data.activity_repo import ActivityLogPersistenceError
+from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
 from app.models.course_analytics import CourseAnalytics
 from app.models.task import Task, TaskCreate, TaskStatus
@@ -129,14 +129,21 @@ def require_lecturer_course_access(
             course_id,
             current_user.token,
         )
-    except (CourseAuthorizationUnavailable, SupabaseNotConfigured, httpx.HTTPError) as exc:
+    except (
+        CourseAuthorizationUnavailable,
+        SupabaseNotConfigured,
+        httpx.HTTPError,
+    ) as exc:
         raise HTTPException(
             status_code=503,
             detail="Course authorization verification unavailable",
         ) from exc
 
     if authorized is not True:
-        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course")
+        raise HTTPException(
+            status_code=403,
+            detail="Lecturer is not authorized for this course",
+        )
     return current_user
 
 
@@ -301,7 +308,6 @@ def create_activity_log(
     except ActivityLogPersistenceError as exc:
         logger.error("Supabase returned an invalid activity log response")
         raise HTTPException(status_code=502, detail="Database returned an invalid response") from exc
-
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=502, detail="Supabase request failed") from exc
     except httpx.HTTPError as exc:

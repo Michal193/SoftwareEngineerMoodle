@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
+import InitialReview from './features/ai/InitialReview.jsx'
 import SavedSummaries from './features/ai/SavedSummaries.jsx'
 import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
+import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
+import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
@@ -19,6 +22,8 @@ import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
+import RoleDashboard from './features/core/RoleDashboard.jsx'
+import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
 const POLL_INTERVAL_MS = 10000
 
@@ -226,10 +231,13 @@ export default function App() {
         <button onClick={() => navigate('saved-summaries')}>סיכומים שמורים</button>{' '}
         <button onClick={() => navigate('practice')}>תרגול וסימולציה</button>{' '}
         <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
+        <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
       {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
@@ -237,6 +245,7 @@ export default function App() {
     </nav>
     {notice && <p role="status">{notice}</p>}
     {demoNotice && session && <p role="status">{demoNotice}</p>}
+    <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
     {screen === 'grades' && session?.user.role === 'student' ?
       <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
       screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
@@ -255,6 +264,8 @@ export default function App() {
       <AIPractice key={session.user.id} session={session} onSessionExpired={expireSession} /> :
       screen === 'suggestions' && session ?
       <StudentSuggestions key={session.user.id} session={session} onSessionExpired={expireSession} /> :
+      screen === 'initial-review' && session ?
+      <main><InitialReview key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
@@ -265,6 +276,10 @@ export default function App() {
       <main><AssignmentDashboard token={session.access_token} /></main> :
       screen === 'notifications-settings' && session ?
       <main><NotificationSettingsPage session={session} /></main> :
+      screen === 'approved-feedback' && session ?
+      <main><ApprovedFeedback key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
+      screen === 'feedback-review' && session ?
+      <main><FeedbackReview key={session.user.id} accessToken={session.access_token} /></main> :
       screen === 'grade-view' && session ?
       <main>
         <GradeViewPlaceholder
@@ -272,10 +287,10 @@ export default function App() {
           onHome={() => navigate('login')}
           onOpenSettings={() => navigate('notifications-settings')}
         />
-      </main> : session ? <main>
-      <h1>עמוד הבית</h1><p>התחברת בהצלחה.</p>
-      <button onClick={signOut}>סיום ההתחברות במסך זה</button>
-    </main> : <LoginForm onLogin={handleLogin} />}
+      </main> : session ?
+      <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut} /> :
+      <LoginForm onLogin={handleLogin} />}
+    </ProtectedRoute>
     {session && (
       <NotificationToast
         toasts={toasts}
