@@ -105,6 +105,7 @@ def test_upload_persists_metadata_and_private_storage_object(monkeypatch):
     assert uploads[0][0] == "course-materials"
     assert uploads[0][2] == b"%PDF-1.7\n"
     assert stored_rows[0]["storage_path"] == uploads[0][1]
+    assert uploads[0][1] == f"not-checked-here/{result['id']}.pdf"
     assert stored_rows[0]["file_size_bytes"] == len(b"%PDF-1.7\n")
     assert authorization_checks == [("lecturer-1", "not-checked-here")]
 
