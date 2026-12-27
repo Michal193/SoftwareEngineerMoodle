@@ -1,9 +1,22 @@
 import { render, screen } from '@testing-library/react'
+import { vi } from 'vitest'
 import GradeDashboard from './GradeDashboard.jsx'
+
+vi.mock('recharts', async () => {
+  const actual = await vi.importActual('recharts')
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }) => (
+      <div className="recharts-wrapper" style={{ width: 500, height: 220 }}>
+        {children}
+      </div>
+    ),
+  }
+})
 
 describe('GradeDashboard UI/UX layout', () => {
   it('renders the central overall average KPI tile and visual chart container', () => {
-    render(<GradeDashboard overallAverage={91.5} gradedCount={8} />)
+    const { container } = render(<GradeDashboard overallAverage={91.5} gradedCount={8} />)
 
     const kpiTile = screen.getByTestId('overall-average-kpi')
     expect(kpiTile).toHaveTextContent('Overall Average')
@@ -11,7 +24,9 @@ describe('GradeDashboard UI/UX layout', () => {
 
     const chartSlot = screen.getByTestId('grade-visual-chart')
     expect(chartSlot).toHaveTextContent('Course Average Breakdown')
-    expect(screen.getByRole('img', { name: /course grade averages bar chart/i })).toBeInTheDocument()
+    const chart = screen.getByRole('img', { name: /course grade averages bar chart/i })
+    expect(chart).toBeInTheDocument()
+    expect(container.querySelector('.recharts-wrapper')).toBeInTheDocument()
   })
 
   it('shows empty states cleanly when no grades are available', () => {
