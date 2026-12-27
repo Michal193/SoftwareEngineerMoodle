@@ -1,5 +1,6 @@
-// Admin API calls (AB#205, AB#209, AB#212). Every call sends the admin's token.
-// A 403 with X-Account-Status: blocked means the CURRENT user was blocked (AB#215).
+// Admin API calls (AB#205, AB#209, AB#212, AB#256). Every call sends the admin's token.
+// A 403 with the code ACCOUNT_INACTIVE means the CURRENT user was deactivated (AB#215).
+// The code is read from the body: the browser hides custom headers of another origin.
 import { SERVICES } from '../../api.js'
 
 export class SessionEndedError extends Error {}
@@ -16,12 +17,12 @@ async function call(path, session, options = {}) {
     throw new Error('השרת אינו זמין כרגע. נסי שוב מאוחר יותר.')
   }
   if (response.status === 401) throw new SessionEndedError('ההתחברות הסתיימה. יש להתחבר מחדש.')
-  if (response.status === 403 && response.headers.get('X-Account-Status') === 'blocked') {
-    throw new SessionEndedError('חשבונך נחסם, פנה למזכירות')
-  }
   let data = null
   try { data = await response.json() } catch { /* no body */ }
-  if (!response.ok) throw new Error(data?.detail || 'הפעולה נכשלה')
+  if (response.status === 403 && data?.detail?.code === 'ACCOUNT_INACTIVE') {
+    throw new SessionEndedError(data.detail.message)
+  }
+  if (!response.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : 'הפעולה נכשלה')
   return data
 }
 
@@ -34,6 +35,7 @@ function withFile(file) {
 export const previewImport = (session, file) => call('/users/import/preview', session, withFile(file))
 export const runImport = (session, file) => call('/users/import', session, withFile(file))
 export const searchUsers = (session, q) => call(`/users?q=${encodeURIComponent(q)}`, session)
-export const setBlocked = (session, userId, blocked) => call(`/users/${encodeURIComponent(userId)}/status`, session, {
-  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ blocked }),
+// status: 'active' or 'inactive'
+export const setStatus = (session, userId, status) => call(`/users/${encodeURIComponent(userId)}/status`, session, {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
 })
