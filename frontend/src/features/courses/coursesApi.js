@@ -1,43 +1,33 @@
 import { SERVICES } from '../../api.js'
+import { NOT_CONFIRMED, requestJson, ServiceError, UNAVAILABLE } from './serviceErrors.js'
 
-async function request(path, options) {
-  const url = `${SERVICES.courses}${path}`
-  let response
-  try {
-    response = await fetch(url, options)
-  } catch (error) {
-    throw new Error(`לא ניתן להתחבר לשירות הקורסים: ${error.message}`)
-  }
-
-  const data = await response.json().catch(() => null)
-  if (!response.ok) {
-    const detail = data?.detail
-    throw new Error(detail ? String(detail) : `בקשת השרת נכשלה (${response.status})`)
-  }
-
-  return data
+// Known English answers of backend-courses to a bad file, translated for the lecturer.
+const UPLOAD_ERRORS = {
+  'This file type is not allowed': 'סוג הקובץ אינו נתמך.',
+  'The file extension does not match its content type': 'סיומת הקובץ אינה תואמת לתוכן שלו.',
+  'The file exceeds the 25 MiB limit': 'הקובץ גדול מהמותר (25MB).',
+  'The uploaded file is empty': 'הקובץ ריק.',
+  'The selected topic was not found in this course': 'הנושא שנבחר לא נמצא בקורס.',
 }
+const UPLOAD_TIMEOUT_MS = 120000 // up to 25MB, also on a slow connection
 
-async function requestArray(path, resourceName) {
+const request = (path, options, settings) =>
+  requestJson(`${SERVICES.courses}${path}`, options, settings)
+
+async function requestArray(path) {
   const data = await request(path)
   if (!Array.isArray(data)) {
-    throw new Error(`שירות הקורסים החזיר תשובה לא תקינה עבור ${resourceName}`)
+    throw new ServiceError(UNAVAILABLE)
   }
   return data
 }
 
 export function getTopics(courseId) {
-  return requestArray(
-    `/api/courses/${encodeURIComponent(courseId)}/topics`,
-    'נושאים',
-  )
+  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/topics`)
 }
 
 export function getMaterials(courseId) {
-  return requestArray(
-    `/api/courses/${encodeURIComponent(courseId)}/materials`,
-    'חומרי לימוד',
-  )
+  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/materials`)
 }
 
 export const getCourseTopics = getTopics
@@ -58,7 +48,11 @@ export function uploadMaterial(courseId, { title, topicId, file, accessToken }) 
       body: formData,
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
     },
-  ).then((material) => {
+    { timeoutMs: UPLOAD_TIMEOUT_MS },
+  ).catch(error => {
+    if (UPLOAD_ERRORS[error.detail]) error.message = UPLOAD_ERRORS[error.detail]
+    throw error
+  }).then((material) => {
     if (
       !material ||
       typeof material !== 'object' ||
@@ -66,7 +60,7 @@ export function uploadMaterial(courseId, { title, topicId, file, accessToken }) 
       typeof material.id !== 'string' ||
       typeof material.title !== 'string'
     ) {
-      throw new Error('שירות הקורסים החזיר תשובת העלאה לא תקינה')
+      throw new ServiceError(NOT_CONFIRMED)
     }
     return material
   })
@@ -77,6 +71,12 @@ export function createTopic(courseId, title) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ title }),
+  }).then(topic => {
+    // Saved only if the server returned the new topic.
+    if (typeof topic?.id !== 'string' || typeof topic.title !== 'string') {
+      throw new ServiceError(NOT_CONFIRMED)
+    }
+    return topic
   })
 }
 
@@ -85,5 +85,11 @@ export function assignMaterialTopic(materialId, topicId) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ topic_id: topicId }),
+  }).then(material => {
+    // Saved only if the server returned this material with the chosen topic.
+    if (material?.id !== materialId || material.topic_id !== topicId) {
+      throw new ServiceError(NOT_CONFIRMED)
+    }
+    return material
   })
 }

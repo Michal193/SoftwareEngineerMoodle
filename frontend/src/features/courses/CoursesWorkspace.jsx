@@ -5,11 +5,17 @@ import {
   getMaterials,
   getTopics,
 } from './coursesApi'
+import ErrorBoundary from './ErrorBoundary.jsx'
 import UploadMaterialForm from './UploadMaterialForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
+// AB#281: a crash in this screen shows a message instead of a blank page.
 export default function CoursesWorkspace({ session }) {
+  return <ErrorBoundary><CourseContent session={session} /></ErrorBoundary>
+}
+
+function CourseContent({ session }) {
   // TODO: Replace the manual course ID with the course-selection API when it is available.
   const [courseId, setCourseId] = useState('course-1')
   // TODO: Replace this temporary toggle with the signed-in user's role from the auth integration.
@@ -144,7 +150,7 @@ export default function CoursesWorkspace({ session }) {
       </form>
 
       {loading && <p>טוען נושאים וחומרי לימוד…</p>}
-      {error && <p style={{ color: 'crimson' }}>שגיאה: {error}</p>}
+      {error && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {error}</p>}
 
       {!loading && !error && mode === 'lecturer' && (
         <>
@@ -158,7 +164,7 @@ export default function CoursesWorkspace({ session }) {
               />{' '}
               <button type="submit">צור נושא</button>
             </form>
-            {topicError && <p style={{ color: 'crimson' }}>שגיאה: {topicError}</p>}
+            {topicError && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {topicError}</p>}
           </section>
 
           <UploadMaterialForm
@@ -232,7 +238,7 @@ export default function CoursesWorkspace({ session }) {
               </p>
             )}
             {assignmentError && (
-              <p style={{ color: 'crimson' }}>שגיאה: {assignmentError}</p>
+              <p role="alert" style={{ color: 'crimson' }}>שגיאה: {assignmentError}</p>
             )}
           </section>
         </>
