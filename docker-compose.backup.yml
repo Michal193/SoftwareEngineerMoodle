@@ -1,0 +1,27 @@
+# Standalone opt-in worker. Never load the shared .env or expose a port.
+name: moodle-backup
+services:
+  backup:
+    build:
+      context: ./backend-core
+      dockerfile: Dockerfile.backup
+    environment:
+      BACKUP_EXPECTED_HOST: ${BACKUP_EXPECTED_HOST:?Set the verified PostgreSQL source host}
+      BACKUP_SOURCE_PROJECT_REF: ${BACKUP_SOURCE_PROJECT_REF:?Set the source Supabase project ref}
+      BACKUP_SUPABASE_URL: ${BACKUP_SUPABASE_URL:?Set the separate backup Supabase project URL}
+      BACKUP_SUPABASE_KEY: ${BACKUP_SUPABASE_KEY:?Use the backup project publishable key}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-backups}
+    secrets:
+      - backup_database_url
+      - backup_writer_credentials
+    read_only: true
+    tmpfs:
+      - /tmp:mode=0700,uid=10001,gid=10001
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: 'no'
+secrets:
+  backup_database_url:
+    file: ${BACKUP_DATABASE_SECRET_FILE:?Provide the server DB secret file}
+  backup_writer_credentials:
+    file: ${BACKUP_WRITER_SECRET_FILE:?Provide the backup-writer credentials file}
