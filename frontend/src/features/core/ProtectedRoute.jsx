@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 
 // Screens that are NOT open to every signed-in role. A screen missing here is open to all roles.
 export const SCREEN_ROLES = {
+  'course-management': ['admin'],
   grades: ['student'],
   'approved-feedback': ['student'],
   'feedback-review': ['lecturer', 'teaching_assistant'],

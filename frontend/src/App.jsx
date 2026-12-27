@@ -8,6 +8,7 @@ import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
 import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
+import CourseManagement from './features/courses/CourseManagement.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
@@ -250,6 +251,7 @@ export default function App() {
       {session?.user.role === 'admin' && <>
         <button onClick={() => navigate('user-import')}>ייבוא משתמשים</button>{' '}
         <button onClick={() => navigate('user-blocking')}>חסימת משתמשים</button>{' '}
+        <button onClick={() => navigate('course-management')}>ניהול קורסים</button>{' '}
       </>}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -267,6 +269,8 @@ export default function App() {
       <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
       screen === 'user-blocking' && session?.user.role === 'admin' ?
       <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
+      screen === 'course-management' && session?.user.role === 'admin' ?
+      <main><CourseManagement session={session} onSessionExpired={expireSession} /></main> :
       screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
       <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?
