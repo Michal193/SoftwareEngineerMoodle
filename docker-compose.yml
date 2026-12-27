@@ -3,7 +3,8 @@
 # app inside it crashes, so Docker sees a running container and does not restart it.
 # So every 8 seconds the check asks the app itself. After 3 failures in a row it stops the
 # container's processes, the container exits, and "restart: unless-stopped" starts it again.
-# A service that is still starting gets 10 failures (over a minute), so slow computers are fine.
+# The 60 seconds are for a service that was already up. Until its first successful check, a service
+# gets 10 failures (about 80 seconds, up to 2 minutes if it hangs), so slow computers are fine.
 # "init" is needed: without it the main process of a container cannot be stopped from inside.
 x-auto-recovery: &auto-recovery
   init: true
@@ -224,6 +225,10 @@ services:
     volumes:
       - ./backend-courses/app:/app/app
     command: python -m app.availability_monitor
+    # The monitor's own login. Only this container gets it, see backend-courses/README.md
+    env_file:
+      - path: ./backend-courses/monitor/.env
+        required: false
     environment:
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}

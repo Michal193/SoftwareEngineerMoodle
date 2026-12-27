@@ -8,6 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from app.data import availability_repository
+from app.data.supabase_client import SupabaseNotConfigured
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,8 @@ def run_check() -> dict[str, bool]:
         logger.warning("Not answering: %s", ", ".join(down))
     try:
         availability_repository.save_checks(results)
+    except SupabaseNotConfigured as error:
+        logger.error("The check was not saved: %s", error)
     except Exception as error:
         logger.error("The check was not saved (%s)", type(error).__name__)
     return results

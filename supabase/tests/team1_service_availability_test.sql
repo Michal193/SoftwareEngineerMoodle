@@ -10,6 +10,12 @@ create function pg_temp.login(p_user uuid) returns void language sql as $$
          set_config('request.jwt.claim.sub', p_user::text, true);
 $$;
 
+-- Log in as the monitor's machine user (no row in public.profiles).
+create function pg_temp.login_monitor() returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated',
+           'app_metadata', json_build_object('machine_role', 'availability_monitor'))::text, true);
+$$;
+
 -- Runs a statement as the current role. True only when the database refuses it for lack of permission.
 create function pg_temp.refused(p_sql text) returns boolean language plpgsql as $$
 begin
@@ -38,8 +44,10 @@ begin
   update public.profiles set role = 'student', status = 'active' where id = other;
   delete from public.service_availability_daily; -- rolled back at the end
 
-  -- 1: the backend (anon) records a check; a second one in the same minute does not count
-  set local role anon;
+  perform pg_temp.login_monitor();
+
+  -- 1: the monitor records a check; a second one in the same minute does not count
+  set local role authenticated;
   perform public.record_service_checks('{"backend-core": true, "backend-ai": false}');
   perform public.record_service_checks('{"backend-core": false, "backend-ai": true}');
   reset role;
@@ -52,7 +60,7 @@ begin
 
   -- 2: a check in a later minute is added to the same row
   update public.service_availability_daily set last_check_at = now() - interval '1 minute';
-  set local role anon;
+  set local role authenticated;
   perform public.record_service_checks('{"backend-core": false, "backend-ai": true}');
   reset role;
   select * into d from public.service_availability_daily where service = 'backend-core';
@@ -95,7 +103,9 @@ begin
     if n <> 0 then raise exception 'FAIL 5: % can read the availability data', who; end if;
   end loop;
 
-  -- 6: nobody writes directly, and only anon (the backend) may call the function
+  -- 6: nobody writes directly or records checks: not anon, not a signed-in user (also not an admin,
+  -- or someone who puts the claim in the metadata that users can edit), not service_role
+  update public.profiles set status = 'active' where id = admin;
   foreach who in array array['anon', 'authenticated', 'service_role'] loop
     execute format('set local role %I', who);
     foreach stmt in array array[
@@ -107,14 +117,49 @@ begin
         raise exception 'FAIL 6: % is allowed to: %', who, split_part(stmt, ' ', 1);
       end if;
     end loop;
-    if who <> 'anon' and not pg_temp.refused('select public.record_service_checks(''{}'')') then
-      raise exception 'FAIL 6: % can call record_service_checks', who;
-    end if;
     if who = 'anon' and not pg_temp.refused('select * from public.service_availability_monthly') then
       raise exception 'FAIL 6: anon can read the report';
     end if;
     reset role;
   end loop;
+
+  foreach who in array array[
+    '{"role": "anon"}',
+    json_build_object('sub', other, 'role', 'authenticated')::text,
+    json_build_object('sub', admin, 'role', 'authenticated')::text,
+    json_build_object('sub', other, 'role', 'authenticated',
+      'app_metadata', json_build_object('storage_role', 'course_materials_uploader'))::text,
+    json_build_object('sub', other, 'role', 'authenticated',
+      'user_metadata', json_build_object('machine_role', 'availability_monitor'))::text,
+    '{"role": "service_role"}'
+  ] loop
+    perform set_config('request.jwt.claims', who, true);
+    execute format('set local role %I', who::json ->> 'role');
+    if not pg_temp.refused('select public.record_service_checks(''{"backend-core": true}'')') then
+      raise exception 'FAIL 6: can record checks: %', who;
+    end if;
+    reset role;
+  end loop;
+  -- the monitor itself has no other access
+  perform pg_temp.login_monitor();
+  set local role authenticated;
+  if not pg_temp.refused('delete from public.service_availability_daily') then
+    raise exception 'FAIL 6: the monitor can delete';
+  end if;
+  select count(*) into n from public.service_availability_daily;
+  reset role;
+  if n <> 0 then raise exception 'FAIL 6: the monitor can read the data'; end if;
+
+  -- 7: creating the monitor's user makes no profile; a normal signup still does
+  insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data) values
+    ('00000000-0000-4000-8000-0000000280a1', 'ab280-monitor@example.com',
+     '{"machine_role": "availability_monitor"}', '{}'),
+    ('00000000-0000-4000-8000-0000000280a2', 'ab280-student@example.com', '{}',
+     '{"first_name": "Test", "last_name": "Student", "national_id": "280280280"}');
+  if exists (select 1 from public.profiles where id = '00000000-0000-4000-8000-0000000280a1')
+     or not exists (select 1 from public.profiles where id = '00000000-0000-4000-8000-0000000280a2') then
+    raise exception 'FAIL 7: wrong profiles for new users';
+  end if;
 
   raise notice 'team1 service availability test: PASSED';
 end $$;

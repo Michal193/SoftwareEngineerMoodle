@@ -62,6 +62,9 @@ reload automatically.
 
 - **Recovery:** `docker-compose.yml` checks every service every 8 seconds and
   restarts it when the app inside it stops answering, in less than 60 seconds.
+  This target is for a service that was already up. Until its first successful
+  check a service gets 10 failures (about 80 seconds, up to 2 minutes if it
+  hangs), so that a slow start is not mistaken for a crash.
 - **Clean errors:** errors that no route handles become HTTP `503` (another
   server is down) or `500`, with a short message. Details go only to the log.
 - **Monitor:** `docker compose --profile monitor up -d` also starts
@@ -71,8 +74,11 @@ reload automatically.
   the Supabase SQL Editor. `meets_goal` compares with 99%, and
   `measured_percent` is how much of the month the monitor was running. Minutes
   in which Supabase itself did not answer are not recorded.
-- Run `supabase/202612270004_team1_service_availability.sql` once before using
-  the monitor.
+- **Setup, once:** run `supabase/202612270004_team1_service_availability.sql`.
+  Then an administrator creates a dedicated Supabase Auth user with the app
+  metadata `{"machine_role": "availability_monitor"}`. Only this user can record
+  checks. Copy `monitor/.env.example` to `monitor/.env` (git ignores it) and
+  fill in the user's email and password. Only the monitor's container gets them.
 
 ## Run tests
 

@@ -1,16 +1,17 @@
 -- AB#280 (US 109): monthly availability of every service, to compare with the 99% goal.
 -- Run in Supabase -> SQL Editor. Safe to re-run (existing data is kept).
--- DEPENDS ON 004_profiles.sql.
+-- DEPENDS ON 004_profiles.sql. If that file is run again, run this one again after it.
 --
 -- How it works: the availability monitor (docker compose --profile monitor) checks the services
 -- once a minute and calls record_service_checks(). One row per service per day holds two counters.
 --
 -- Access model (the database enforces it):
 --   * Active admins read. Nobody else reads.
---   * Nobody writes to the table directly. The only way in is record_service_checks(). The backend
---     has only the anon key, so anon may call it. The key is not secret inside the team, so the
---     function limits what a caller can do: only the five known services, the time comes from the
---     database, and only the first check of each minute counts.
+--   * Nobody writes to the table directly. The only way in is record_service_checks(), and only the
+--     monitor's own Auth user may use it. An administrator creates that user with the app metadata
+--     {"machine_role": "availability_monitor"}, which users cannot change themselves.
+--   * Even the monitor is limited: only the five known services, the time comes from the database,
+--     and only the first check of each minute counts.
 begin;
 
 create table if not exists public.service_availability_daily (
@@ -39,6 +40,15 @@ create policy "service_availability_daily read admin" on public.service_availabi
     )
   );
 
+-- The monitor's user is a machine, not a student, so it must not get a profile. Only the condition
+-- of Core's trigger (004_profiles.sql) is new. Core's function itself is not touched, so this file and
+-- Core's own changes to the function can run in any order.
+drop trigger if exists on_auth_user_created_profile on auth.users;
+create trigger on_auth_user_created_profile after insert on auth.users
+  for each row
+  when ((new.raw_app_meta_data ->> 'machine_role') is distinct from 'availability_monitor')
+  execute function public.create_signup_profile();
+
 -- Write: p_results looks like {"backend-core": true, "backend-ai": false} -----------------------
 create or replace function public.record_service_checks(p_results jsonb)
 returns void
@@ -46,6 +56,10 @@ language plpgsql security definer set search_path = '' as $$
 declare
   check_time constant timestamptz := now();
 begin
+  if (select auth.jwt() -> 'app_metadata' ->> 'machine_role') is distinct from 'availability_monitor' then
+    raise exception 'Only the availability monitor can record checks' using errcode = '42501';
+  end if;
+
   if jsonb_typeof(p_results) is distinct from 'object' or exists (
     select 1 from jsonb_each(p_results) r where jsonb_typeof(r.value) <> 'boolean'
   ) then
@@ -64,9 +78,9 @@ end;
 $$;
 
 comment on function public.record_service_checks(jsonb) is
-  'AB#280: adds one check per service. Only the first check of each minute counts.';
+  'AB#280: adds one check per service. Monitor user only. Only the first check of each minute counts.';
 revoke all on function public.record_service_checks(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.record_service_checks(jsonb) to anon;
+grant execute on function public.record_service_checks(jsonb) to authenticated; -- and see the check inside
 
 -- Monthly report ----------------------------------------------------------------------------------
 -- One check is one minute, so checks that failed = minutes of downtime.
