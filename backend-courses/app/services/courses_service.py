@@ -172,7 +172,8 @@ def upload_material(
 
     material_id = str(uuid4())
     extension = file_name.rsplit(".", 1)[-1].lower()
-    storage_path = f"{material_id}.{extension}"
+    # The course folder ties the file to its course. The database checks it (AB#262).
+    storage_path = f"{clean_course_id}/{material_id}.{extension}"
     supabase_client.upload_storage_object(
         MATERIALS_BUCKET,
         storage_path,

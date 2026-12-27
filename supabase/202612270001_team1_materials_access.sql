@@ -7,7 +7,10 @@
 --   * Active members of a course read its topics and materials, and may open its files.
 --   * Active lecturers / teaching assistants of a course add topics and materials to it, and
 --     move a material between topics of the same course. Nothing else can be changed.
---   * Files are still uploaded only by the dedicated uploader user.
+--   * Files are still uploaded only by the dedicated uploader user, into a folder named after the
+--     course: <course_id>/<material_id>.<extension>. A material may point only to a file in its own
+--     course's folder. Materials saved before this migration were written only by service_role, so
+--     their older paths (without a folder) stay valid, but no new material can point to them.
 begin;
 
 -- topics
@@ -49,6 +52,12 @@ drop policy if exists "materials insert staff" on public.materials;
 create policy "materials insert staff" on public.materials
   for insert to authenticated with check (
     public.is_course_staff(course_id)
+    -- The file must be directly inside this course's folder. Without this check, staff could
+    -- point to a file of another course and open it to their own course.
+    and (storage_path is null or (
+      starts_with(storage_path, course_id || '/')
+      and substr(storage_path, length(course_id) + 2) ~ '^[^/]+$'
+    ))
     and (topic_id is null or exists (
       select 1 from public.topics t
       where t.id = materials.topic_id and t.course_id = materials.course_id
@@ -68,7 +77,8 @@ create policy "materials update staff" on public.materials
   );
 
 -- Files. A download link is signed with the member's own token, so she needs read access.
--- materials RLS applies inside this check: only materials of her own courses are found.
+-- materials RLS applies inside this check: only materials of her own courses are found, and the
+-- insert policy above guarantees that a material points only to a file of its own course.
 drop policy if exists "course materials member read" on storage.objects;
 create policy "course materials member read" on storage.objects
   for select to authenticated using (

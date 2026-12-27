@@ -39,6 +39,12 @@ materials to topics. Migration 4 protects the content by course membership:
 | Lecturer or teaching assistant of the course | also add, and assign a material to a topic | upload through the service | also publish, in her own name |
 | Admin, or anyone outside the course | no access | no access | no access |
 
+Each file is stored as `<course_id>/<material_id>.<extension>`, and the database
+accepts a new material only if its file is in the folder of the same course. Files
+uploaded before migration 4 keep their old path and stay available to their
+course. Course IDs are part of the file path, so use only English letters, digits,
+`-` and `_` in them.
+
 The service sends the user's own access token to Supabase, so the database
 checks each action too, and no `service_role` key is needed. The storage
 migration keeps the `course-materials` bucket private and limits upload and
