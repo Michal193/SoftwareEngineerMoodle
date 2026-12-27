@@ -18,6 +18,7 @@
 --   4. a change made for an admin (her JWT) is logged with the ADMIN as the actor,
 --      not the user whose profile changed
 --   4b. a change made by the backend role (service_role, no JWT) is logged as service_role
+--       (skipped where service_role has no UPDATE right on profiles, as in the shared projects)
 --   5. a logged-in user cannot read, insert, update, delete or truncate the log
 --   6. the anon role cannot read or insert
 --   7. the backend (service_role) cannot read, insert, update, delete or truncate the log
@@ -94,16 +95,20 @@ begin
       raise exception 'FAIL 4: the admin change was credited to %, expected the admin %', r.actor_id, admin_id;
     end if;
 
-    -- 4b: the backend (service_role) with no JWT -> actor_role is service_role, not the owner
-    set local role service_role;
-    update public.profiles set mobile_phone = '0509999999' where id = owner_id;
-    reset role;
-    select * into r from public.audit_log
-      where target_user_id = owner_id order by id desc limit 1;
-    if r.actor_id is not null or r.actor_role <> 'service_role'
-       or r.changes -> 'mobile_phone' ->> 'new' is distinct from '0509999999' then
-      raise exception 'FAIL 4b: a backend change was logged as actor=%, role=% (expected NULL, service_role)',
-        r.actor_id, r.actor_role;
+    -- 4b: the backend (service_role) with no JWT -> actor_role is service_role, not the owner.
+    -- Only where service_role may update profiles at all: the team rule takes that right
+    -- away in the shared projects, and then there is no such change to log (nothing to check).
+    if has_table_privilege('service_role', 'public.profiles', 'UPDATE') then
+      set local role service_role;
+      update public.profiles set mobile_phone = '0509999999' where id = owner_id;
+      reset role;
+      select * into r from public.audit_log
+        where target_user_id = owner_id order by id desc limit 1;
+      if r.actor_id is not null or r.actor_role <> 'service_role'
+         or r.changes -> 'mobile_phone' ->> 'new' is distinct from '0509999999' then
+        raise exception 'FAIL 4b: a backend change was logged as actor=%, role=% (expected NULL, service_role)',
+          r.actor_id, r.actor_role;
+      end if;
     end if;
 
     -- 5, 6, 7: nobody can read or touch the log through the API or the backend
