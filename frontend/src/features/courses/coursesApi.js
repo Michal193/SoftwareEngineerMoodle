@@ -14,20 +14,28 @@ const UPLOAD_TIMEOUT_MS = 120000 // up to 25MB, also on a slow connection
 const request = (path, options, settings) =>
   requestJson(`${SERVICES.courses}${path}`, options, settings)
 
-async function requestArray(path) {
-  const data = await request(path)
+// The signed-in user's token. The server decides what she may see or change.
+const auth = accessToken => (accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+
+async function requestArray(path, accessToken) {
+  const data = await request(path, { headers: auth(accessToken) })
   if (!Array.isArray(data)) {
     throw new ServiceError(UNAVAILABLE)
   }
   return data
 }
 
-export function getTopics(courseId) {
-  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/topics`)
+// The user's courses: [{ id, title, role }], where role is her role in that course.
+export function getMyCourses(accessToken) {
+  return requestArray('/api/courses/mine', accessToken)
 }
 
-export function getMaterials(courseId) {
-  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/materials`)
+export function getTopics(courseId, accessToken) {
+  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/topics`, accessToken)
+}
+
+export function getMaterials(courseId, accessToken) {
+  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/materials`, accessToken)
 }
 
 export const getCourseTopics = getTopics
@@ -46,7 +54,7 @@ export function uploadMaterial(courseId, { title, topicId, file, accessToken }) 
     {
       method: 'POST',
       body: formData,
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      headers: auth(accessToken),
     },
     { timeoutMs: UPLOAD_TIMEOUT_MS },
   ).catch(error => {
@@ -66,18 +74,18 @@ export function uploadMaterial(courseId, { title, topicId, file, accessToken }) 
   })
 }
 
-export function createTopic(courseId, title) {
+export function createTopic(courseId, title, accessToken) {
   return request(`/api/courses/${encodeURIComponent(courseId)}/topics`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...auth(accessToken) },
     body: JSON.stringify({ title }),
   })
 }
 
-export function assignMaterialTopic(materialId, topicId) {
+export function assignMaterialTopic(materialId, topicId, accessToken) {
   return request(`/api/courses/materials/${encodeURIComponent(materialId)}/topic`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...auth(accessToken) },
     body: JSON.stringify({ topic_id: topicId }),
   })
 }
