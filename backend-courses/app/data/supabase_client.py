@@ -18,7 +18,7 @@ class SupabaseResponseError(Exception):
 def _config() -> tuple[str, str]:
     url, key = os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_KEY", "")
     if not url or not key or "your_" in url or "your_" in key:
-        raise SupabaseNotConfigured("SUPABASE_URL / SUPABASE_KEY are missing in .env")
+        raise SupabaseNotConfigured("The database connection is not configured")
     return url.rstrip("/"), key
 
 
