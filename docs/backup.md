@@ -61,7 +61,9 @@ docker compose exec backend-core python -m app.backup_cli
 2. Authentication: לכבות הרשמה עצמית ("Allow new users to sign up").
 3. Authentication → Users → Add user: ליצור את backup-writer עם סיסמה חזקה, ולהעתיק את ה-id שלה.
 4. להדביק את ה-id ב-`supabase/backup-project/001_backup_bucket.sql` ולהריץ אותו ב-SQL Editor **של פרויקט הגיבויים בלבד**.
-5. בשרת שמגבה: `BACKUP_OFFSITE=supabase` ושאר המשתנים מהטבלה למעלה.
+5. בשרת שמגבה: `BACKUP_OFFSITE=supabase` ושאר המשתנים מהטבלה למעלה ב-`.env`. **את הסיסמה לא שמים ב-`.env`**: מכניסים אותה בטרמינל שמפעיל את Docker, בדיוק כמו `LOGIN_DATABASE_URL`, ו-`docker-compose.yml` מעביר אותה ל-backend-core (`BACKUP_WRITER_PASSWORD=${BACKUP_WRITER_PASSWORD:-}`):
+   - Linux/Mac: `read -r -s BACKUP_WRITER_PASSWORD && export BACKUP_WRITER_PASSWORD`
+   - Windows PowerShell: `$s = Read-Host -AsSecureString; $env:BACKUP_WRITER_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))`
 6. לבדוק: `docker compose exec backend-core python -m app.backup_cli`. אמורה להופיע השורה `off-site copy: supabase://backups/...`.
 
 **מדיניות שמירה וניקוי** (הצעה, לאישור עדי):
