@@ -39,7 +39,7 @@ app.add_middleware(
 )
 app.include_router(router, prefix="/api/core")
 app.include_router(auth_router, prefix="/api/core")
-# AB#215: a blocked account loses access to her profile on the next request.
+# AB#215: an inactive account loses access to her profile on the next request.
 app.include_router(profile_router, prefix="/api/core", dependencies=[Depends(active_identity)])
 app.include_router(admin_router, prefix="/api/core")
 app.include_router(password_reset_router, prefix="/api/core")

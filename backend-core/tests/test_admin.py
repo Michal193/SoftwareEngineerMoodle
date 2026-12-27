@@ -94,7 +94,7 @@ def test_admin_endpoints_require_login():
 
 
 @pytest.mark.parametrize("role, status, code", [("student", "active", 403), ("lecturer", "active", 403),
-                                                ("admin", "blocked", 403)])
+                                                ("admin", "inactive", 403), ("admin", "blocked", 403)])
 def test_only_active_admins(setup, role, status, code):
     setup.update(role=role, status=status)
     response = upload("/api/core/admin/users/import/preview")
@@ -102,10 +102,10 @@ def test_only_active_admins(setup, role, status, code):
     assert setup["created"] == []
 
 
-def test_blocked_admin_gets_blocked_header(setup):
-    setup.update(status="blocked")
+def test_inactive_admin_gets_account_inactive_code(setup):
+    setup.update(status="inactive")
     response = client.get("/api/core/admin/users?q=noa", headers=AUTH)
-    assert response.headers.get("x-account-status") == "blocked"
+    assert response.json()["detail"]["code"] == "ACCOUNT_INACTIVE"
 
 
 def test_preview_marks_database_duplicates_and_writes_nothing(setup):
@@ -146,36 +146,48 @@ def test_search_users(setup):
     assert client.get("/api/core/admin/users?q=n", headers=AUTH).json() == {"users": []}
 
 
-def test_block_user_revokes_sessions(setup):
-    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json={"blocked": True})
+def test_deactivate_user_revokes_sessions(setup):
+    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json={"status": "inactive"})
     assert response.status_code == 200
-    assert response.json()["user"]["status"] == "blocked"
+    assert response.json()["user"]["status"] == "inactive"
     assert response.json()["sessions_revoked"] is True
-    assert setup["store"].calls == [("status", "user-2", "blocked"), ("revoke", "user-2")]
+    assert setup["store"].calls == [("status", "user-2", "inactive"), ("revoke", "user-2")]
     assert setup["store"].actors == ["admin-1"]
 
 
-def test_unblock_user(setup):
-    setup["store"].users["user-2"]["status"] = "blocked"
-    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json={"blocked": False})
+@pytest.mark.parametrize("old_status", ["inactive", "blocked"])
+def test_reactivate_user(setup, old_status):
+    setup["store"].users["user-2"]["status"] = old_status
+    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json={"status": "active"})
     assert response.json()["user"]["status"] == "active"
     assert ("revoke", "user-2") not in setup["store"].calls
 
 
 @pytest.mark.parametrize("user_id, code", [("admin-1", 409), ("admin-2", 409), ("nobody", 404)])
-def test_cannot_block_self_admin_or_missing(setup, user_id, code):
-    response = client.put(f"/api/core/admin/users/{user_id}/status", headers=AUTH, json={"blocked": True})
+def test_cannot_deactivate_self_admin_or_missing(setup, user_id, code):
+    response = client.put(f"/api/core/admin/users/{user_id}/status", headers=AUTH, json={"status": "inactive"})
     assert response.status_code == code
     assert not any(c[0] == "status" for c in setup["store"].calls)
 
 
-def test_status_body_must_be_strict(setup):
-    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json={"blocked": "yes"})
+@pytest.mark.parametrize("body", [{"status": "blocked"}, {"status": "Inactive"}, {"status": True}, {"status": None},
+                                  {"blocked": True}, {"status": "active", "role": "admin"}, {}])
+def test_status_accepts_only_the_two_legal_values(setup, body):
+    response = client.put("/api/core/admin/users/user-2/status", headers=AUTH, json=body)
     assert response.status_code == 422
+    assert setup["store"].calls == []
 
 
-def test_blocked_user_loses_profile_access_on_next_request(setup):
-    """AB#215: the token is still valid, but the current status is blocked."""
+def test_status_change_requires_an_admin(setup):
+    url, body = "/api/core/admin/users/user-2/status", {"status": "inactive"}
+    assert client.put(url, json=body).status_code == 401
+    setup.update(role="lecturer")
+    assert client.put(url, headers=AUTH, json=body).status_code == 403
+    assert setup["store"].calls == []
+
+
+def test_inactive_user_loses_profile_access_on_next_request(setup):
+    """AB#215: the token is still valid, but the current status is inactive."""
     class Profiles:
         def get_profile(self, token, user_id):
             return {"full_name": "x", "national_id": "x", "academic_email": "x", "mobile": ""}
@@ -183,10 +195,10 @@ def test_blocked_user_loses_profile_access_on_next_request(setup):
     try:
         setup.update(role="student")
         assert client.get("/api/core/profile", headers=AUTH).status_code == 200
-        setup.update(status="blocked")
+        setup.update(status="inactive")
         response = client.get("/api/core/profile", headers=AUTH)
         assert response.status_code == 403
-        assert response.json()["detail"] == "חשבונך נחסם, פנה למזכירות"
+        assert response.json()["detail"] == {"code": "ACCOUNT_INACTIVE", "message": "חשבונך נחסם, פנה למזכירות"}
     finally:
         app.dependency_overrides.pop(get_profile_repository, None)
 
@@ -194,7 +206,7 @@ def test_blocked_user_loses_profile_access_on_next_request(setup):
 def test_change_status_service_rules():
     store = FakeStore()
     with pytest.raises(user_admin.CannotChangeStatus):
-        user_admin.change_status("user-2", "user-2", True, store)
+        user_admin.change_status("user-2", "user-2", "inactive", store)
     assert user_admin.require_admin({"role": "admin", "status": "active"})
     with pytest.raises(user_admin.NotAdmin):
         user_admin.require_active(None)
