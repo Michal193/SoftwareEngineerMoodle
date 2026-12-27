@@ -27,6 +27,7 @@ declare
   owner_id uuid;
   admin_id uuid := gen_random_uuid();   -- a made-up admin; only her id is used, in the JWT
   n int;
+  start_id bigint;   -- last log row before the test: on a real database the user may already have rows
   r public.audit_log;
   denied boolean;
   stmt text;
@@ -37,22 +38,24 @@ begin
   end if;
 
   begin  -- everything in this block is undone by the final raise
+    select coalesce(max(id), 0) into start_id from public.audit_log;
+
     -- 1: the user edits her own mobile number (like Adi's profile screen, AB#207)
     perform set_config('request.jwt.claims',
       json_build_object('sub', owner_id, 'role', 'authenticated')::text, true);
     set local role authenticated;
-    update public.profiles set mobile_phone = '0501234567' where id = owner_id;
+    update public.profiles set mobile_phone = '0501230285' where id = owner_id;
     reset role;
     perform set_config('request.jwt.claims', '', true);   -- log out
 
-    select count(*) into n from public.audit_log where target_user_id = owner_id;
+    select count(*) into n from public.audit_log where target_user_id = owner_id and id > start_id;
     if n <> 1 then
       raise exception 'FAIL 1: expected 1 log row for the mobile change, saw %', n;
     end if;
-    select * into r from public.audit_log where target_user_id = owner_id;
+    select * into r from public.audit_log where target_user_id = owner_id and id > start_id;
     if r.action <> 'profile_update' or r.actor_id is distinct from owner_id
        or r.actor_role <> 'authenticated'
-       or r.changes -> 'mobile_phone' ->> 'new' is distinct from '0501234567'
+       or r.changes -> 'mobile_phone' ->> 'new' is distinct from '0501230285'
        or r.created_at is null then
       raise exception 'FAIL 1: wrong log row: action=%, actor=%, role=%, changes=%',
         r.action, r.actor_id, r.actor_role, r.changes;
