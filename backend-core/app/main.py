@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.profile_routes import router as profile_router
+from app.api.audit_routes import router as audit_router
 from app.services import backup_scheduler
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
@@ -36,6 +37,7 @@ app.add_middleware(
 app.include_router(router, prefix="/api/core")
 app.include_router(auth_router, prefix="/api/core")
 app.include_router(profile_router, prefix="/api/core")
+app.include_router(audit_router, prefix="/api/core")
 
 
 @app.middleware("http")

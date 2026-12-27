@@ -15,8 +15,10 @@ def _config():
     return url.rstrip("/"), key
 
 
-def _headers(key):
-    return {"apikey": key, "Authorization": f"Bearer {key}",
+def _headers(key, access_token: str | None = None):
+    # `apikey` is always the anon key. If a user access_token is given, PostgREST
+    # runs the request as that user, so Row Level Security applies to her/him.
+    return {"apikey": key, "Authorization": f"Bearer {access_token or key}",
             "Content-Type": "application/json", "Prefer": "return=representation"}
 
 
@@ -27,8 +29,9 @@ def insert(table: str, row: dict) -> list:
     return r.json()
 
 
-def select(table: str, query: str = "select=*") -> list:
+def select(table: str, query: str = "select=*", access_token: str | None = None) -> list:
     url, key = _config()
-    r = httpx.get(f"{url}/rest/v1/{table}?{query}", headers=_headers(key), timeout=10)
+    r = httpx.get(f"{url}/rest/v1/{table}?{query}",
+                  headers=_headers(key, access_token), timeout=10)
     r.raise_for_status()
     return r.json()

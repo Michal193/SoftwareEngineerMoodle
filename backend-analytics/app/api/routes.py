@@ -29,11 +29,11 @@ class AuthenticatedUser:
     token: str
 
 
-class CourseAuthorizationUnavailable(Exception):
+class CourseEnrollmentVerificationUnavailable(Exception):
     pass
 
 
-class CourseEnrollmentVerificationUnavailable(Exception):
+class CourseAuthorizationUnavailable(Exception):
     pass
 
 
