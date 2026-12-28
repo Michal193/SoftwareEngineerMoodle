@@ -26,6 +26,7 @@ class ProfileResponse(BaseModel):
     national_id: str | None = None
     academic_email: str | None = None
     mobile: str | None = None
+    is_2fa_enabled: bool | None = None
 
 
 def get_identity_repository():
@@ -62,12 +63,17 @@ def _profile_result(action):
         raise HTTPException(status_code=503, detail="שירות הפרופיל אינו זמין כרגע") from None
 
 
-@router.get("/profile", response_model=ProfileResponse)
+@router.get("/profile", response_model=ProfileResponse, response_model_exclude_unset=True)
 def get_profile(identity: Identity = Depends(current_identity), repository=Depends(get_profile_repository)):
-    return _profile_result(lambda: profile_service.get_profile(identity.token, identity.user_id, repository))
+    profile = _profile_result(lambda: profile_service.get_profile(identity.token, identity.user_id, repository))
+    from app.data.two_factor_sessions import rollout_requested, create_two_factor_service
+    if rollout_requested():
+        from app.api.two_factor_routes import perform
+        profile["is_2fa_enabled"] = perform(create_two_factor_service, lambda service: service.status(identity))
+    return profile
 
 
-@router.patch("/profile", response_model=ProfileResponse)
+@router.patch("/profile", response_model=ProfileResponse, response_model_exclude_unset=True)
 def update_mobile(body: MobileUpdate, identity: Identity = Depends(current_identity),
                   repository=Depends(get_profile_repository)):
     return _profile_result(lambda: profile_service.update_mobile(identity.token, identity.user_id,

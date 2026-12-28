@@ -27,5 +27,7 @@ export async function profileRequest(baseUrl, token, mobile, { fetcher = fetch, 
   if (!profile || typeof profile !== 'object' || Array.isArray(profile) || names.some(name => !(name in profile) || (profile[name] !== null && typeof profile[name] !== 'string'))) {
     throw new Error(UNAVAILABLE)
   }
-  return Object.fromEntries(names.map(name => [name, profile[name]]))
+  const result = Object.fromEntries(names.map(name => [name, profile[name]]))
+  if (typeof profile.is_2fa_enabled === 'boolean') result.is_2fa_enabled = profile.is_2fa_enabled
+  return result
 }
