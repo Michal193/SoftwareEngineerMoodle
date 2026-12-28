@@ -16,7 +16,12 @@ from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
 from app.models.course_analytics import CourseAnalytics
 from app.models.task import Task, TaskCreate, TaskStatus
-from app.services import activity_service, analytics_service, notifications_service
+from app.services import (
+    activity_service,
+    analytics_service,
+    course_access_service,
+    notifications_service,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -79,8 +84,14 @@ def verify_lecturer_course_access(
     course_id: str,
     user_token: str,
 ) -> bool:
-    """Fail closed until Core/Courses exposes authoritative course authorization."""
-    raise CourseAuthorizationUnavailable
+    try:
+        return course_access_service.verify_lecturer_course_access(
+            user_id,
+            course_id,
+            user_token,
+        )
+    except course_access_service.CourseAccessVerificationUnavailable as exc:
+        raise CourseAuthorizationUnavailable from exc
 
 
 def require_lecturer_course_access(
@@ -95,6 +106,7 @@ def require_lecturer_course_access(
         )
     except (
         CourseAuthorizationUnavailable,
+        course_access_service.CourseAccessVerificationUnavailable,
         SupabaseNotConfigured,
         httpx.HTTPError,
     ) as exc:

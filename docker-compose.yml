@@ -195,6 +195,7 @@ services:
       - SERVICE_NAME=backend-analytics
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
+      - COURSES_SERVICE_URL=http://backend-courses:8001
       - SUPABASE_URL=${SUPABASE_URL}
       - SUPABASE_KEY=${SUPABASE_KEY}
       - INTERNAL_SERVICE_KEY=${INTERNAL_SERVICE_KEY:-}
@@ -206,6 +207,7 @@ services:
       - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
     depends_on:
       - backend-core
+      - backend-courses
     networks:
       - moodle-network
     restart: unless-stopped
