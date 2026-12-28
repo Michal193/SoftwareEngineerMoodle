@@ -1,3 +1,5 @@
+from urllib.parse import parse_qs
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
@@ -233,7 +235,77 @@ def test_activity_repository_queries_only_the_requested_course(monkeypatch):
     assert calls == [
         (
             "student_activity_logs",
-            "select=student_id,material_id,activity_type,metadata&course_id=eq.CS%20101%26status%3Deq.completed",
+            "select=id,student_id,material_id,activity_type,metadata"
+            "&course_id=eq.CS%20101%26status%3Deq.completed"
+            "&order=id.asc&limit=1000&offset=0",
             "lecturer-token",
         )
     ]
+
+
+def test_engagement_metrics_aggregate_across_activity_pages(monkeypatch):
+    rows = [
+        {
+            "id": index,
+            "material_id": "material-1",
+            "student_id": "student-1" if index in {1, 1001} else f"student-{index}",
+            "activity_type": "material_view",
+            "metadata": {"dwell_seconds": 20 if index == 1001 else 10},
+        }
+        for index in range(1, 1002)
+    ]
+    calls = []
+
+    def fake_select(table, query, user_token=None):
+        parameters = dict(part.split("=", 1) for part in query.split("&"))
+        limit = int(parameters["limit"])
+        offset = int(parameters["offset"])
+        calls.append((table, parameters, user_token))
+        return rows[offset : offset + limit]
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+
+    summary = activity_service.get_material_engagement_metrics(
+        "course-1",
+        user_token="lecturer-token",
+    )
+
+    metric = summary.materials[0]
+    assert metric.total_views == 1001
+    assert metric.unique_viewers == 1000
+    assert metric.average_dwell_seconds == pytest.approx(10020 / 1001)
+    assert [call[1]["offset"] for call in calls] == ["0", "1000"]
+    assert all(call[1]["limit"] == "1000" for call in calls)
+    assert all(call[1]["order"] == "id.asc" for call in calls)
+    assert all(call[1]["course_id"] == "eq.course-1" for call in calls)
+    assert all(call[2] == "lecturer-token" for call in calls)
+
+
+def test_activity_repository_stops_after_empty_page_on_exact_multiple(monkeypatch):
+    rows = [{"id": row_id} for row_id in range(1, 5)]
+    calls = []
+
+    def fake_select(table, query, user_token=None):
+        parameters = parse_qs(query)
+        limit = int(parameters["limit"][0])
+        offset = int(parameters["offset"][0])
+        calls.append((table, parameters, user_token))
+        return rows[offset : offset + limit]
+
+    monkeypatch.setattr(supabase_client, "select", fake_select)
+
+    result = activity_repo.list_course_activity(
+        "course-1",
+        user_token="lecturer-token",
+        page_size=2,
+    )
+
+    assert result == rows
+    assert [call[1]["offset"] for call in calls] == [["0"], ["2"], ["4"]]
+    assert all(call[1]["order"] == ["id.asc"] for call in calls)
+
+
+@pytest.mark.parametrize("page_size", [0, -1, True, 1.5])
+def test_activity_repository_rejects_invalid_page_size(page_size):
+    with pytest.raises(ValueError, match="page_size must be greater than zero"):
+        activity_repo.list_course_activity("course-1", page_size=page_size)
