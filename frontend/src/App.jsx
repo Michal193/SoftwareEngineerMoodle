@@ -7,6 +7,7 @@ import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
 import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
+import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
@@ -242,6 +243,7 @@ export default function App() {
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('submissions')}>צפייה בהגשות</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
@@ -287,6 +289,8 @@ export default function App() {
       <main><InitialReview key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
+      screen === 'submissions' && ['lecturer', 'teaching_assistant'].includes(session?.user.role) ?
+      <main><AssignmentSubmissionsSection accessToken={session.access_token} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection session={session} /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?

@@ -159,6 +159,52 @@ def authenticate_lecturer(authorization: str | None) -> LecturerPrincipal:
     return LecturerPrincipal(lecturer_id, token)
 
 
+def authenticate_submission_reader(
+    authorization: str | None,
+) -> LecturerPrincipal | StudentPrincipal:
+    if not authorization:
+        raise LecturerAuthenticationRequired
+
+    scheme, separator, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not separator or not token.strip() or any(
+        character.isspace() for character in token.strip()
+    ):
+        raise LecturerAuthenticationRequired
+
+    token = token.strip()
+    try:
+        user_id = supabase_client.get_authenticated_user(token)
+        if user_id is None:
+            raise LecturerAuthenticationRequired
+        profiles = supabase_client.select_as_user(
+            "profiles",
+            token,
+            {
+                "select": "role,status",
+                "id": f"eq.{user_id}",
+                "limit": 1,
+            },
+        )
+    except LecturerAuthenticationRequired:
+        raise
+    except (
+        supabase_client.SupabaseNotConfigured,
+        supabase_client.SupabaseResponseError,
+        httpx.HTTPError,
+    ):
+        raise AuthenticationProviderUnavailable from None
+
+    if not profiles or profiles[0].get("status") != "active":
+        raise LecturerNotAuthorized
+
+    role = profiles[0].get("role")
+    if role in {"lecturer", "teaching_assistant"}:
+        return LecturerPrincipal(user_id, token)
+    if role == "student":
+        return StudentPrincipal(user_id, token)
+    raise LecturerNotAuthorized
+
+
 def verify_lecturer_course_access(
     lecturer_id: str,
     course_id: str,

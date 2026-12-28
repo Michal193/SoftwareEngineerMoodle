@@ -13,6 +13,8 @@ existing learning materials under course topics.
 - `CourseAssignmentsSection.jsx` lists the assignments of the selected course. The
   publishing form follows the same rule as the editing tools above. An assignment
   is shown as published only after the server saved it.
+- `AssignmentSubmissionsSection.jsx` lets a lecturer or teaching assistant pick a course and an
+  assignment, and lists the student, submission time and a short-lived file link of each submission.
 - Every request sends the access token of the current login.
 - The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
@@ -34,6 +36,8 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/{course_id}/materials`
 - `GET /api/courses/{course_id}/assignments`
 - `POST /api/courses/{course_id}/assignments`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions`
+- `GET /api/courses/submissions/{submission_id}/download`
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
 
@@ -41,6 +45,9 @@ The material list must provide `id`, `course_id`, `topic_id`, `title`,
 `file_name`, `file_url`, and `created_at`. `topic_id` may be `null` when the
 material has not been assigned. Existing materials are supplied by the
 material-upload workflow; this feature does not upload files.
+Submission file links are signed by the backend and expire after five minutes.
+The download endpoint is for the AI service contract; calling it does not start
+AI processing.
 
 ## Integration follow-ups
 
