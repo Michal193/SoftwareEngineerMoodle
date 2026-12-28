@@ -13,6 +13,7 @@ from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.profile_routes import router as profile_router
 from app.api.admin_routes import router as admin_router
+from app.api.core_admin_routes import router as core_admin_router
 from app.api.password_reset_routes import router as password_reset_router
 from app.api.account_guard import active_identity
 from app.api.audit_routes import router as audit_router
@@ -42,6 +43,7 @@ app.include_router(auth_router, prefix="/api/core")
 # AB#215: a blocked account loses access to her profile on the next request.
 app.include_router(profile_router, prefix="/api/core", dependencies=[Depends(active_identity)])
 app.include_router(admin_router, prefix="/api/core")
+app.include_router(core_admin_router, prefix="/api/core")
 app.include_router(password_reset_router, prefix="/api/core")
 app.include_router(audit_router, prefix="/api/core")
 

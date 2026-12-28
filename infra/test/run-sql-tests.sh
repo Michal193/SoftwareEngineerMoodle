@@ -14,4 +14,7 @@ psql -X -v ON_ERROR_STOP=1 -c 'grant select,update on public.profiles to service
 psql -X -v ON_ERROR_STOP=1 -f /repo/infra/test/seed.sql
 psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/audit_log_test.sql
 psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/sprint2_qa_matrix_test.sql
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/202612280101_core_admin.sql
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/202612280101_core_admin.sql
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/core_admin_test.sql
 echo 'Synthetic SQL tests passed (this is not a live Supabase Auth test).'
