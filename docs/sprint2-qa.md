@@ -91,3 +91,38 @@ Limitations:
 - No production data or application code was modified.
 - Temporary synthetic backup files remain outside Git.
 
+
+## CSV import and authorization verification
+
+Date: 28 Dec 2026.
+
+Automated tests (isolated Docker containers):
+- Backend CSV and reporting: 51 passed.
+- Backend authorization and access control: 95 passed.
+- Frontend role routing: 30 passed.
+- Frontend CSV preview: 1 passed.
+- Total: 177 passed, zero failures.
+- Pytest warnings remain unreviewed.
+
+Live QA verification:
+- AB#205 CSV preview: PASS.
+- AB#208 Duplicate detection: PASS.
+  Verified duplicates within CSV and against QA database.
+- AB#214 Report generation and CSV download: PASS.
+- AB#212 Successful user creation: BLOCKED.
+
+Import attempt:
+- Expected: 2 created, 1 skipped, 1 rejected.
+- Actual: 0 created, 1 skipped, 3 rejected.
+- Both valid rows rejected due to email rate limiting.
+- Database query confirmed neither new Auth account exists.
+- Supabase QA email limit: 2 emails per hour.
+- No rate-limit or SMTP settings were changed.
+
+Remaining verification:
+- Retry successful CSV import after quota recovery.
+- Verify account creation, assigned roles and email delivery.
+- Live CSV authorization and audit-log UI verification.
+- Review pytest warnings.
+
+Production was not modified.
