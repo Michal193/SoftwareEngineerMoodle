@@ -43,3 +43,28 @@ class TwoFactorService:
             self.sessions.save_pending(tx, challenge, token, expiry)
         return self.otp.start(user_id=user_id, purpose='login', binding=sid,
                               before_create=before, on_created=persist)
+
+    def verify_login(self, challenge_id, code):
+        def finish(tx, challenge):
+            self.sessions.require_rollout(tx)
+            if tx.profile['is_2fa_enabled'] is not True or tx.profile['role'] not in ROLES:
+                raise AuthenticationUnavailable()
+            token = self.sessions.pending_token(tx, challenge)
+            try:
+                identity = self.identity.current_user(token)
+            except Exception:
+                raise AuthenticationUnavailable() from None
+            if identity['id'] != challenge.user_id:
+                raise AuthenticationUnavailable()
+            sid, expiry = session_claims(token, challenge.user_id)
+            # This binding was created from the first-factor session id.
+            if not self.otp.matches_binding(challenge, sid):
+                raise AuthenticationUnavailable()
+            self.sessions.mark_verified(tx, challenge.user_id, sid, expiry)
+            self.sessions.delete_pending(tx, challenge.user_id)
+            return {'access_token': token, 'token_type': 'bearer', 'expires_in': int(expiry-time.time()),
+                    'user': {'id': challenge.user_id, 'username': tx.email, 'role': tx.profile['role']}}
+        return self.otp.verify(challenge_id, code, purpose='login', on_verified=finish)
+
+    def resend_login(self, challenge_id):
+        return self.otp.resend(challenge_id, purpose='login')

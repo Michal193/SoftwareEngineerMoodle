@@ -189,7 +189,16 @@ def get_authenticated_user(token: str) -> str | None:
         return None
     response.raise_for_status()
     try:
-        return str(UUID(response.json()["id"]))
+        user_id = str(UUID(response.json()["id"]))
+        if os.getenv("CORE_EMAIL_2FA_ENABLED") == "true":
+            assurance = httpx.post(f"{url}/rest/v1/rpc/core_session_allowed", json={},
+                                   headers={"apikey": key, "Authorization": f"Bearer {token}"}, timeout=5)
+            if assurance.status_code in (401, 403):
+                return None
+            assurance.raise_for_status()
+            if assurance.json() is not True:
+                return None
+        return user_id
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise SupabaseResponseError("Auth did not return a valid user") from error
 

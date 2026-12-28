@@ -93,6 +93,7 @@ services:
     environment:
       - PORT=8000
       - SERVICE_NAME=backend-core
+      - CORE_EMAIL_2FA_ENABLED=${CORE_EMAIL_2FA_ENABLED:-false}
       # Supply in the launching shell; never share this secret with frontend.
       - LOGIN_DATABASE_URL=${LOGIN_DATABASE_URL:-}
       # Off-site backup (Task #210): the backup-writer password, also only from the launching shell.
@@ -127,6 +128,7 @@ services:
     environment:
       - PORT=8001
       - SERVICE_NAME=backend-courses
+      - CORE_EMAIL_2FA_ENABLED=${CORE_EMAIL_2FA_ENABLED:-false}
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
       - AI_SERVICE_URL=http://backend-ai:8002
@@ -159,6 +161,7 @@ services:
     environment:
       - PORT=8002
       - SERVICE_NAME=backend-ai
+      - CORE_EMAIL_2FA_ENABLED=${CORE_EMAIL_2FA_ENABLED:-false}
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
       - COURSES_SERVICE_URL=http://backend-courses:8001
@@ -193,6 +196,7 @@ services:
     environment:
       - PORT=8003
       - SERVICE_NAME=backend-analytics
+      - CORE_EMAIL_2FA_ENABLED=${CORE_EMAIL_2FA_ENABLED:-false}
       - WATCHFILES_FORCE_POLLING=true
       - CORE_SERVICE_URL=http://backend-core:8000
       - SUPABASE_URL=${SUPABASE_URL}

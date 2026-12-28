@@ -37,3 +37,14 @@ class ChallengeBody(BaseModel):
 
 class VerifyBody(ChallengeBody):
     code: str = Field(pattern=r'^[0-9]{6}$')
+
+
+@router.post('/login/verify')
+def verify_login(body: VerifyBody, factory=Depends(get_two_factor_factory)):
+    from app.api.auth_routes import LoginResponse
+    return perform(factory, lambda service: LoginResponse.model_validate(service.verify_login(body.challenge_id, body.code)))
+
+
+@router.post('/login/resend')
+def resend_login(body: ChallengeBody, factory=Depends(get_two_factor_factory)):
+    return perform(factory, lambda service: service.resend_login(body.challenge_id))

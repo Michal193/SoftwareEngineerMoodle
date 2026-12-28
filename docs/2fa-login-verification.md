@@ -1,0 +1,2 @@
+# AB#252 — OTP verification and session assurance
+Verifies and resends login challenges and releases the encrypted provider session only after successful single-use verification and identity/session checks. Adds candidate database access guards and checks across Core, Courses, AI, and Analytics. All rollout switches must remain false until owners review access paths and the complete stack passes actual QA Auth, SMTP, PostgREST, Storage and Realtime checks. Isolated SQL runner remains synthetic; rerun on the new base.
