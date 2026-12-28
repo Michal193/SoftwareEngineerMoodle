@@ -31,7 +31,7 @@ class SupabaseAuthRepository:
                         raise AuthenticationUnavailable()
                     # Recheck current role/status after provider authentication.
                     current = connection.execute(
-                        'select role, status from public.profiles where id=%s for share',
+                        "select role, status, coalesce((to_jsonb(profiles)->>'is_2fa_enabled')::boolean,false) as is_2fa_enabled from public.profiles where id=%s for share",
                         (profile['id'],)).fetchone()
                     if not current or current['status'] != 'active':
                         # Roll back the counter reset when no session can be issued.
@@ -40,6 +40,9 @@ class SupabaseAuthRepository:
                         raise AuthenticationUnavailable()
                     session['user'] = {'id': str(profile['id']), 'username': profile['email'],
                                        'role': current['role']}
+                    # A first-factor token for an enrolled account must never leave Core.
+                    if current.get('is_2fa_enabled') is True:
+                        session['requires_2fa'] = True
         # Connection context has committed; commit failure cannot return a session.
         if rejected:
             raise InvalidCredentials()
