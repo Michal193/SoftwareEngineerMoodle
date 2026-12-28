@@ -16,7 +16,12 @@ from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
 from app.models.course_analytics import CourseAnalytics
 from app.models.task import Task, TaskCreate, TaskStatus
-from app.services import activity_service, analytics_service, notifications_service
+from app.services import (
+    activity_service,
+    analytics_service,
+    course_access_service,
+    notifications_service,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -74,6 +79,50 @@ def get_current_user(
     return AuthenticatedUser(user_id=str(user_id), token=token)
 
 
+def verify_lecturer_course_access(
+    user_id: str,
+    course_id: str,
+    user_token: str,
+) -> bool:
+    try:
+        return course_access_service.verify_lecturer_course_access(
+            user_id,
+            course_id,
+            user_token,
+        )
+    except course_access_service.CourseAccessVerificationUnavailable as exc:
+        raise CourseAuthorizationUnavailable from exc
+
+
+def require_lecturer_course_access(
+    course_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> AuthenticatedUser:
+    try:
+        authorized = verify_lecturer_course_access(
+            current_user.user_id,
+            course_id,
+            current_user.token,
+        )
+    except (
+        CourseAuthorizationUnavailable,
+        course_access_service.CourseAccessVerificationUnavailable,
+        SupabaseNotConfigured,
+        httpx.HTTPError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course authorization verification unavailable",
+        ) from exc
+
+    if authorized is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Lecturer is not authorized for this course",
+        )
+    return current_user
+
+
 def verify_student_course_enrollment(
     student_id: str,
     course_id: str,
@@ -110,46 +159,9 @@ def require_student_course_enrollment(
         )
 
 
-def verify_lecturer_course_access(
-    user_id: str,
-    course_id: str,
-    user_token: str,
-) -> bool:
-    """Fail closed until Core/Courses exposes authoritative course authorization."""
-    raise CourseAuthorizationUnavailable
-
-
-def require_lecturer_course_access(
-    course_id: str,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-) -> AuthenticatedUser:
-    try:
-        authorized = verify_lecturer_course_access(
-            current_user.user_id,
-            course_id,
-            current_user.token,
-        )
-    except (
-        CourseAuthorizationUnavailable,
-        SupabaseNotConfigured,
-        httpx.HTTPError,
-    ) as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Course authorization verification unavailable",
-        ) from exc
-
-    if authorized is not True:
-        raise HTTPException(
-            status_code=403,
-            detail="Lecturer is not authorized for this course",
-        )
-    return current_user
-
-
 # Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
 # ("student", "lecturer", "teaching_assistant", "admin").
-# Kept documented here for future cross-service REST integration with backend-core and backend-courses.
+# Course access is verified through the Core and Courses service APIs above.
 CORE_AUTHORITATIVE_ROLES = ("student", "lecturer", "teaching_assistant", "admin")
 
 

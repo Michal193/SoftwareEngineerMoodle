@@ -3,12 +3,15 @@ import { getCourseEngagement } from './engagementApi.js'
 
 function resolveAuthToken(explicitToken) {
   if (explicitToken) return explicitToken
-  if (typeof window !== 'undefined') {
-    return window.localStorage.getItem('access_token')
-      || window.localStorage.getItem('supabase_token')
-      || ''
+  if (typeof window === 'undefined') return ''
+
+  try {
+    const storage = window.localStorage
+    if (!storage || typeof storage.getItem !== 'function') return ''
+    return storage.getItem('access_token') || storage.getItem('supabase_token') || ''
+  } catch {
+    return ''
   }
-  return ''
 }
 
 function formatDwellTime(value) {

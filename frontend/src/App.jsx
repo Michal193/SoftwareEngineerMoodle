@@ -22,6 +22,11 @@ import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
 import ProfileForm from './features/profile/ProfileForm.jsx'
+import ForgotPassword from './features/auth/ForgotPassword.jsx'
+import ResetPassword from './features/auth/ResetPassword.jsx'
+import { clearAuthRedirect, readAuthRedirect } from './features/auth/passwordReset.js'
+import UserImportPreview from './features/core/UserImportPreview.jsx'
+import UserBlocking from './features/core/UserBlocking.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 
@@ -49,7 +54,10 @@ function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
 export default function App() {
   const [login, setLogin] = useState(null)
   const [summaryDraft, setSummaryDraft] = useState(null)
-  const [screen, setScreen] = useState('login')
+  // AB#219: a reset/invite link from Supabase opens the password screen.
+  const [authRedirect] = useState(() => readAuthRedirect())
+  const [screen, setScreen] = useState(() => (authRedirect ? 'reset-password' : 'login'))
+  useEffect(() => { if (authRedirect) clearAuthRedirect() }, [authRedirect])
   const [notice, setNotice] = useState('')
   const [toasts, setToasts] = useState([])
   const [activeGradeContext, setActiveGradeContext] = useState(null)
@@ -241,6 +249,10 @@ export default function App() {
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
+      {session?.user.role === 'admin' && <>
+        <button onClick={() => navigate('user-import')}>ייבוא משתמשים</button>{' '}
+        <button onClick={() => navigate('user-blocking')}>חסימת משתמשים</button>{' '}
+      </>}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
     {notice && <p role="status">{notice}</p>}
@@ -248,7 +260,16 @@ export default function App() {
     <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
     {screen === 'grades' && session?.user.role === 'student' ?
       <main><GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} /></main> :
-      screen === 'infra' ? <InfraCheck /> : screen === 'register' && !session ?
+      screen === 'infra' ? <InfraCheck /> :
+      screen === 'reset-password' && !session ?
+      <ResetPassword redirect={authRedirect} onDone={() => navigate('login')} onRequestNew={() => navigate('forgot-password')} /> :
+      screen === 'forgot-password' && !session ?
+      <ForgotPassword onBack={() => navigate('login')} /> :
+      screen === 'user-import' && session?.user.role === 'admin' ?
+      <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
+      screen === 'user-blocking' && session?.user.role === 'admin' ?
+      <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
+      screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
       <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?
       <main><AISummary
@@ -269,7 +290,7 @@ export default function App() {
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
       screen === 'assignments' && session ?
-      <main><CourseAssignmentsSection /></main> :
+      <main><CourseAssignmentsSection session={session} /></main> :
       screen === 'course-analytics' && session?.user.role === 'lecturer' ?
       <CourseAnalyticsDashboard token={session.access_token} /> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
@@ -288,8 +309,12 @@ export default function App() {
           onOpenSettings={() => navigate('notifications-settings')}
         />
       </main> : session ?
-      <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut} /> :
-      <LoginForm onLogin={handleLogin} />}
+      <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut} /> : <>
+      <LoginForm onLogin={handleLogin} />
+      <p style={{ textAlign: 'center' }}>
+        <button type="button" onClick={() => navigate('forgot-password')}>שכחתי סיסמה</button>
+      </p>
+    </>}
     </ProtectedRoute>
     {session && (
       <NotificationToast
