@@ -5,6 +5,8 @@ from pathlib import PurePosixPath
 from urllib.parse import urlencode
 from uuid import uuid4
 
+import httpx
+
 from app.data import supabase_client
 from app.services import authorization_service
 
@@ -59,6 +61,10 @@ class SubmissionNotFound(Exception):
 
 
 class AssignmentSubmissionAlreadyExists(Exception):
+    pass
+
+
+class AssignmentDeadlinePassed(Exception):
     pass
 
 
@@ -544,6 +550,33 @@ def _submission_receipt(row: dict) -> dict:
     }
 
 
+def _is_past_due(assignment: dict) -> bool:
+    try:
+        due_date = datetime.fromisoformat(str(assignment.get("due_date")).replace("Z", "+00:00"))
+        return datetime.now(timezone.utc) > due_date
+    except (TypeError, ValueError) as exc:
+        raise supabase_client.SupabaseResponseError("The assignment has an invalid due date") from exc
+
+
+def _certainly_not_saved(error: Exception) -> bool:
+    """True only when the database refused the submission, or was never reached.
+
+    After a timeout or a broken answer the submission may already be saved.
+    """
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code < 500
+    return isinstance(
+        error,
+        (
+            supabase_client.SubmissionAlreadyExists,
+            supabase_client.SubmissionDeadlinePassed,
+            supabase_client.SupabaseNotConfigured,
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+        ),
+    )
+
+
 def submit_assignment(
     course_id: str,
     assignment_id: str,
@@ -562,6 +595,9 @@ def submit_assignment(
     )
     if assignment is None:
         raise AssignmentNotFound
+    # Saves a needless upload. The database checks the due date again when it saves.
+    if _is_past_due(assignment):
+        raise AssignmentDeadlinePassed
 
     safe_course_id = _submission_path_segment(course_id)
     safe_assignment_id = _submission_path_segment(assignment_id)
@@ -592,21 +628,25 @@ def submit_assignment(
     }
     try:
         saved = supabase_client.create_submission(row, student.access_token)
-    except supabase_client.SubmissionAlreadyExists as exc:
+    except Exception as exc:
+        if not _certainly_not_saved(exc):
+            # Deleting the file now could leave a saved submission without its file.
+            stored = supabase_client.get_student_submission(
+                course_id, assignment_id, student.student_id, student.access_token
+            )
+            if stored is not None and stored["id"] == submission_id:
+                return _submission_receipt(stored)
+            raise
         try:
             supabase_client.delete_storage_object(SUBMISSIONS_BUCKET, storage_path)
         except Exception as cleanup_error:
             raise RuntimeError(
-                "The duplicate submission upload could not be removed"
+                "The submission was not saved and its uploaded file could not be removed"
             ) from cleanup_error
-        raise AssignmentSubmissionAlreadyExists from exc
-    except Exception:
-        try:
-            supabase_client.delete_storage_object(SUBMISSIONS_BUCKET, storage_path)
-        except Exception as cleanup_error:
-            raise RuntimeError(
-                "Submission metadata failed to save and the uploaded object could not be removed"
-            ) from cleanup_error
+        if isinstance(exc, supabase_client.SubmissionAlreadyExists):
+            raise AssignmentSubmissionAlreadyExists from exc
+        if isinstance(exc, supabase_client.SubmissionDeadlinePassed):
+            raise AssignmentDeadlinePassed from exc
         raise
     return _submission_receipt(saved)
 

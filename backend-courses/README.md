@@ -334,7 +334,10 @@ in the course. The assignment must exist in the requested course. Accepted
 document/text types and uploads up to 5 MiB (the limit of the AI review) follow the material-upload
 validation rules. A successful response contains the submission ID, course and
 assignment IDs, filename, size, content type, submission timestamp, and status.
-If saving the receipt fails after storage upload, the uploaded object is removed.
+After the due date the answer is `410`. The service checks it before the upload, and the database checks it again when it saves.
+If the database refuses the submission, the uploaded file is removed. If its answer is lost (for example a timeout), the
+service looks for the saved submission and returns its receipt; otherwise it answers `502` and keeps the file, because
+the submission may still be saved.
 
 `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me` returns
 the current student's latest receipt for that assignment. Both the endpoint

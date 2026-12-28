@@ -44,6 +44,7 @@ def install_submission_mocks(monkeypatch, assignment=None, save_error=None, stor
         return assignment if assignment is not None else {
             "id": ASSIGNMENT_ID,
             "course_id": COURSE_ID,
+            "due_date": "2999-01-01T00:00:00+00:00",
         }
 
     def upload_storage_object(bucket, path, content, content_type):
@@ -343,7 +344,7 @@ def test_assignment_lookup_is_scoped_to_assignment_and_course(monkeypatch):
             "assignments",
             STUDENT_TOKEN,
             {
-                "select": "id,course_id",
+                "select": "id,course_id,due_date",
                 "id": f"eq.{ASSIGNMENT_ID}",
                 "course_id": f"eq.{COURSE_ID}",
                 "limit": "1",
@@ -420,3 +421,94 @@ def test_submission_rpc_translates_duplicate_assignment_conflict(monkeypatch):
             },
             STUDENT_TOKEN,
         )
+
+
+def test_submission_after_the_due_date_is_refused_without_upload(authorized_client, monkeypatch):
+    calls, _ = install_submission_mocks(
+        monkeypatch,
+        assignment={"id": ASSIGNMENT_ID, "course_id": COURSE_ID, "due_date": "2020-01-01T00:00:00+00:00"},
+    )
+
+    response = post_submission(authorized_client)
+
+    assert response.status_code == 410
+    assert response.json()["detail"] == "The assignment due date has passed"
+    assert not any(call[0] in {"upload", "create"} for call in calls)
+
+
+def test_due_date_that_passes_during_the_upload_is_refused_by_the_database(
+    authorized_client, monkeypatch
+):
+    calls, _ = install_submission_mocks(
+        monkeypatch, save_error=supabase_client.SubmissionDeadlinePassed()
+    )
+
+    response = post_submission(authorized_client)
+
+    assert response.status_code == 410
+    upload = next(call for call in calls if call[0] == "upload")
+    assert ("delete", "submissions", upload[2]) in calls
+
+
+def test_submission_rpc_translates_the_due_date_error(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://supabase.example")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+    monkeypatch.setattr(
+        supabase_client.httpx,
+        "post",
+        lambda url, **_: httpx.Response(
+            400,
+            json={"code": "P0001", "message": "The assignment due date has passed"},
+            request=httpx.Request("POST", url),
+        ),
+    )
+    row = dict.fromkeys(
+        ("id", "course_id", "assignment_id", "student_id", "file_name", "storage_path",
+         "file_size_bytes", "content_type"),
+        "x",
+    )
+
+    with pytest.raises(supabase_client.SubmissionDeadlinePassed):
+        supabase_client.create_submission(row, STUDENT_TOKEN)
+
+
+UNCLEAR_ERRORS = [
+    httpx.ReadTimeout("no answer"),
+    supabase_client.SupabaseResponseError("broken answer"),
+    httpx.HTTPStatusError(
+        "gateway timeout",
+        request=httpx.Request("POST", "https://supabase.example"),
+        response=httpx.Response(504),
+    ),
+]
+
+
+@pytest.mark.parametrize("error", UNCLEAR_ERRORS)
+def test_saved_submission_with_a_lost_answer_returns_its_receipt_and_keeps_the_file(
+    authorized_client, monkeypatch, error
+):
+    calls, saved = install_submission_mocks(monkeypatch, save_error=error)
+
+    def stored_submission(*_):
+        row = next(call[1] for call in calls if call[0] == "create")
+        return {**saved, **row}
+
+    monkeypatch.setattr(supabase_client, "get_student_submission", stored_submission)
+
+    response = post_submission(authorized_client)
+
+    assert response.status_code == 201
+    assert not any(call[0] == "delete" for call in calls)
+
+
+@pytest.mark.parametrize("error", UNCLEAR_ERRORS)
+def test_unclear_result_reports_failure_but_never_deletes_the_file(
+    authorized_client, monkeypatch, error
+):
+    calls, _ = install_submission_mocks(monkeypatch, save_error=error)
+    monkeypatch.setattr(supabase_client, "get_student_submission", lambda *_: None)
+
+    response = post_submission(authorized_client)
+
+    assert response.status_code == 502
+    assert not any(call[0] == "delete" for call in calls)

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   getMySubmissionReceipt,
   SubmissionApiError,
@@ -36,6 +36,8 @@ function errorMessage(error) {
       return 'הקובץ אינו תקין. בדקו את הסוג ואת התוכן שלו ונסו שוב.'
     case 409:
       return 'כבר הגשת את המטלה הזאת.'
+    case 410:
+      return 'מועד ההגשה עבר, ולא ניתן להגיש את המטלה.'
     case 413:
       return 'הקובץ גדול מהמותר (5 MiB).'
     case 502:
@@ -79,89 +81,102 @@ function SubmissionReceipt({ receipt }) {
   )
 }
 
+// Only decides what to display. The server and the database check the due date again.
+function isPastDue(assignment) {
+  return new Date(assignment.due_date).getTime() < Date.now()
+}
+
 export default function SubmitAssignmentForm({ courseId, assignment, accessToken }) {
   const [file, setFile] = useState(null)
   const [receipt, setReceipt] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const [pending, setPending] = useState('') // 'check' or 'submit' while waiting for the server
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const latestRequest = useRef(0) // an answer that arrives after the screen changed is ignored
+  const pastDue = isPastDue(assignment)
 
   async function handleSubmit(event) {
     event.preventDefault()
     const validationError = validateFile(file)
     setError(validationError)
     setNotice('')
-    if (validationError || loading) return
+    if (validationError || pending) return
     if (!accessToken) {
       setError('נדרשת התחברות כדי להגיש את המטלה.')
       return
     }
 
-    setLoading(true)
+    const requestId = ++latestRequest.current
+    setPending('submit')
     try {
-      const savedReceipt = await submitAssignment(
-        courseId,
-        assignment.id,
-        file,
-        accessToken,
-      )
-      setReceipt(savedReceipt)
+      const saved = await submitAssignment(courseId, assignment.id, file, accessToken)
+      if (requestId === latestRequest.current) setReceipt(saved)
     } catch (requestError) {
-      setError(errorMessage(requestError))
+      if (requestId === latestRequest.current) setError(errorMessage(requestError))
     } finally {
-      setLoading(false)
+      if (requestId === latestRequest.current) setPending('')
     }
   }
 
-  async function handleCheckReceipt() {
-    if (!accessToken) {
-      setError('נדרשת התחברות כדי לבדוק הגשה קיימת.')
-      return
-    }
-
-    setLoading(true)
+  // Runs when the screen opens, so a receipt is shown again after a page refresh.
+  async function checkReceipt({ announceMissing }) {
+    const requestId = ++latestRequest.current
+    setPending('check')
     setError('')
     setNotice('')
     try {
-      setReceipt(await getMySubmissionReceipt(courseId, assignment.id, accessToken))
+      const saved = await getMySubmissionReceipt(courseId, assignment.id, accessToken)
+      if (requestId === latestRequest.current) setReceipt(saved)
     } catch (requestError) {
+      if (requestId !== latestRequest.current) return
       if (requestError instanceof SubmissionApiError && requestError.status === 404) {
-        setReceipt(null)
-        setNotice('לא נמצאה הגשה קודמת למטלה זו.')
+        if (announceMissing) setNotice('לא נמצאה הגשה קודמת למטלה זו.')
       } else {
-        setError(errorMessage(requestError))
+        setError(`לא ניתן לבדוק אם כבר הוגשה מטלה. ${errorMessage(requestError)}`)
       }
     } finally {
-      setLoading(false)
+      if (requestId === latestRequest.current) setPending('')
     }
   }
+
+  useEffect(() => {
+    setReceipt(null)
+    if (accessToken) checkReceipt({ announceMissing: false })
+    return () => { latestRequest.current += 1 }
+  }, [courseId, assignment.id, accessToken])
 
   return (
     <section aria-label={`הגשת מטלה ${assignment.title}`}>
       <h4>הגשת מטלה</h4>
-      <form onSubmit={handleSubmit} noValidate>
-        <label htmlFor={`submission-file-${assignment.id}`}>בחירת קובץ</label>
-        <input
-          id={`submission-file-${assignment.id}`}
-          type="file"
-          accept={ACCEPTED_TYPES}
-          onChange={event => {
-            setFile(event.target.files?.[0] || null)
-            setError('')
-          }}
-        />
-        <p>פורמטים מותרים: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV. עד 5 MiB.</p>
-        <button type="submit" disabled={loading}>
-          {loading ? 'שולחת…' : 'שליחת המטלה'}
+      {receipt && <SubmissionReceipt receipt={receipt} />}
+      {!receipt && pastDue && <p>מועד ההגשה עבר, ולא ניתן להגיש את המטלה.</p>}
+      {!receipt && !pastDue && (
+        <form onSubmit={handleSubmit} noValidate>
+          <label htmlFor={`submission-file-${assignment.id}`}>בחירת קובץ</label>
+          <input
+            id={`submission-file-${assignment.id}`}
+            type="file"
+            accept={ACCEPTED_TYPES}
+            onChange={event => {
+              setFile(event.target.files?.[0] || null)
+              setError('')
+            }}
+          />
+          <p>פורמטים מותרים: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV. עד 5 MiB.</p>
+          <button type="submit" disabled={Boolean(pending)}>
+            {pending === 'submit' ? 'שולחת…' : 'שליחת המטלה'}
+          </button>
+        </form>
+      )}
+      {!receipt && (
+        <button type="button" onClick={() => checkReceipt({ announceMissing: true })} disabled={Boolean(pending)}>
+          בדיקת הגשה קיימת
         </button>
-      </form>
-      <button type="button" onClick={handleCheckReceipt} disabled={loading}>
-        בדיקת הגשה קיימת
-      </button>
-      {loading && <p role="status">מעבדת את ההגשה…</p>}
+      )}
+      {pending === 'submit' && <p role="status">מעבדת את ההגשה…</p>}
+      {pending === 'check' && <p role="status">בודקת אם כבר יש הגשה…</p>}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      {receipt && <SubmissionReceipt receipt={receipt} />}
     </section>
   )
 }

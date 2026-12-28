@@ -7,13 +7,14 @@ afterEach(() => vi.unstubAllGlobals())
 
 const course = (id, role) => ({ id, title: `קורס ${id}`, role })
 const saved = id => ({
-  id: `saved-${id}`, course_id: id, title: `מטלה ${id}`, instructions: 'לקרוא', due_date: '2027-01-10T10:00:00Z',
+  id: `saved-${id}`, course_id: id, title: `מטלה ${id}`, instructions: 'לקרוא', due_date: '2999-01-10T10:00:00Z',
 })
 
 function open(role, courses, answer = () => undefined) {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     const custom = await answer(url, options)
     if (custom) return custom
+    if (url.endsWith('/submissions/me')) return Response.json({ detail: 'x' }, { status: 404 })
     if (url.endsWith('/mine')) return Response.json(courses)
     const id = url.split('/').at(-2)
     if (options.method === 'POST') {
