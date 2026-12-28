@@ -42,10 +42,13 @@ def test_assignment_creation_returns_201_and_persists_lecturer_attribution(
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: access_checks.append((lecturer_id, course_id)) or True,
+        lambda lecturer_id, course_id, access_token: access_checks.append((lecturer_id, course_id)) or True,
     )
 
-    def save_assignment(row):
+    monkeypatch.setattr(supabase_client, "select_as_user", lambda *_: [{"id": "topic-1"}])
+
+    def save_assignment(row, access_token):
+        assert access_token == "lecturer-token"
         writes.append(row)
         return {
             **row,
@@ -114,7 +117,9 @@ def test_missing_or_malformed_lecturer_authentication_returns_401(authorization)
     assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_lecturer_authentication_provider_unavailable_returns_503():
+def test_lecturer_authentication_provider_unavailable_returns_503(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
     app.dependency_overrides.clear()
 
     response = TestClient(app).post(
@@ -154,20 +159,20 @@ def test_course_access_provider_unavailable_returns_503(authorized_client):
 def test_create_assignment_adapter_requires_one_dictionary_row(monkeypatch):
     calls = []
 
-    def insert(table, row):
-        calls.append((table, row))
+    def insert(table, row, access_token):
+        calls.append((table, row, access_token))
         return [{"id": row["id"]}]
 
     monkeypatch.setattr(supabase_client, "insert", insert)
 
     row = {"id": "assignment-1"}
-    assert supabase_client.create_assignment(row) == row
-    assert calls == [("assignments", row)]
+    assert supabase_client.create_assignment(row, "token") == row
+    assert calls == [("assignments", row, "token")]
 
     for payload in (None, {}, [], [{}, {}], ["not-a-row"]):
-        monkeypatch.setattr(supabase_client, "insert", lambda table, row, result=payload: result)
+        monkeypatch.setattr(supabase_client, "insert", lambda table, row, access_token, result=payload: result)
         with pytest.raises(supabase_client.SupabaseResponseError):
-            supabase_client.create_assignment({"id": "assignment-1"})
+            supabase_client.create_assignment({"id": "assignment-1"}, "token")
 
 
 def test_assignment_service_checks_access_before_validating_or_persisting(monkeypatch):
@@ -175,12 +180,12 @@ def test_assignment_service_checks_access_before_validating_or_persisting(monkey
     monkeypatch.setattr(
         authorization_service,
         "verify_lecturer_course_access",
-        lambda lecturer_id, course_id: calls.append((lecturer_id, course_id)) or True,
+        lambda lecturer_id, course_id, access_token: calls.append((lecturer_id, course_id)) or True,
     )
     monkeypatch.setattr(
         supabase_client,
         "create_assignment",
-        lambda row: calls.append(row) or row,
+        lambda row, access_token: calls.append(row) or row,
     )
     lecturer = authorization_service.LecturerPrincipal("lecturer-1", "token")
 
@@ -224,7 +229,9 @@ def test_supabase_failures_map_to_gateway_statuses(
 ):
     monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
 
-    def fail_create(_row):
+    monkeypatch.setattr(supabase_client, "select_as_user", lambda *_: [{"id": "topic-1"}])
+
+    def fail_create(_row, _token):
         raise failure
 
     monkeypatch.setattr(supabase_client, "create_assignment", fail_create)

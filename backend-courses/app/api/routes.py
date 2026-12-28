@@ -43,6 +43,12 @@ TOPIC_NOT_FOUND_DETAIL = "הנושא המבוקש לא נמצא"
 MATERIAL_NOT_FOUND_DETAIL = "חומר הלימוד לא נמצא"
 
 
+class MyCourseResponse(BaseModel):
+    id: str
+    title: str
+    role: str
+
+
 class TopicCreate(BaseModel):
     title: str
 
@@ -126,8 +132,26 @@ def get_current_lecturer(
             detail="Lecturer authentication is required",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    except authorization_service.LecturerNotAuthorized:
+        raise HTTPException(status_code=403, detail="A lecturer account is required")
     except authorization_service.AuthenticationProviderUnavailable:
         raise HTTPException(status_code=503, detail="Lecturer authentication is not configured")
+
+
+def get_current_user(
+    authorization: str | None = Header(default=None),
+) -> authorization_service.UserPrincipal:
+    """Any signed-in user. The role inside a course is checked separately."""
+    try:
+        return authorization_service.authenticate_user(authorization)
+    except authorization_service.StudentAuthenticationRequired:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except authorization_service.AuthenticationProviderUnavailable:
+        raise HTTPException(status_code=503, detail="Authentication is not configured")
 
 
 def _download_material(
@@ -168,6 +192,8 @@ def _create_assignment(
         raise HTTPException(status_code=503, detail="Course access verification is not configured")
     except courses_service.InvalidAssignment as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except courses_service.TopicNotFound:
+        raise HTTPException(status_code=404, detail=TOPIC_NOT_FOUND_DETAIL)
     except SupabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Supabase is not configured")
     except SupabaseResponseError:
@@ -186,6 +212,29 @@ def _create_assignment(
 def ping():
     """Return a simple courses-domain health response."""
     return courses_service.ping()
+
+
+@router.get(
+    "/mine",
+    response_model=list[MyCourseResponse],
+    summary="List my courses",
+    description="List the signed-in user's courses, with her role in each one.",
+    responses={
+        401: {"description": "Authentication is required"},
+        502: {"description": "Supabase could not return the courses"},
+        503: {"description": "Supabase is not configured"},
+    },
+)
+def list_my_courses(
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
+    """Return the courses of the signed-in user."""
+    try:
+        return courses_service.list_my_courses(user)
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (SupabaseResponseError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Failed to fetch courses from Supabase") from exc
 
 
 @router.post(
@@ -306,14 +355,23 @@ def create_topic(
     summary="List course topics",
     description="List all topics for a course, ordered by creation time.",
     responses={
+        401: {"description": "Authentication is required"},
+        403: {"description": "The user is not a member of this course"},
         502: {"description": "Supabase could not return the topics"},
         503: {"description": "Supabase is not configured"},
     },
 )
-def list_topics(course_id: str):
+def list_topics(
+    course_id: str,
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
     """Return the topics associated with the specified course."""
     try:
-        return courses_service.list_topics(course_id)
+        return courses_service.list_topics(course_id, user)
+    except courses_service.NotCourseMember as exc:
+        raise HTTPException(status_code=403, detail="User is not a member of this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
     except SupabaseNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
@@ -329,14 +387,23 @@ def list_topics(course_id: str):
     summary="List course materials",
     description="List all materials for a course, ordered by creation time.",
     responses={
+        401: {"description": "Authentication is required"},
+        403: {"description": "The user is not a member of this course"},
         502: {"description": "Supabase could not return the materials"},
         503: {"description": "Supabase is not configured"},
     },
 )
-def list_materials(course_id: str):
+def list_materials(
+    course_id: str,
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
     """Return the learning materials associated with the specified course."""
     try:
-        return courses_service.list_materials(course_id)
+        return courses_service.list_materials(course_id, user)
+    except courses_service.NotCourseMember as exc:
+        raise HTTPException(status_code=403, detail="User is not a member of this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
     except SupabaseNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
@@ -402,6 +469,35 @@ def create_assignment(
     lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
 ):
     return _create_assignment(course_id, assignment, lecturer)
+
+
+@router.get(
+    "/{course_id}/assignments",
+    response_model=list[AssignmentResponse],
+    summary="List course assignments",
+    description="List the assignments of a course for its members, ordered by due date.",
+    responses={
+        401: {"description": "Authentication is required"},
+        403: {"description": "The user is not a member of this course"},
+        502: {"description": "Supabase could not return the assignments"},
+        503: {"description": "Supabase is not configured"},
+    },
+)
+def list_assignments(
+    course_id: str,
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
+    """Return the assignments of the specified course."""
+    try:
+        return courses_service.list_assignments(course_id, user)
+    except courses_service.NotCourseMember as exc:
+        raise HTTPException(status_code=403, detail="User is not a member of this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course authorization is not configured") from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (SupabaseResponseError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Failed to fetch assignments from Supabase") from exc
 
 
 @router.get(
