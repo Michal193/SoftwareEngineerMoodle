@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -30,3 +30,46 @@ def test_missing_row_is_inserted_then_locked_before_count_is_used():
     assert [query.split()[0] for query in queries] == ['select', 'insert', 'select']
     assert 'on conflict (user_id) do nothing' in queries[1]
     assert queries[2].endswith('for update')
+
+
+def test_login_connections_are_reused_and_replaced_when_secret_changes(monkeypatch, tmp_path):
+    from app.data import login_store
+
+    secret = tmp_path / 'login-secret'
+    monkeypatch.setattr(login_store, 'LOGIN_DATABASE_SECRET', secret)
+    monkeypatch.setattr(login_store, '_pool', None)
+    first_pool = MagicMock(conninfo='synthetic-dsn-first')
+    second_pool = MagicMock(conninfo='synthetic-dsn-second')
+    factory = Mock(side_effect=[first_pool, second_pool])
+    monkeypatch.setattr(login_store, 'ConnectionPool', factory)
+
+    secret.write_text('synthetic-dsn-first')
+    for _ in range(2):
+        with login_store.login_connection():
+            pass
+    assert factory.call_count == 1
+    assert first_pool.connection.call_count == 2
+    assert factory.call_args.kwargs['kwargs']['sslmode'] == 'require'
+
+    secret.write_text('synthetic-dsn-second')
+    with login_store.login_connection():
+        pass
+    first_pool.close.assert_called_once()
+    second_pool.connection.assert_called_once()
+    login_store.close_login_pool()
+    second_pool.close.assert_called_once()
+
+
+def test_login_pool_failure_does_not_expose_connection_details(monkeypatch, tmp_path):
+    from app.data import login_store
+    from app.services.auth_service import AuthenticationUnavailable
+
+    monkeypatch.setattr(login_store, 'LOGIN_DATABASE_SECRET', tmp_path / 'missing')
+    monkeypatch.setenv('LOGIN_DATABASE_URL', 'synthetic-dsn')
+    monkeypatch.setattr(login_store, '_pool', None)
+    monkeypatch.setattr(login_store, 'ConnectionPool', Mock(side_effect=RuntimeError('connection detail')))
+
+    with pytest.raises(AuthenticationUnavailable) as error:
+        with login_store.login_connection():
+            pytest.fail('A failed pool must not return a connection')
+    assert 'connection detail' not in str(error.value)

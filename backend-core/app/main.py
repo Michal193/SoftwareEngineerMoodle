@@ -16,6 +16,7 @@ from app.api.admin_routes import router as admin_router
 from app.api.password_reset_routes import router as password_reset_router
 from app.api.account_guard import active_identity
 from app.api.audit_routes import router as audit_router
+from app.data.login_store import close_login_pool
 from app.services import backup_scheduler
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
@@ -25,9 +26,12 @@ SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
 async def lifespan(app: FastAPI):
     """Start background jobs when the server starts, stop them when it stops."""
     task = asyncio.create_task(backup_scheduler.backup_loop()) if backup_scheduler.is_enabled() else None
-    yield
-    if task:
-        task.cancel()
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+        close_login_pool()
 
 
 app = FastAPI(title="backend-core", description="Core & User Management", lifespan=lifespan)
