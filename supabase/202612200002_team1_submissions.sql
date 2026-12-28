@@ -64,7 +64,7 @@ set search_path = pg_catalog, public, auth
 as $$
 declare
   created_submission public.submissions;
-  has_assignment boolean;
+  assignment_due_date timestamptz;
   has_enrollment boolean;
   expected_storage_prefix text;
   storage_file_size text;
@@ -87,13 +87,11 @@ begin
   end if;
 
   execute
-    'select exists (
-       select 1 from public.assignments
-       where id = $1 and course_id = $2
-     )'
-    into has_assignment
+    'select due_date from public.assignments
+     where id = $1 and course_id = $2'
+    into assignment_due_date
     using p_assignment_id, p_course_id;
-  if not has_assignment then
+  if assignment_due_date is null then
     raise exception 'Assignment does not belong to this course'
       using errcode = '23503';
   end if;
@@ -108,6 +106,12 @@ begin
   if not has_enrollment then
     raise exception 'Student is not enrolled in this course'
       using errcode = '42501';
+  end if;
+
+  -- The database clock decides. backend-courses recognizes this message.
+  if now() > assignment_due_date then
+    raise exception 'The assignment due date has passed'
+      using errcode = 'P0001';
   end if;
 
   expected_storage_prefix :=

@@ -654,6 +654,8 @@ async def submit_assignment(
             status_code=409,
             detail="You have already submitted this assignment",
         ) from exc
+    except courses_service.AssignmentDeadlinePassed as exc:
+        raise HTTPException(status_code=410, detail="The assignment due date has passed") from exc
     except courses_service.InvalidSubmissionPath as exc:
         raise HTTPException(status_code=400, detail="Course or assignment ID is not a valid path segment") from exc
     except SupabaseDependencyUnavailable as exc:

@@ -20,6 +20,10 @@ class SubmissionAlreadyExists(Exception):
     pass
 
 
+class SubmissionDeadlinePassed(Exception):
+    pass
+
+
 class SupabaseDependencyUnavailable(Exception):
     pass
 
@@ -363,7 +367,7 @@ def get_assignment(
         raise
     if not rows:
         return None
-    if not {"id", "course_id"}.issubset(rows[0]):
+    if not {"id", "course_id", "due_date"}.issubset(rows[0]):
         raise SupabaseResponseError("Supabase returned an invalid assignment response")
     return rows[0]
 
@@ -392,17 +396,16 @@ def create_submission(row: dict, access_token: str) -> dict:
     try:
         response.raise_for_status()
     except httpx.HTTPStatusError as error:
-        if response.status_code == 409:
-            try:
-                details = response.json()
-            except ValueError:
-                details = {}
-            if (
-                isinstance(details, dict)
-                and details.get("code") == "23505"
-                and details.get("message") == "Student already submitted this assignment"
-            ):
-                raise SubmissionAlreadyExists from error
+        try:
+            details = response.json()
+        except ValueError:
+            details = {}
+        # These messages are raised by create_assignment_submission in the database.
+        message = details.get("message") if isinstance(details, dict) else None
+        if message == "Student already submitted this assignment":
+            raise SubmissionAlreadyExists from error
+        if message == "The assignment due date has passed":
+            raise SubmissionDeadlinePassed from error
         raise
 
     try:
