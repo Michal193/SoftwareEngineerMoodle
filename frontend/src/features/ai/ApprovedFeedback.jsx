@@ -35,19 +35,21 @@ export default function ApprovedFeedback({ accessToken, onSessionExpired }) {
   }, [reload, accessToken, onSessionExpired])
 
   return (
-    <section dir="rtl">
-      <h1>ציון ומשוב מאושר</h1>
-      <button type="button" disabled={isLoading} onClick={() => setReload(n => n + 1)}>רענון</button>
+    <section dir="rtl" className="content-page ai-study-page">
+      <div className="ai-page-heading">
+        <h1>ציון ומשוב מאושר</h1>
+        <button type="button" disabled={isLoading} onClick={() => setReload(n => n + 1)}>רענון</button>
+      </div>
 
       {isLoading && <p role="status">טוען משוב…</p>}
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
-      {!isLoading && !error && items.length === 0 && <p>עדיין אין משוב מאושר להצגה.</p>}
+      {error && <p role="alert" className="error-text">{error}</p>}
+      {!isLoading && !error && items.length === 0 && <p className="status-panel status-panel--empty">עדיין אין משוב מאושר להצגה.</p>}
 
       {items.map(item => (
-        <article key={item.id}>
+        <article className="content-card ai-result" key={item.id}>
           <h2>מטלה {item.assignment_id} · הגשה {item.submission_id}</h2>
-          <p><strong>ציון: {Number(item.score)}</strong></p>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{item.feedback_text}</p>
+          <p className="ai-score"><strong>ציון: {Number(item.score)}</strong></p>
+          <p className="ai-result-text">{item.feedback_text}</p>
         </article>
       ))}
     </section>

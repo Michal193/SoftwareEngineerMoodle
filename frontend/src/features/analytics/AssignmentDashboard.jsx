@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { SERVICES } from "../../api.js";
 import AssignmentList from "./AssignmentList.jsx";
+import { useCourseLibrary } from "../ai/useCourseLibrary.js";
 
 function resolveAuthToken(explicitToken) {
   if (explicitToken) return explicitToken;
@@ -13,7 +14,7 @@ function resolveAuthToken(explicitToken) {
   return "";
 }
 
-export default function AssignmentDashboard({ token = "", courseId = "" }) {
+export default function AssignmentDashboard({ token = "", courseId = "", onSessionExpired }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -31,6 +32,11 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   }, [courseId]);
 
   const authToken = resolveAuthToken(token);
+  const librarySession = useMemo(() => ({ access_token: authToken }), [authToken]);
+  const library = useCourseLibrary(Boolean(authToken), librarySession, undefined, onSessionExpired);
+  const courseNames = useMemo(() => new Map(library.courses.map(course => [course.id, course.title])), [library.courses]);
+  const selectedCourseId = courseNames.has(newCourseId) ? newCourseId : "";
+  const canSelectCourse = Boolean(authToken) && !library.loading && !library.error && library.courses.length > 0;
 
   const fetchTasks = useCallback(async () => {
     setLoading(true);
@@ -54,12 +60,12 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to load assignments (${response.status})`);
+        throw new Error(data.detail || `טעינת המשימות נכשלה (${response.status})`);
       }
 
       setTasks(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Unable to load open assignments.");
+      setError(err.message || "לא ניתן לטעון משימות פתוחות.");
     } finally {
       setLoading(false);
     }
@@ -72,10 +78,10 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   async function handleCreateTask(e) {
     e.preventDefault();
     const trimmedTitle = title.trim();
-    const trimmedCourseId = (newCourseId || courseId).trim();
+    const trimmedCourseId = selectedCourseId;
 
-    if (!trimmedTitle || !trimmedCourseId) {
-      setError("Title and course ID are required to add a task.");
+    if (!trimmedTitle || !trimmedCourseId || !canSelectCourse) {
+      setError("יש להזין כותרת ולבחור קורס זמין להוספת משימה.");
       return;
     }
 
@@ -107,7 +113,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to create assignment (${response.status})`);
+        throw new Error(data.detail || `יצירת המשימה נכשלה (${response.status})`);
       }
 
       if (data && data.status !== "completed") {
@@ -120,7 +126,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       }
       setDueDate("");
     } catch (err) {
-      setError(err.message || "Unable to create assignment.");
+      setError(err.message || "לא ניתן ליצור משימה.");
     } finally {
       setCreating(false);
     }
@@ -148,85 +154,54 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to complete assignment (${response.status})`);
+        throw new Error(data.detail || `סימון המשימה נכשל (${response.status})`);
       }
 
       setTasks((prev) => prev.filter((task) => task.id !== taskId));
     } catch (err) {
-      setError(err.message || "Unable to complete assignment.");
+      setError(err.message || "לא ניתן לסמן את המשימה כהושלמה.");
     } finally {
       setCompletingIds((prev) => prev.filter((id) => id !== taskId));
     }
   }
 
   return (
-    <section
-      style={{
-        border: "1px solid #ccc",
-        borderRadius: 8,
-        padding: 16,
-        marginBottom: 16,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <h2 style={{ margin: 0 }}>Open Assignments</h2>
-        <button
-          type="button"
-          onClick={fetchTasks}
-          disabled={loading}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "6px",
-            border: "1px solid #d1d5db",
-            backgroundColor: "#f9fafb",
-            cursor: loading ? "not-allowed" : "pointer",
-          }}
-        >
-          {loading ? "Refreshing..." : "Refresh"}
+    <section className="content-page">
+      <div className="action-row">
+        <h2>משימות פתוחות</h2>
+        <button type="button" onClick={() => { fetchTasks(); library.reload(); }} disabled={loading || library.loading}>
+          {loading || library.loading ? "מרענן…" : "רענון"}
         </button>
       </div>
-
-      <form
-        onSubmit={handleCreateTask}
-        aria-label="Add Task"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 8,
-          marginBottom: 16,
-        }}
-      >
+      <form onSubmit={handleCreateTask} aria-label="הוספת משימה" className="content-card action-row">
         <label>
-          Title{" "}
+          כותרת{" "}
           <input
             type="text"
             name="title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Assignment title"
+            placeholder="כותרת המשימה"
             required
           />
         </label>
         <label>
-          Course{" "}
-          <input
-            type="text"
+          קורס{" "}
+          <select
             name="course_id"
-            value={newCourseId}
+            value={selectedCourseId}
             onChange={(e) => setNewCourseId(e.target.value)}
-            placeholder="e.g. CS301"
+            disabled={!canSelectCourse || creating}
             required
-          />
+          >
+            <option value="">{library.loading ? "טוען קורסים…" : "בחירת קורס"}</option>
+            {library.courses.map(course => (
+              <option key={course.id} value={course.id}>{course.title}</option>
+            ))}
+          </select>
         </label>
         <label>
-          Due Date{" "}
+          מועד הגשה{" "}
           <input
             type="datetime-local"
             name="due_date"
@@ -234,13 +209,18 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
             onChange={(e) => setDueDate(e.target.value)}
           />
         </label>
-        <button type="submit" disabled={creating}>
-          {creating ? "Adding..." : "Add Task"}
+        <button type="submit" disabled={creating || !canSelectCourse || !selectedCourseId}>
+          {creating ? "מוסיף…" : "הוספת משימה"}
         </button>
+        {library.error && <p role="alert">לא ניתן לטעון את הקורסים. לחצו על רענון לניסיון חוזר.</p>}
+        {!library.loading && !library.error && library.courses.length === 0 && (
+          <p role="status">אין קורסים רשומים. ניתן להוסיף משימה לאחר שיוך לקורס.</p>
+        )}
       </form>
 
       <AssignmentList
         tasks={tasks}
+        courseNames={courseNames}
         onComplete={handleCompleteTask}
         completingIds={completingIds}
         loading={loading}

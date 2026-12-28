@@ -1,6 +1,15 @@
 import React, { useMemo, useState } from "react";
+import StatusMessage from "../../components/StatusMessage.jsx";
+
+const EMPTY_COURSE_NAMES = new Map();
+const courseName = (task, names) => names.get(task.course_id) || "קורס לא זמין";
 
 const APPROACHING_WINDOW_MS = 48 * 60 * 60 * 1000;
+const DEADLINE_GROUPS = [
+  { level: "overdue", label: "משימות באיחור" },
+  { level: "approaching", label: "משימות שמועד הגשתן קרוב" },
+  { level: "normal", label: "משימות בהמשך או ללא מועד" },
+];
 const STATUS_RANK = {
   in_progress: 0,
   pending: 1,
@@ -9,16 +18,16 @@ const STATUS_RANK = {
 
 function getDueMeta(dueDateStr) {
   if (!dueDateStr) {
-    return { level: "normal", label: "No due date", formatted: "No deadline", timestamp: Infinity };
+    return { level: "normal", label: "ללא מועד", formatted: "לא נקבע מועד", timestamp: Infinity };
   }
 
   const dueTime = new Date(dueDateStr).getTime();
   if (Number.isNaN(dueTime)) {
-    return { level: "normal", label: "Due date", formatted: dueDateStr, timestamp: Infinity };
+    return { level: "normal", label: "מועד הגשה", formatted: dueDateStr, timestamp: Infinity };
   }
 
   const diffMs = dueTime - Date.now();
-  const formatted = new Intl.DateTimeFormat(undefined, {
+  const formatted = new Intl.DateTimeFormat("he-IL", {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -26,52 +35,27 @@ function getDueMeta(dueDateStr) {
   }).format(new Date(dueTime));
 
   if (diffMs < 0) {
-    return { level: "overdue", label: "Overdue", formatted, timestamp: dueTime };
+    return { level: "overdue", label: "באיחור", formatted, timestamp: dueTime };
   }
   if (diffMs <= APPROACHING_WINDOW_MS) {
-    return { level: "approaching", label: "Due Soon", formatted, timestamp: dueTime };
+    return { level: "approaching", label: "מועד קרוב", formatted, timestamp: dueTime };
   }
-  return { level: "normal", label: "Upcoming", formatted, timestamp: dueTime };
+  return { level: "normal", label: "בהמשך", formatted, timestamp: dueTime };
 }
 
-function getCardStyles(level) {
-  if (level === "overdue") {
-    return {
-      border: "1px solid #ef4444",
-      backgroundColor: "#fef2f2",
-      badgeBg: "#fee2e2",
-      badgeColor: "#b91c1c",
-    };
-  }
-  if (level === "approaching") {
-    return {
-      border: "1px solid #f59e0b",
-      backgroundColor: "#fffbeb",
-      badgeBg: "#fef3c7",
-      badgeColor: "#b45309",
-    };
-  }
-  return {
-    border: "1px solid #e5e7eb",
-    backgroundColor: "#ffffff",
-    badgeBg: "#f3f4f6",
-    badgeColor: "#374151",
-  };
-}
-
-function compareTasks(a, b, sortBy, direction) {
+function compareTasks(a, b, sortBy, direction, names) {
   let result = 0;
 
   if (sortBy === "due_date") {
     const timeA = getDueMeta(a.due_date).timestamp;
     const timeB = getDueMeta(b.due_date).timestamp;
-    result = timeA - timeB;
+    result = timeA === timeB ? 0 : timeA < timeB ? -1 : 1;
   } else if (sortBy === "status") {
     const rankA = STATUS_RANK[a.status] ?? 99;
     const rankB = STATUS_RANK[b.status] ?? 99;
     result = rankA - rankB;
   } else if (sortBy === "course_id") {
-    result = String(a.course_id || "").localeCompare(String(b.course_id || ""));
+    result = courseName(a, names).localeCompare(courseName(b, names), "he-IL");
   }
 
   if (result === 0) {
@@ -83,6 +67,7 @@ function compareTasks(a, b, sortBy, direction) {
 
 export default function AssignmentList({
   tasks = [],
+  courseNames = EMPTY_COURSE_NAMES,
   onComplete,
   completingIds = [],
   loading = false,
@@ -93,181 +78,61 @@ export default function AssignmentList({
 
   const sortedOpenTasks = useMemo(() => {
     const open = tasks.filter((t) => t.status !== "completed");
-    return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection));
-  }, [tasks, sortBy, sortDirection]);
+    return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection, courseNames));
+  }, [tasks, sortBy, sortDirection, courseNames]);
 
-  if (loading) {
-    return <p style={{ color: "#6b7280" }}>Loading open assignments...</p>;
-  }
-
-  if (error) {
-    return (
-      <div
-        role="alert"
-        style={{
-          padding: "12px 14px",
-          borderRadius: "8px",
-          backgroundColor: "#fef2f2",
-          border: "1px solid #fecaca",
-          color: "#991b1b",
-        }}
-      >
-        {error}
-      </div>
-    );
-  }
-
+  if (loading) return <StatusMessage>טוען משימות פתוחות…</StatusMessage>;
+  if (error) return <StatusMessage tone="error">{error}</StatusMessage>;
   if (sortedOpenTasks.length === 0) {
-    return (
-      <div
-        style={{
-          padding: "20px",
-          borderRadius: "8px",
-          border: "1px dashed #d1d5db",
-          color: "#6b7280",
-          textAlign: "center",
-        }}
-      >
-        No open assignments right now.
-      </div>
-    );
+    return <StatusMessage tone="empty">אין משימות פתוחות כרגע.</StatusMessage>;
+  }
+
+  // Group by the same deadline metadata that controls the card color.
+  const groups = new Map(DEADLINE_GROUPS.map(({ level }) => [level, []]));
+  for (const task of sortedOpenTasks) {
+    const dueMeta = getDueMeta(task.due_date);
+    groups.get(dueMeta.level).push({ task, dueMeta });
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: "8px",
-          flexWrap: "wrap",
-          fontSize: "13px",
-          color: "#374151",
-        }}
-      >
-        <label htmlFor="assignment-sort-select" style={{ fontWeight: 600 }}>
-          Sort by:
-        </label>
-        <select
-          id="assignment-sort-select"
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "6px",
-            border: "1px solid #d1d5db",
-            backgroundColor: "#ffffff",
-            color: "#111827",
-          }}
-        >
-          <option value="due_date">Due Date</option>
-          <option value="status">Status</option>
-          <option value="course_id">Course</option>
+    <>
+      <div className="action-row">
+        <label htmlFor="assignment-sort-select">מיון לפי:</label>
+        <select id="assignment-sort-select" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+          <option value="due_date">מועד הגשה</option>
+          <option value="status">מצב</option>
+          <option value="course_id">קורס</option>
         </select>
-
-        <button
-          type="button"
-          onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
-          aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}
-          style={{
-            padding: "6px 10px",
-            borderRadius: "6px",
-            border: "1px solid #d1d5db",
-            backgroundColor: "#f9fafb",
-            color: "#111827",
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          {sortDirection === "asc" ? "↑ Asc" : "↓ Desc"}
+        <button type="button" onClick={() => setSortDirection((previous) => previous === "asc" ? "desc" : "asc")}
+          aria-label={sortDirection === "asc" ? "מיון יורד" : "מיון עולה"}>
+          {sortDirection === "asc" ? "↑ עולה" : "↓ יורד"}
         </button>
       </div>
-
-      <ul
-        style={{
-          listStyle: "none",
-          padding: 0,
-          margin: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: "10px",
-        }}
-      >
-        {sortedOpenTasks.map((task) => {
-          const dueMeta = getDueMeta(task.due_date);
-          const styles = getCardStyles(dueMeta.level);
+      <div className="assignment-groups" role="group" aria-label="משימות פתוחות לפי דחיפות">
+        {DEADLINE_GROUPS.filter(({ level }) => groups.get(level).length > 0).map(({ level, label }) => (
+          <ul key={level} className="assignment-grid assignment-grid--deadline" aria-label={label} data-deadline-group={level}>
+            {groups.get(level).map(({ task, dueMeta }) => {
           const isCompleting = completingIds.includes(task.id);
-
           return (
-            <li
-              key={task.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                padding: "12px 16px",
-                borderRadius: "8px",
-                border: styles.border,
-                backgroundColor: styles.backgroundColor,
-              }}
-            >
-              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <strong>{task.title}</strong>
-                  <span
-                    style={{
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      backgroundColor: styles.badgeBg,
-                      color: styles.badgeColor,
-                    }}
-                  >
-                    {dueMeta.label}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: "12px",
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      backgroundColor: "#eef2ff",
-                      color: "#3730a3",
-                    }}
-                  >
-                    {task.course_id}
-                  </span>
+            <li key={task.id}>
+              <article className="assignment-tile assignment-tile--details" data-deadline={dueMeta.level}>
+                <strong>{task.title}</strong>
+                <span className="assignment-tile__course">{courseName(task, courseNames)}</span>
+                <div className="assignment-tile__meta">
+                  <span className="badge">{dueMeta.label}</span>
+                  <span>מועד: {dueMeta.formatted}</span>
+                  <span>מצב: {({ pending: "ממתינה", in_progress: "בתהליך", completed: "הושלמה" })[task.status] ?? "לא ידוע"}</span>
                 </div>
-
-                <div style={{ fontSize: "13px", color: "#4b5563" }}>
-                  Due: <span>{dueMeta.formatted}</span> · Status:{" "}
-                  <span>{task.status.replace("_", " ")}</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={isCompleting || !onComplete}
-                onClick={() => onComplete && onComplete(task.id)}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: "6px",
-                  border: "1px solid #16a34a",
-                  backgroundColor: isCompleting ? "#86efac" : "#16a34a",
-                  color: "#ffffff",
-                  fontWeight: 600,
-                  cursor: isCompleting ? "not-allowed" : "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {isCompleting ? "Completing..." : "Mark Done"}
-              </button>
+                <button type="button" disabled={isCompleting || !onComplete} onClick={() => onComplete?.(task.id)}>
+                  {isCompleting ? "מסמן…" : "סימון כהושלם"}
+                </button>
+              </article>
             </li>
           );
-        })}
-      </ul>
-    </div>
+            })}
+          </ul>
+        ))}
+      </div>
+    </>
   );
 }

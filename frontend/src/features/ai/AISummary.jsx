@@ -188,11 +188,12 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
   }
 
   return (
-    <section dir="rtl">
-      <h2>סיכום חומר לימודי באמצעות AI</h2>
+    <section dir="rtl" className="content-page ai-study-page">
+      <h2 className="ai-page-title">סיכום חומר לימודי באמצעות AI</h2>
 
-      <p>בחרו קורס וחומר לימודי ליצירת סיכום.</p>
-      {session && <p><label>מקור חומר הלימוד{' '}
+      <p className="ai-page-intro">בחרו קורס וחומר לימודי ליצירת סיכום.</p>
+      <div className="content-card ai-panel">
+      {session && <p className="ai-field"><label>מקור חומר הלימוד{' '}
         <select value={source} disabled={loading || saving} onChange={event => {
           setSource(event.target.value)
           setCourseId('')
@@ -203,14 +204,15 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
           <option value="course">הקורסים שלי</option>
         </select>
       </label></p>}
-      {source === 'demo' && <p>חומרי הלימוד במסך זה הם להדגמה.</p>}
+      {source === 'demo' && <p className="ai-note">חומרי הלימוד במסך זה הם להדגמה.</p>}
       {library.error && <><p role="alert">לא ניתן לטעון את חומרי הקורס כרגע.</p>
         <button onClick={library.reload}>ניסיון חוזר</button></>}
       {library.loading && !library.error && <p role="status">טוען חומרי קורס…</p>}
       {source === 'course' && !library.loading && !library.error && !availableCourses.length &&
         <p>אין קורסים רשומים להצגה.</p>}
 
-      <div>
+      <div className="ai-form-grid">
+      <div className="ai-field">
         <label htmlFor="course">בחירת קורס: </label>
 
         <select
@@ -229,9 +231,7 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
         </select>
       </div>
 
-      <br />
-
-      <div>
+      <div className="ai-field">
         <label htmlFor="material">בחירת חומר לימודי: </label>
 
         <select
@@ -250,9 +250,7 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
         </select>
       </div>
 
-      <br />
-
-      <div>
+      <div className="ai-field">
         <label htmlFor="detail-level">רמת פירוט: </label>
         <select
           id="detail-level"
@@ -267,9 +265,9 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
         </select>
       </div>
 
-      <br />
-
+      </div>
       <button
+        className="primary-button ai-primary-action"
         type="button"
         onClick={handleGenerateSummary}
         disabled={loading || saving || !courseId || !materialId || !detailLevel}
@@ -280,16 +278,17 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
       {loading && <p role="status">אנא המתינו...</p>}
 
       {error && (
-        <p role="alert" style={{ color: 'crimson' }}>
+        <p role="alert" className="error-text">
           {error}
         </p>
       )}
 
+      </div>
       {summary && (
-        <div>
+        <div className="content-card ai-result">
           <h3>{detailLevelLabels[summary.detailLevel]}</h3>
           <p>{summary.courseName} / {summary.materialName}</p>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{summary.text}</p>
+          <p className="ai-result-text">{summary.text}</p>
           {session && <button type="button" onClick={saveSummary}
             disabled={loading || saving || saveStatus === 'saved'}>שמירת סיכום</button>}
           {saving && <p role="status">שומר סיכום…</p>}

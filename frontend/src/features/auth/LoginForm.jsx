@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import { SERVICES } from '../../api.js'
 import { login } from './login.js'
 
@@ -34,20 +35,21 @@ export default function LoginForm({ onLogin }) {
     }
   }
 
-  return <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 480, margin: '40px auto', padding: 16 }}>
-    <h1>התחברות למערכת</h1>
+  return <main className="auth-form">
+    <h1>כניסה לאתר</h1>
     <form onSubmit={submit} aria-busy={pending}>
-      <fieldset disabled={pending} style={{ display: 'grid', gap: 12 }}>
-        <legend>פרטי התחברות</legend>
+      <fieldset disabled={pending} className="field-stack">
+        <legend className="visually-hidden">פרטי התחברות</legend>
         <label htmlFor="username">שם משתמש</label>
         <input id="username" name="username" autoComplete="username" required
           value={username} onChange={e => setUsername(e.target.value)} />
         <label htmlFor="password">סיסמה</label>
         <input id="password" name="password" type="password" autoComplete="current-password" required
           value={password} onChange={e => setPassword(e.target.value)} />
-        <button disabled={!username.trim() || !password} type="submit">{pending ? 'מתחבר…' : 'התחבר'}</button>
+        <button className="primary-button" disabled={!username.trim() || !password} type="submit">{pending ? 'מתחבר…' : 'התחבר'}</button>
       </fieldset>
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
+      {pending && <StatusMessage>בודק את פרטי ההתחברות…</StatusMessage>}
+      {error && <StatusMessage tone="error">{error}</StatusMessage>}
     </form>
   </main>
 }

@@ -22,8 +22,6 @@ const TEXT = {
   invalidData: 'התוצאות שהתקבלו אינן תקינות. נסו שוב מאוחר יותר.',
 }
 
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
-
 const isNonEmptyText = value => typeof value === 'string' && value.trim() !== ''
 const isAnswer = value => typeof value === 'string' || typeof value === 'number'
 
@@ -50,11 +48,11 @@ function getWrongAnswers(results) {
 
 export default function PracticeResults({ results, isLoading = false, error = '' }) {
   if (isLoading) {
-    return <p dir="rtl" role="status" style={box}>{TEXT.loading}</p>
+    return <p dir="rtl" role="status" className="status-panel">{TEXT.loading}</p>
   }
 
   if (error) {
-    return <p dir="rtl" role="alert" style={{ ...box, color: 'crimson' }}>{TEXT.error}</p>
+    return <p dir="rtl" role="alert" className="status-panel status-panel--error error-text">{TEXT.error}</p>
   }
 
   if (results === null || results === undefined) return null
@@ -62,28 +60,28 @@ export default function PracticeResults({ results, isLoading = false, error = ''
   const wrongAnswers = getWrongAnswers(results)
 
   if (wrongAnswers === null) {
-    return <p dir="rtl" role="alert" style={{ ...box, color: 'crimson' }}>{TEXT.invalidData}</p>
+    return <p dir="rtl" role="alert" className="status-panel status-panel--error error-text">{TEXT.invalidData}</p>
   }
 
   if (wrongAnswers.length === 0) {
     return (
-      <p dir="rtl" role="status" style={{ ...box, color: 'green', fontWeight: 'bold' }}>
+      <p dir="rtl" role="status" className="status-panel status-panel--success">
         {TEXT.success}
       </p>
     )
   }
 
   return (
-    <section dir="rtl" style={{ fontFamily: 'Arial, sans-serif' }}>
+    <section dir="rtl" className="ai-practice-results">
       <h2>{TEXT.title}</h2>
       {wrongAnswers.map((item, index) => (
-        <article key={`${item.questionId ?? 'q'}-${index}`} style={box}>
+        <article key={`${item.questionId ?? 'q'}-${index}`} className="content-card">
           <p><strong>{item.questionText}</strong></p>
-          <p style={{ color: 'crimson' }}>
+          <p className="error-text">
             {TEXT.yourAnswer}: {String(item.studentAnswer).trim() === '' ? TEXT.noAnswer : item.studentAnswer}
           </p>
-          <p style={{ color: 'green' }}>{TEXT.correctAnswer}: {item.correctAnswer}</p>
-          <p style={{ background: '#f4f6fb', borderRadius: 6, padding: 12 }}>
+          <p className="correct-answer">{TEXT.correctAnswer}: {item.correctAnswer}</p>
+          <p className="answer-explanation ai-result-text">
             <strong>{TEXT.explanation}:</strong>{' '}
             {isNonEmptyText(item.explanation) ? item.explanation : TEXT.noExplanation}
           </p>

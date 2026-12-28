@@ -8,9 +8,8 @@ import {
 } from './coursesApi'
 import { ROLE_NAMES, STAFF } from './courseRoles.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import UploadMaterialForm from './UploadMaterialForm.jsx'
-
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
 // AB#281: a crash in this screen shows a message instead of a blank page.
 export default function CoursesWorkspace({ session }) {
@@ -137,11 +136,11 @@ function CourseContent({ session }) {
   }
 
   return (
-    <section style={box} dir="rtl">
-      <h2>נושאים וחומרי לימוד</h2>
+    <section className="content-page" dir="rtl">
+      <h1>נושאים וחומרי לימוד</h1>
 
       {courses?.length > 0 && (
-        <p>
+        <div className="content-card field-group">
           <label>
             קורס:{' '}
             <select value={courseId} onChange={event => selectCourse(event.target.value)}>
@@ -151,31 +150,27 @@ function CourseContent({ session }) {
             </select>
           </label>{' '}
           {course && <span>התפקיד שלך בקורס: {ROLE_NAMES[course.role] ?? course.role}</span>}
-        </p>
+        </div>
       )}
-      {courses?.length === 0 && <p>עדיין אין קורסים שמשויכים אלייך.</p>}
+      {courses?.length === 0 && <StatusMessage tone="empty">עדיין אין קורסים שמשויכים אלייך.</StatusMessage>}
 
-      {loading && <p>טוען נושאים וחומרי לימוד…</p>}
-      {error && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {error}</p>}
-      {error && !loading && (
-        <button type="button" onClick={() => (course ? loadCourseContent() : loadCourses())}>
-          ניסיון חוזר
-        </button>
-      )}
+      {loading && <StatusMessage>טוען נושאים וחומרי לימוד…</StatusMessage>}
+      {error && <StatusMessage tone="error" onRetry={!loading ? () => (course ? loadCourseContent() : loadCourses()) : undefined}>שגיאה: {error}</StatusMessage>}
 
       {!loading && !error && canManage && (
         <>
-          <section style={{ ...box, marginTop: 16 }}>
+          <section className="content-card">
             <h3>יצירת נושא חדש</h3>
-            <form onSubmit={handleCreateTopic}>
-              <input
+            <form onSubmit={handleCreateTopic} className="action-row">
+              <label htmlFor="new-topic-title">שם הנושא</label>
+              <input id="new-topic-title"
                 value={topicTitle}
                 onChange={event => setTopicTitle(event.target.value)}
                 placeholder="שם הנושא"
               />{' '}
               <button type="submit">צור נושא</button>
             </form>
-            {topicError && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {topicError}</p>}
+            {topicError && <StatusMessage tone="error">שגיאה: {topicError}</StatusMessage>}
           </section>
 
           <UploadMaterialForm
@@ -184,10 +179,10 @@ function CourseContent({ session }) {
             onUploadSuccess={() => loadCourseContent(courseId, { quiet: true })}
           />
 
-          <section style={{ ...box, marginTop: 16 }}>
+          <section className="content-card">
             <h3>שיוך חומר לנושא</h3>
             {safeMaterials.length === 0 ? (
-              <p>אין חומרים בקורס.</p>
+              <StatusMessage tone="empty">אין חומרים בקורס.</StatusMessage>
             ) : (
               <ul style={{ listStyle: 'none', padding: 0 }}>
                 {safeMaterials.map(material => {
@@ -198,7 +193,7 @@ function CourseContent({ session }) {
                   return (
                     <li
                       key={material.id}
-                      style={{ borderBottom: '1px solid #ddd', padding: '12px 0' }}
+                      className="content-card"
                     >
                       <strong>{material.title}</strong>
                       {' — '}
@@ -211,6 +206,7 @@ function CourseContent({ session }) {
                             : 'לא משויך לנושא'}
                       </p>
                       <select
+                        aria-label={`נושא עבור ${material.title}`}
                         value={
                           assignmentDrafts[material.id] ??
                           material.topic_id ??
@@ -244,12 +240,10 @@ function CourseContent({ session }) {
               <p>אין נושאים זמינים לשיוך. צרו נושא תחילה.</p>
             )}
             {assignmentSuccess && (
-              <p role="status" style={{ color: 'green' }}>
-                {assignmentSuccess}
-              </p>
+              <StatusMessage tone="success">{assignmentSuccess}</StatusMessage>
             )}
             {assignmentError && (
-              <p role="alert" style={{ color: 'crimson' }}>שגיאה: {assignmentError}</p>
+              <StatusMessage tone="error">שגיאה: {assignmentError}</StatusMessage>
             )}
           </section>
         </>
@@ -258,7 +252,7 @@ function CourseContent({ session }) {
       {!loading && !error && course && (
         <section style={{ marginTop: 16 }}>
           {safeTopics.length === 0 ? (
-            <p>אין נושאים בקורס.</p>
+            <StatusMessage tone="empty">אין נושאים בקורס.</StatusMessage>
           ) : (
             safeTopics.map(topic => {
               const assignedMaterials = safeMaterials.filter(
@@ -266,10 +260,10 @@ function CourseContent({ session }) {
               )
 
               return (
-                <section key={topic.id} style={box}>
+                <section key={topic.id} className="content-card">
                   <h3>{topic.title}</h3>
                   {assignedMaterials.length === 0 ? (
-                    <p>אין חומרים משויכים לנושא זה.</p>
+                    <StatusMessage tone="empty">אין חומרים משויכים לנושא זה.</StatusMessage>
                   ) : (
                     <ul>
                       {assignedMaterials.map(material => (

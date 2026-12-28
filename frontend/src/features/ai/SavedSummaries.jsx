@@ -55,7 +55,7 @@ export default function SavedSummaries({ session, onSessionExpired }) {
   const rows = Array.isArray(resultForTarget?.data) ? resultForTarget.data : null
   const summary = summaryId && resultForTarget?.data
 
-  return <main>
+  return <main className="content-page ai-study-page">
     <h1>סיכומים שמורים</h1>
     {summaryId && <button onClick={() => setSummaryId(null)}>חזרה לרשימה</button>}
     {!resultForTarget && <p role="status">טוען סיכומים…</p>}
@@ -63,19 +63,19 @@ export default function SavedSummaries({ session, onSessionExpired }) {
       <p role="alert">לא ניתן לטעון את הסיכומים כרגע.</p>
       <button onClick={() => setAttempt(attempt + 1)}>ניסיון חוזר</button>
     </>}
-    {rows?.length === 0 && <p>אין סיכומים בעמוד הזה.</p>}
-    {!!rows?.length && <ul>
-      {rows.slice(0, pageSize).map(row => <li key={row.id}>
+    {rows?.length === 0 && <p className="status-panel status-panel--empty">אין סיכומים בעמוד הזה.</p>}
+    {!!rows?.length && <ul className="ai-saved-list">
+      {rows.slice(0, pageSize).map(row => <li key={row.id} className="content-card ai-saved-item">
         <button onClick={() => setSummaryId(row.id)}>{row.course_name} / {row.material_name}</button>
-        {' '}{levels[row.detail_level]} · <time dateTime={row.created_at}>{dateFormat.format(new Date(row.created_at))}</time>
+        <span className="ai-item-meta">{levels[row.detail_level]} · <time dateTime={row.created_at}>{dateFormat.format(new Date(row.created_at))}</time></span>
       </li>)}
     </ul>}
     {!summaryId && page > 0 && <button onClick={() => setPage(page - 1)}>העמוד הקודם</button>}{' '}
     {!summaryId && rows?.length > pageSize && <button onClick={() => setPage(page + 1)}>העמוד הבא</button>}
-    {summary && <article>
+    {summary && <article className="content-card ai-result">
       <h2>{summary.course_name} / {summary.material_name}</h2>
       <p>{levels[summary.detail_level]} · <time dateTime={summary.created_at}>{dateFormat.format(new Date(summary.created_at))}</time></p>
-      <p style={{ whiteSpace: 'pre-wrap' }}>{summary.summary}</p>
+      <p className="ai-result-text">{summary.summary}</p>
     </article>}
   </main>
 }

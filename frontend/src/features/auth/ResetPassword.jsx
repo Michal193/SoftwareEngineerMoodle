@@ -27,15 +27,15 @@ export default function ResetPassword({ redirect, onDone, onRequestNew }) {
     } finally { setPending(false) }
   }
 
-  return <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 480, margin: '40px auto', padding: 16 }}>
+  return <main className="auth-form">
     <h1>{title}</h1>
     {done ? <>
       <p role="status">{done}</p>
       <button onClick={onDone}>להתחברות</button>
     </> : linkBroken ? <>
-      <p role="alert" style={{ color: 'crimson' }}>{error || LINK_ERROR}</p>
+      <p role="alert">{error || LINK_ERROR}</p>
       <button onClick={onRequestNew}>בקשת קישור חדש</button>
-    </> : <form onSubmit={submit} style={{ display: 'grid', gap: 12 }}>
+    </> : <form onSubmit={submit} className="field-stack">
       <label htmlFor="new-password">סיסמה חדשה</label>
       <input id="new-password" type="password" autoComplete="new-password" required
         value={password} onChange={e => setPassword(e.target.value)} disabled={pending} />
@@ -43,8 +43,8 @@ export default function ResetPassword({ redirect, onDone, onRequestNew }) {
       <label htmlFor="confirm-password">אימות סיסמה</label>
       <input id="confirm-password" type="password" autoComplete="new-password" required
         value={confirm} onChange={e => setConfirm(e.target.value)} disabled={pending} />
-      <button disabled={pending || !password || !confirm}>{pending ? 'שומר…' : 'שמירת הסיסמה'}</button>
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
+      <button className="primary-button" disabled={pending || !password || !confirm}>{pending ? 'שומר…' : 'שמירת הסיסמה'}</button>
+      {error && <p role="alert">{error}</p>}
     </form>}
   </main>
 }

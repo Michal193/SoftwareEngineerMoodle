@@ -4,16 +4,15 @@ import { useState } from 'react'
 import { previewImport, runImport, SessionEndedError } from './adminApi.js'
 
 const STATUS = {
-  valid: { label: 'תקינה', color: '#e6f4ea' },
-  error: { label: 'שגיאה', color: '#fde7e9' },
-  duplicate: { label: 'כפולה – תדולג', color: '#fff4e5' },
+  valid: { label: 'תקינה' },
+  error: { label: 'שגיאה' },
+  duplicate: { label: 'כפולה – תדולג' },
 }
 const OUTCOME = { skipped: 'דולג – כפילות', rejected: 'נדחה – שגיאה', unknown: 'נדרשת בדיקה – תוצאה לא ידועה', not_attempted: 'לא בוצע' }
 const COLUMNS = [
   ['national_id', 'ת"ז'], ['first_name', 'שם פרטי'], ['last_name', 'שם משפחה'],
   ['email', 'מייל'], ['role', 'תפקיד'],
 ]
-const cell = { border: '1px solid #ddd', padding: '4px 8px', textAlign: 'right' }
 
 function downloadCsv(text) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
@@ -58,16 +57,16 @@ export default function UserImportPreview({ session, onSessionExpired }) {
   }
 
   return (
-    <section>
+    <section className="content-page">
       <h2>ייבוא משתמשים מקובץ CSV</h2>
       <p>עמודות חובה: national_id, first_name, last_name, email, role (student / lecturer / teaching_assistant).
         קידוד UTF-8, עד 1,000 שורות.</p>
-      <form onSubmit={showPreview}>
+      <form onSubmit={showPreview} className="content-card action-row">
         <label htmlFor="import-file">קובץ משתמשים </label>
         <input id="import-file" type="file" accept=".csv,text/csv" onChange={choose} />{' '}
         <button disabled={!file || loading}>{loading && !preview ? 'בודק…' : 'תצוגה מקדימה'}</button>
       </form>
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
+      {error && <p role="alert">{error}</p>}
 
       {preview && (
         <>
@@ -78,26 +77,28 @@ export default function UserImportPreview({ session, onSessionExpired }) {
           <button onClick={confirmImport} disabled={loading || preview.summary.valid === 0}>
             {loading ? 'מייבא…' : `אישור וייבוא ${preview.summary.valid} שורות תקינות`}
           </button>
-          <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 12 }}>
-            <thead>
-              <tr>
-                <th style={cell}>שורה</th>
-                {COLUMNS.map(([key, label]) => <th key={key} style={cell}>{label}</th>)}
-                <th style={cell}>מצב</th>
-                <th style={cell}>פירוט</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.rows.map(r => (
-                <tr key={r.row_number} style={{ background: STATUS[r.status].color }}>
-                  <td style={cell}>{r.row_number}</td>
-                  {COLUMNS.map(([key]) => <td key={key} style={cell}>{r.data[key]}</td>)}
-                  <td style={cell}>{STATUS[r.status].label}</td>
-                  <td style={cell}>{r.errors.join('; ')}</td>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="תצוגה מקדימה לייבוא">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>שורה</th>
+                  {COLUMNS.map(([key, label]) => <th key={key}>{label}</th>)}
+                  <th>מצב</th>
+                  <th>פירוט</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.rows.map(r => (
+                  <tr key={r.row_number} data-status={r.status}>
+                    <td>{r.row_number}</td>
+                    {COLUMNS.map(([key]) => <td key={key}>{r.data[key]}</td>)}
+                    <td>{STATUS[r.status].label}</td>
+                    <td>{r.errors.join('; ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
 
@@ -117,17 +118,19 @@ export default function UserImportPreview({ session, onSessionExpired }) {
           </p>
           {report.rows.length > 0 && <>
             <button onClick={() => downloadCsv(report.csv)}>הורדת הדוח כ-CSV</button>
-            <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 12 }}>
-              <thead><tr><th style={cell}>שורה</th><th style={cell}>ת"ז</th><th style={cell}>תוצאה</th><th style={cell}>סיבה</th></tr></thead>
-              <tbody>
-                {report.rows.map(r => (
-                  <tr key={r.row_number}>
-                    <td style={cell}>{r.row_number}</td><td style={cell}>{r.national_id}</td>
-                    <td style={cell}>{OUTCOME[r.outcome]}</td><td style={cell}>{r.reason}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="דוח ייבוא">
+              <table className="data-table">
+                <thead><tr><th>שורה</th><th>ת"ז</th><th>תוצאה</th><th>סיבה</th></tr></thead>
+                <tbody>
+                  {report.rows.map(r => (
+                    <tr key={r.row_number}>
+                      <td>{r.row_number}</td><td>{r.national_id}</td>
+                      <td>{OUTCOME[r.outcome]}</td><td>{r.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>}
         </>
       )}

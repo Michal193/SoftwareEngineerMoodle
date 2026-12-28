@@ -3,9 +3,8 @@ import { getAssignments } from './assignmentsApi.js'
 import { ROLE_NAMES, STAFF } from './courseRoles.js'
 import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
-
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
 function formatDueDate(value) {
   const date = new Date(value)
@@ -69,10 +68,10 @@ function AssignmentsContent({ session }) {
   }
 
   return (
-    <section dir="rtl" style={box}>
-      <h2>מטלות הקורס</h2>
+    <section dir="rtl" className="content-page">
+      <h1>מטלות הקורס</h1>
       {courses?.length > 0 && (
-        <p>
+        <div className="content-card field-group">
           <label>
             קורס:{' '}
             <select value={courseId} onChange={event => selectCourse(event.target.value)}>
@@ -82,17 +81,12 @@ function AssignmentsContent({ session }) {
             </select>
           </label>{' '}
           {course && <span>התפקיד שלך בקורס: {ROLE_NAMES[course.role] ?? course.role}</span>}
-        </p>
+        </div>
       )}
-      {courses?.length === 0 && <p>עדיין אין קורסים שמשויכים אלייך.</p>}
+      {courses?.length === 0 && <StatusMessage tone="empty">עדיין אין קורסים שמשויכים אלייך.</StatusMessage>}
 
-      {loading && <p role="status">טוען מטלות…</p>}
-      {error && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {error}</p>}
-      {error && !loading && (
-        <button type="button" onClick={() => (course ? selectCourse(courseId) : loadCourses())}>
-          ניסיון חוזר
-        </button>
-      )}
+      {loading && <StatusMessage>טוען מטלות…</StatusMessage>}
+      {error && <StatusMessage tone="error" onRetry={!loading ? () => (course ? selectCourse(courseId) : loadCourses()) : undefined}>שגיאה: {error}</StatusMessage>}
 
       {!loading && !error && canPublish && (
         <PublishAssignmentForm
@@ -107,12 +101,12 @@ function AssignmentsContent({ session }) {
         <section aria-label="מטלות שפורסמו">
           <h3>מטלות שפורסמו</h3>
           {assignments.length === 0 ? (
-            <p>עדיין לא פורסמו מטלות בקורס זה.</p>
+            <StatusMessage tone="empty">עדיין לא פורסמו מטלות בקורס זה.</StatusMessage>
           ) : (
-            <ul>
+            <ul className="assignment-grid">
               {assignments.map(assignment => (
                 <li key={assignment.id}>
-                  <article>
+                  <article className="assignment-tile assignment-tile--details">
                     <h4>{assignment.title}</h4>
                     <p>{assignment.instructions}</p>
                     <p>מועד הגשה: {formatDueDate(assignment.due_date)}</p>

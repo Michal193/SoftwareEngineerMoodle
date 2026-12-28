@@ -41,8 +41,7 @@ function openSummary() {
 }
 
 function logout() {
-  click('עמוד הבית')
-  click('סיום ההתחברות במסך זה')
+  click('יציאה')
 }
 
 function mockServer(overrides = {}) {
@@ -313,9 +312,9 @@ it('keeps Courses, Analytics and notification settings reachable in the same ses
   click('נושאים וחומרי לימוד')
   expect(await screen.findByRole('heading', { name: 'נושאים וחומרי לימוד' })).toBeVisible()
   click('רשימת המשימות שלי')
-  expect(await screen.findByRole('heading', { name: 'Open Assignments' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'משימות פתוחות' })).toBeVisible()
   click('לוח ציונים')
-  expect(screen.getByRole('heading', { name: 'Grade Dashboard' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'לוח ציונים' })).toBeVisible()
   click('הגדרות התראות')
   expect(await screen.findByRole('heading', { name: 'הגדרות התראות אישיות' })).toBeVisible()
 })
@@ -363,3 +362,30 @@ it('discards a prior draft after successful generation of a different summary', 
   await chooseOriginal('demo')
   expect(screen.queryByText(originalText)).not.toBeInTheDocument()
 })
+
+it('highlights course navigation and resumes the enrolled course from the dashboard', async () => {
+  mockServer()
+  render(<App />)
+  click('first')
+  fireEvent.click(await screen.findByRole('button', { name: 'קורס אמיתי' }))
+  expect(await screen.findByText('חומר אמיתי')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'הקורסים שלי' })).toHaveAttribute('aria-current', 'page')
+  click('עמוד הבית')
+  fireEvent.click(await screen.findByRole('button', { name: 'חזרה לקורס' }))
+  expect(await screen.findByText('חומר אמיתי')).toBeVisible()
+})
+
+for (const login of ['first', 'lecturer']) {
+  it(`keeps navigation and sign-out unique on the ${login} home screen`, async () => {
+    mockServer()
+    render(<App />)
+    click(login)
+    if (login === 'first') await screen.findByRole('button', { name: 'קורס אמיתי' })
+    const nav = screen.getByRole('navigation', { name: 'ניווט ראשי' })
+    for (const button of nav.querySelectorAll('button')) {
+      expect(screen.getAllByRole('button', { name: button.textContent.trim(), exact: true })).toHaveLength(1)
+    }
+    expect(screen.getAllByRole('button', { name: 'יציאה', exact: true })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /מעבר אל|סיום ההתחברות|הדמיית התראת ציון|לכל הקורסים/ })).not.toBeInTheDocument()
+  })
+}

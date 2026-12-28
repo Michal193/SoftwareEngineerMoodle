@@ -19,13 +19,13 @@ export default function GradeDashboard({
 
   return (
     <section
-      aria-label="Grade Dashboard"
+      aria-label="לוח ציונים"
       style={{
         border: "1px solid #d1d5db",
         borderRadius: "10px",
         padding: "20px",
         marginBottom: "16px",
-        backgroundColor: "#ffffff",
+        backgroundColor: "var(--surface)",
       }}
     >
       {/* Header */}
@@ -40,11 +40,11 @@ export default function GradeDashboard({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: "1.25rem", color: "#111827" }}>
-            Grade Dashboard
+          <h2 style={{ margin: 0, fontSize: "1.25rem", color: "var(--text)" }}>
+            לוח ציונים
           </h2>
-          <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "#6b7280" }}>
-            Overall academic average and visual grade distribution
+          <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "var(--muted)" }}>
+            ממוצע ציונים והתפלגות לפי קורס
           </p>
         </div>
         <span
@@ -53,12 +53,12 @@ export default function GradeDashboard({
             fontWeight: 600,
             padding: "4px 10px",
             borderRadius: "999px",
-            backgroundColor: "#eff6ff",
-            color: "#1d4ed8",
+            backgroundColor: "var(--surface-raised)",
+            color: "var(--sky)",
             border: "1px solid #bfdbfe",
           }}
         >
-          {gradedCount} Graded Items
+          {gradedCount} פריטים שנבדקו
         </span>
       </div>
 
@@ -69,8 +69,8 @@ export default function GradeDashboard({
             padding: "10px 12px",
             marginBottom: "16px",
             borderRadius: "6px",
-            backgroundColor: "#fef2f2",
-            color: "#991b1b",
+            backgroundColor: "var(--surface-raised)",
+            color: "var(--pink)",
             border: "1px solid #fecaca",
           }}
         >
@@ -82,12 +82,12 @@ export default function GradeDashboard({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
           gap: "16px",
           alignItems: "stretch",
         }}
       >
-        {/* Dedicated Slot 1: Central Overall Average KPI Tile */}
+        {/* Dedicated Slot 1: Central ממוצע כללי KPI Tile */}
         <div
           data-testid="overall-average-kpi"
           style={{
@@ -99,7 +99,7 @@ export default function GradeDashboard({
             padding: "24px 16px",
             borderRadius: "10px",
             background: "linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)",
-            color: "#ffffff",
+            color: "var(--text)",
             boxShadow: "0 2px 6px rgba(37, 99, 235, 0.2)",
           }}
         >
@@ -112,7 +112,7 @@ export default function GradeDashboard({
               marginBottom: "8px",
             }}
           >
-            Overall Average
+            ממוצע כללי
           </span>
 
           <div
@@ -134,11 +134,7 @@ export default function GradeDashboard({
               backgroundColor: "rgba(255, 255, 255, 0.18)",
             }}
           >
-            {hasAverage && overallAverage >= 85
-              ? "Dean's List Standing"
-              : hasAverage
-              ? "Good Standing"
-              : "No grades recorded yet"}
+            {hasAverage ? "ממוצע ציונים שנרשמו" : "עדיין אין ציונים"}
           </span>
         </div>
 
@@ -152,7 +148,7 @@ export default function GradeDashboard({
             padding: "16px",
             borderRadius: "10px",
             border: "1px solid #e5e7eb",
-            backgroundColor: "#f9fafb",
+            backgroundColor: "var(--surface-raised)",
           }}
         >
           <div
@@ -163,24 +159,24 @@ export default function GradeDashboard({
               marginBottom: "12px",
             }}
           >
-            <h3 style={{ margin: 0, fontSize: "0.95rem", color: "#1f2937" }}>
-              Course Average Breakdown
+            <h3 style={{ margin: 0, fontSize: "0.95rem", color: "var(--text)" }}>
+              ממוצע לפי קורס
             </h3>
-            <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>Scale 0–100</span>
+            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>סולם 0–100</span>
           </div>
 
           {loading ? (
-            <p role="status" style={{ color: "#6b7280", margin: "auto 0" }}>
-              Loading chart...
+            <p role="status" style={{ color: "var(--muted)", margin: "auto 0" }}>
+              טוען ציונים…
             </p>
           ) : courseGrades.length === 0 ? (
-            <p style={{ color: "#6b7280", margin: "auto 0" }}>
-              No course grade data available for chart.
+            <p role="status" style={{ color: "var(--muted)", margin: "auto 0" }}>
+              אין נתוני ציונים לפי קורס.
             </p>
           ) : (
             <div
-              role="img"
-              aria-label="Course grade averages bar chart"
+              role="group"
+              aria-label="תרשים ממוצעי ציונים לפי קורס"
               style={{
                 display: "flex",
                 flexDirection: "column",
@@ -197,7 +193,7 @@ export default function GradeDashboard({
                         justifyContent: "space-between",
                         fontSize: "0.82rem",
                         marginBottom: "4px",
-                        color: "#374151",
+                        color: "var(--muted)",
                       }}
                     >
                       <span>
@@ -210,7 +206,7 @@ export default function GradeDashboard({
                         width: "100%",
                         height: "10px",
                         borderRadius: "999px",
-                        backgroundColor: "#e5e7eb",
+                        backgroundColor: "var(--line)",
                         overflow: "hidden",
                       }}
                     >
@@ -219,7 +215,7 @@ export default function GradeDashboard({
                           width: `${score}%`,
                           height: "100%",
                           borderRadius: "999px",
-                          backgroundColor: score >= 85 ? "#2563eb" : "#60a5fa",
+                          backgroundColor: score >= 85 ? "var(--blue)" : "var(--sky)",
                           transition: "width 0.3s ease",
                         }}
                       />

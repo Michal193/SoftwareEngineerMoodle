@@ -6,18 +6,18 @@ describe('GradeDashboard UI/UX layout', () => {
     render(<GradeDashboard overallAverage={91.5} gradedCount={8} />)
 
     const kpiTile = screen.getByTestId('overall-average-kpi')
-    expect(kpiTile).toHaveTextContent('Overall Average')
+    expect(kpiTile).toHaveTextContent('ממוצע כללי')
     expect(kpiTile).toHaveTextContent('91.5')
 
     const chartSlot = screen.getByTestId('grade-visual-chart')
-    expect(chartSlot).toHaveTextContent('Course Average Breakdown')
-    expect(screen.getByRole('img', { name: /course grade averages bar chart/i })).toBeInTheDocument()
+    expect(chartSlot).toHaveTextContent('ממוצע לפי קורס')
+    expect(screen.getByRole('group', { name: /תרשים ממוצעי ציונים לפי קורס/ })).toBeInTheDocument()
   })
 
   it('shows empty states cleanly when no grades are available', () => {
     render(<GradeDashboard overallAverage={null} gradedCount={0} courseGrades={[]} />)
 
-    expect(screen.getByTestId('overall-average-kpi')).toHaveTextContent('No grades recorded yet')
-    expect(screen.getByText(/no course grade data available for chart/i)).toBeInTheDocument()
+    expect(screen.getByTestId('overall-average-kpi')).toHaveTextContent('עדיין אין ציונים')
+    expect(screen.getByText(/אין נתוני ציונים לפי קורס/)).toBeInTheDocument()
   })
 })

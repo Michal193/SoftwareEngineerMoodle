@@ -74,7 +74,7 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
     }
   }, [page, retry, token, onSessionExpired])
 
-  return <main>
+  return <main className="content-page ai-study-page">
     <h1>משוב על המטלות שלי</h1>
     {!visible && <p role="status">טוען משוב…</p>}
     {visible?.failed && <>
@@ -83,14 +83,14 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
     </>}
     {visible?.stale && <p role="alert">לא ניתן לרענן את המשוב כרגע. מוצג המידע האחרון שנטען.</p>}
     {visible?.rows?.length === 0 && (page === 0
-      ? <p role="status">טרם פורסם משוב להצגה. הצעות לשיפור יופיעו כאן לאחר אישור המתרגל.</p>
-      : <p role="status">אין הצעות נוספות.</p>)}
-    {groupBySubmission(visible?.rows?.slice(0, pageSize) ?? []).map(group => <section key={group.key}>
+      ? <p role="status" className="status-panel status-panel--empty">טרם פורסם משוב להצגה. הצעות לשיפור יופיעו כאן לאחר אישור המתרגל.</p>
+      : <p role="status" className="status-panel status-panel--empty">אין הצעות נוספות.</p>)}
+    {groupBySubmission(visible?.rows?.slice(0, pageSize) ?? []).map(group => <section key={group.key} className="content-card ai-result">
       <h2>מטלה {group.assignmentId} · הגשה {group.submissionId}</h2>
-      {[...group.sections].map(([title, items]) => <article key={title}>
+      {[...group.sections].map(([title, items]) => <article key={title} className="ai-feedback-category">
         <h3>{title}</h3>
         <ul>
-          {items.map(item => <li key={item.id} style={{ whiteSpace: 'pre-wrap' }}>
+          {items.map(item => <li key={item.id} className="ai-result-text">
             {item.suggestion_text}
           </li>)}
         </ul>
