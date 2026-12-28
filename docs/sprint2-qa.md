@@ -6,8 +6,7 @@ The synthetic Compose environment runs PostgreSQL 17 with no host ports, an inte
 docker compose --env-file /dev/null -f docker-compose.test.yml up --abort-on-container-exit --exit-code-from sql-tests
 docker compose --env-file /dev/null -f docker-compose.test.yml down
 ```
-
-The original combined SQL runner passed before the split; a fresh split-branch Docker run is needed.
+28 Dec 2026, 18:17 UTC: The expanded isolated Docker SQL suite passed on the dedicated AB#263 branch. Verified synthetic Auth/profile consistency, role/status matrix, audit logging (AB#206), audit-log administrator authorization (AB#213), and unauthorized-access logging (AB#283). All tests ran against disposable PostgreSQL 17, not production or live Supabase.
 
 ## Cloud QA evidence — 28 Dec 2026
 
