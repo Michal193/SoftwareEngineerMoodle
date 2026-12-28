@@ -19,7 +19,7 @@ export default function GradeDashboard({
 
   return (
     <section
-      aria-label="Grade Dashboard"
+      aria-label="לוח ציונים"
       style={{
         border: "1px solid #d1d5db",
         borderRadius: "10px",
@@ -41,10 +41,10 @@ export default function GradeDashboard({
       >
         <div>
           <h2 style={{ margin: 0, fontSize: "1.25rem", color: "var(--text)" }}>
-            Grade Dashboard
+            לוח ציונים
           </h2>
           <p style={{ margin: "4px 0 0", fontSize: "0.875rem", color: "var(--muted)" }}>
-            Overall academic average and visual grade distribution
+            ממוצע ציונים והתפלגות לפי קורס
           </p>
         </div>
         <span
@@ -58,7 +58,7 @@ export default function GradeDashboard({
             border: "1px solid #bfdbfe",
           }}
         >
-          {gradedCount} Graded Items
+          {gradedCount} פריטים שנבדקו
         </span>
       </div>
 
@@ -82,12 +82,12 @@ export default function GradeDashboard({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
           gap: "16px",
           alignItems: "stretch",
         }}
       >
-        {/* Dedicated Slot 1: Central Overall Average KPI Tile */}
+        {/* Dedicated Slot 1: Central ממוצע כללי KPI Tile */}
         <div
           data-testid="overall-average-kpi"
           style={{
@@ -112,7 +112,7 @@ export default function GradeDashboard({
               marginBottom: "8px",
             }}
           >
-            Overall Average
+            ממוצע כללי
           </span>
 
           <div
@@ -134,11 +134,7 @@ export default function GradeDashboard({
               backgroundColor: "rgba(255, 255, 255, 0.18)",
             }}
           >
-            {hasAverage && overallAverage >= 85
-              ? "Dean's List Standing"
-              : hasAverage
-              ? "Good Standing"
-              : "No grades recorded yet"}
+            {hasAverage ? "ממוצע ציונים שנרשמו" : "עדיין אין ציונים"}
           </span>
         </div>
 
@@ -164,23 +160,23 @@ export default function GradeDashboard({
             }}
           >
             <h3 style={{ margin: 0, fontSize: "0.95rem", color: "var(--text)" }}>
-              Course Average Breakdown
+              ממוצע לפי קורס
             </h3>
-            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>Scale 0–100</span>
+            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>סולם 0–100</span>
           </div>
 
           {loading ? (
             <p role="status" style={{ color: "var(--muted)", margin: "auto 0" }}>
-              Loading chart...
+              טוען ציונים…
             </p>
           ) : courseGrades.length === 0 ? (
-            <p style={{ color: "var(--muted)", margin: "auto 0" }}>
-              No course grade data available for chart.
+            <p role="status" style={{ color: "var(--muted)", margin: "auto 0" }}>
+              אין נתוני ציונים לפי קורס.
             </p>
           ) : (
             <div
-              role="img"
-              aria-label="Course grade averages bar chart"
+              role="group"
+              aria-label="תרשים ממוצעי ציונים לפי קורס"
               style={{
                 display: "flex",
                 flexDirection: "column",

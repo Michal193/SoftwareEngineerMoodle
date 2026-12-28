@@ -1,6 +1,7 @@
 // Story 82, AB#209: admin finds a user and blocks or unblocks her.
 // Blocking takes effect on the user's next request and signs her out (AB#215).
 import { useState } from 'react'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import { searchUsers, setBlocked, SessionEndedError } from './adminApi.js'
 
 const ROLES = { student: 'סטודנט/ית', lecturer: 'מרצה', teaching_assistant: 'מתרגל/ת', admin: 'מנהל/ת מערכת' }
@@ -43,9 +44,9 @@ export default function UserBlocking({ session, onSessionExpired }) {
         <input id="user-search" value={query} onChange={e => setQuery(e.target.value)} minLength={2} required />{' '}
         <button disabled={query.trim().length < 2}>חיפוש</button>
       </form>
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
-      {users && (users.length === 0 ? <p>לא נמצאו משתמשים.</p> : (
+      {message && <StatusMessage tone="success">{message}</StatusMessage>}
+      {error && <StatusMessage tone="error">{error}</StatusMessage>}
+      {users && (users.length === 0 ? <StatusMessage tone="empty">לא נמצאו משתמשים.</StatusMessage> : (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="תוצאות חיפוש משתמשים">
           <table className="data-table">
             <thead><tr>{['שם', 'מייל', 'ת"ז', 'תפקיד', 'מצב', ''].map(h => <th key={h}>{h}</th>)}</tr></thead>

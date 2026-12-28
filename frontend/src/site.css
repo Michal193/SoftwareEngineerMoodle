@@ -216,7 +216,6 @@ button[aria-current="page"]:hover { background-color: #2e4985; }
   text-align: center;
 }
 
-.screen:focus { outline: none; }
 .screen-body { padding: clamp(1rem, 4vw, 3rem); }
 .screen--auth {
   display: grid;
@@ -419,4 +418,32 @@ button[aria-current="page"]:hover { background-color: #2e4985; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   button:enabled:active { transform: none; }
+}
+
+/* Keyboard navigation and readable control boundaries on every screen. */
+.skip-link {
+  position: fixed;
+  inset-block-start: .5rem;
+  inset-inline-start: 1rem;
+  z-index: 10;
+  padding: .75rem 1rem;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--text);
+  transform: translateY(-150%);
+}
+.skip-link:focus { transform: none; }
+#page-content { scroll-margin-block-start: 7rem; }
+:where(input:not([type="radio"], [type="checkbox"]), textarea, select) { border-color: #7083a3; }
+:where(.table-scroll, .screen, [tabindex]):focus-visible { outline: 2px solid var(--sky); outline-offset: 3px; }
+.screen:focus:not(:focus-visible) { outline: none; }
+.field-group { display: grid; gap: .4rem; margin-block-end: .85rem; min-inline-size: 0; }
+.field-group > :is(input, textarea, select) { inline-size: 100%; min-inline-size: 0; }
+.field-group > textarea { min-block-size: 7rem; resize: vertical; }
+.field-group label { color: var(--muted); font-weight: 650; }
+.material-list li > :is(span, strong, a) { min-inline-size: 0; overflow-wrap: anywhere; }
+@media (max-width: 440px) {
+  #page-content { scroll-margin-block-start: 10rem; }
+  .action-row > :is(label, input, select) { max-inline-size: 100%; }
+  .action-row > input { flex: 1 1 100%; }
 }

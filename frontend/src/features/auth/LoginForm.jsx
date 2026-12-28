@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import { SERVICES } from '../../api.js'
 import { login } from './login.js'
 
@@ -47,7 +48,8 @@ export default function LoginForm({ onLogin }) {
           value={password} onChange={e => setPassword(e.target.value)} />
         <button className="primary-button" disabled={!username.trim() || !password} type="submit">{pending ? 'מתחבר…' : 'התחבר'}</button>
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {pending && <StatusMessage>בודק את פרטי ההתחברות…</StatusMessage>}
+      {error && <StatusMessage tone="error">{error}</StatusMessage>}
     </form>
   </main>
 }

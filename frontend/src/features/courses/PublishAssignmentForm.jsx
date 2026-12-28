@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { publishAssignment } from './assignmentsApi.js'
 
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
+import StatusMessage from '../../components/StatusMessage.jsx'
 
-export default function PublishAssignmentForm({ courseId, onPublished }) {
+export default function PublishAssignmentForm({ courseId, accessToken, onPublished }) {
   const [title, setTitle] = useState('')
   const [instructions, setInstructions] = useState('')
   const [dueDate, setDueDate] = useState('')
@@ -36,7 +36,7 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
         instructions: instructions.trim(),
         due_date: new Date(dueDate).toISOString(),
         topic_id: topicId.trim() || null,
-      })
+      }, accessToken)
       onPublished(result.assignment)
       setNotice(result.notice || 'המטלה פורסמה בהצלחה.')
       setTitle('')
@@ -51,10 +51,10 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
   }
 
   return (
-    <section dir="rtl" style={box}>
+    <section dir="rtl" className="content-card">
       <h3>פרסום מטלה</h3>
-      <form onSubmit={submit} noValidate>
-        <div>
+      <form onSubmit={submit} noValidate aria-busy={loading}>
+        <div className="field-group">
           <label htmlFor="assignment-title">כותרת המטלה</label>
           <input
             id="assignment-title"
@@ -65,7 +65,7 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
           />
           {errors.title && <p id="assignment-title-error" role="alert">{errors.title}</p>}
         </div>
-        <div>
+        <div className="field-group">
           <label htmlFor="assignment-instructions">הנחיות</label>
           <textarea
             id="assignment-instructions"
@@ -78,7 +78,7 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
             <p id="assignment-instructions-error" role="alert">{errors.instructions}</p>
           )}
         </div>
-        <div>
+        <div className="field-group">
           <label htmlFor="assignment-due-date">מועד הגשה</label>
           <input
             id="assignment-due-date"
@@ -90,7 +90,7 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
           />
           {errors.due_date && <p id="assignment-due-date-error" role="alert">{errors.due_date}</p>}
         </div>
-        <div>
+        <div className="field-group">
           <label htmlFor="assignment-topic-id">מזהה נושא (אופציונלי)</label>
           <input
             id="assignment-topic-id"
@@ -98,13 +98,13 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
             onChange={event => setTopicId(event.target.value)}
           />
         </div>
-        <button type="submit" disabled={loading}>
+        <button className="primary-button" type="submit" disabled={loading}>
           {loading ? 'מפרסמת…' : 'פרסום מטלה'}
         </button>
       </form>
-      {loading && <p role="status">שומרת את המטלה…</p>}
-      {serverError && <p role="alert" style={{ color: 'crimson' }}>{serverError}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {loading && <StatusMessage>שומרת את המטלה…</StatusMessage>}
+      {serverError && <StatusMessage tone="error">{serverError}</StatusMessage>}
+      {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
     </section>
   )
 }

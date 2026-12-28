@@ -22,12 +22,15 @@ async function responseBody(response) {
   }
 }
 
-export async function publishAssignment(courseId, payload) {
+export async function publishAssignment(courseId, payload, accessToken) {
   const response = await fetch(
     `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
       body: JSON.stringify({
         title: payload.title,
         instructions: payload.instructions,
@@ -42,24 +45,8 @@ export async function publishAssignment(courseId, payload) {
     throw new Error(validationMessage(body?.detail))
   }
 
-  if (
-    response.status === 503 &&
-    typeof body?.detail === 'string' &&
-    /lecturer authentication is not configured|authentication provider unavailable/i.test(body.detail)
-  ) {
-    // TODO: remove fallback once Team Core auth is merged
-    return {
-      assignment: {
-        id: globalThis.crypto?.randomUUID?.() || `local-${Date.now()}`,
-        course_id: courseId,
-        title: payload.title,
-        instructions: payload.instructions,
-        due_date: payload.due_date,
-        topic_id: payload.topic_id || null,
-        created_at: new Date().toISOString(),
-      },
-      notice: 'האימות עדיין אינו זמין. המטלה נשמרה מקומית לתצוגה זמנית בלבד.',
-    }
+  if (response.status === 503) {
+    throw new Error('שירות פרסום המטלות אינו זמין כרגע. המטלה לא נשמרה; נסו שוב לאחר חיבור השירות.')
   }
 
   if (!response.ok) {

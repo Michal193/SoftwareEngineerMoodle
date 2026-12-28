@@ -6,13 +6,16 @@ vi.mock('./assignmentsApi.js', () => ({
   publishAssignment: vi.fn(),
 }))
 
+const lecturer = { user: { role: 'lecturer' }, access_token: 'lecturer-token' }
+const student = { user: { role: 'student' }, access_token: 'student-token' }
+
 describe('CourseAssignmentsSection', () => {
   beforeEach(() => {
     publishAssignment.mockReset()
   })
 
   it('shows a Hebrew validation message for each missing required field', async () => {
-    render(<CourseAssignmentsSection />)
+    render(<CourseAssignmentsSection session={lecturer} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'פרסום מטלה' }))
 
@@ -22,7 +25,7 @@ describe('CourseAssignmentsSection', () => {
     expect(publishAssignment).not.toHaveBeenCalled()
   })
 
-  it('publishes an assignment and shows it in the student view', async () => {
+  it('publishes an assignment with the authenticated lecturer token', async () => {
     publishAssignment.mockResolvedValue({
       assignment: {
         id: 'assignment-1',
@@ -34,7 +37,7 @@ describe('CourseAssignmentsSection', () => {
       },
       notice: 'המטלה פורסמה בהצלחה.',
     })
-    render(<CourseAssignmentsSection />)
+    render(<CourseAssignmentsSection session={lecturer} />)
 
     fireEvent.change(screen.getByLabelText('כותרת המטלה'), {
       target: { value: 'מטלה ראשונה' },
@@ -57,15 +60,20 @@ describe('CourseAssignmentsSection', () => {
         instructions: 'לפתור את התרגילים',
         topic_id: 'topic-1',
       }),
+      'lecturer-token',
     ))
     expect(await screen.findByText('המטלה פורסמה בהצלחה.')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText('תפקיד'), { target: { value: 'student' } })
 
     expect(screen.getByRole('heading', { name: 'מטלה ראשונה' })).toBeInTheDocument()
     expect(screen.getByText('לפתור את התרגילים')).toBeInTheDocument()
     expect(screen.getByText('מזהה נושא: topic-1')).toBeInTheDocument()
     expect(screen.getByText(/מועד הגשה:/)).toBeInTheDocument()
+  })
+
+  it.each(['student', 'teaching_assistant', 'admin'])('does not offer publishing or role switching to %s', role => {
+    render(<CourseAssignmentsSection session={{ ...student, user: { role } }} />)
+    expect(screen.queryByRole('button', { name: 'פרסום מטלה' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('תפקיד')).not.toBeInTheDocument()
   })
 
   it('shows an empty state for another selected course', async () => {
@@ -80,7 +88,7 @@ describe('CourseAssignmentsSection', () => {
       },
       notice: '',
     })
-    render(<CourseAssignmentsSection />)
+    render(<CourseAssignmentsSection session={lecturer} />)
 
     fireEvent.change(screen.getByLabelText('כותרת המטלה'), { target: { value: 'מטלה ראשונה' } })
     fireEvent.change(screen.getByLabelText('הנחיות'), { target: { value: 'הנחיות' } })
@@ -88,7 +96,6 @@ describe('CourseAssignmentsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'פרסום מטלה' }))
     await screen.findByText('המטלה פורסמה בהצלחה.')
 
-    fireEvent.change(screen.getByLabelText('תפקיד'), { target: { value: 'student' } })
     fireEvent.change(screen.getByLabelText('מזהה קורס'), { target: { value: 'course-2' } })
 
     expect(screen.getByText('עדיין לא פורסמו מטלות בקורס זה.')).toBeInTheDocument()

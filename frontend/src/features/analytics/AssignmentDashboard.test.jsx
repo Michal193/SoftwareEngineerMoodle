@@ -41,13 +41,13 @@ describe('AssignmentList dynamic sorting', () => {
   it('sorts dynamically by course and toggles direction', () => {
     render(<AssignmentList tasks={sampleTasks} onComplete={vi.fn()} />)
 
-    const sortSelect = screen.getByLabelText(/sort by/i)
+    const sortSelect = screen.getByLabelText(/מיון לפי/)
     fireEvent.change(sortSelect, { target: { value: 'course_id' } })
 
     let ordered = Array.from(document.querySelectorAll('li strong')).map((el) => el.textContent)
     expect(ordered).toEqual(['Essay Draft', 'Lab 3: Sorting'])
 
-    const directionBtn = screen.getByRole('button', { name: /sort descending/i })
+    const directionBtn = screen.getByRole('button', { name: /מיון יורד/ })
     fireEvent.click(directionBtn)
 
     ordered = Array.from(document.querySelectorAll('li strong')).map((el) => el.textContent)
@@ -57,7 +57,7 @@ describe('AssignmentList dynamic sorting', () => {
   it('sorts dynamically by status', () => {
     render(<AssignmentList tasks={sampleTasks} onComplete={vi.fn()} />)
 
-    const sortSelect = screen.getByLabelText(/sort by/i)
+    const sortSelect = screen.getByLabelText(/מיון לפי/)
     fireEvent.change(sortSelect, { target: { value: 'status' } })
 
     const ordered = Array.from(document.querySelectorAll('li strong')).map((el) => el.textContent)
@@ -100,7 +100,7 @@ describe('AssignmentDashboard API integration', () => {
       }),
     )
 
-    const markDoneButtons = screen.getAllByRole('button', { name: /mark done/i })
+    const markDoneButtons = screen.getAllByRole('button', { name: /סימון כהושלם/ })
     fireEvent.click(markDoneButtons[0])
 
     await waitFor(() => {
@@ -142,15 +142,15 @@ describe('AssignmentDashboard API integration', () => {
 
     render(<AssignmentDashboard token="test-jwt-token" />)
 
-    await screen.findByText(/no open assignments/i)
+    await screen.findByText(/אין משימות פתוחות/)
 
-    fireEvent.change(screen.getByLabelText(/title/i), {
+    fireEvent.change(screen.getByLabelText(/כותרת/), {
       target: { value: 'Lab 4: Graphs' },
     })
-    fireEvent.change(screen.getByLabelText(/course/i), {
+    fireEvent.change(screen.getByLabelText(/קורס/), {
       target: { value: 'CS301' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /add task/i }))
+    fireEvent.click(screen.getByRole('button', { name: /הוספת משימה/ }))
 
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenNthCalledWith(

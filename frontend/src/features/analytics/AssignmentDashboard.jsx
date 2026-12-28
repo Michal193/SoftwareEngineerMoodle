@@ -54,12 +54,12 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to load assignments (${response.status})`);
+        throw new Error(data.detail || `טעינת המשימות נכשלה (${response.status})`);
       }
 
       setTasks(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Unable to load open assignments.");
+      setError(err.message || "לא ניתן לטעון משימות פתוחות.");
     } finally {
       setLoading(false);
     }
@@ -75,7 +75,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
     const trimmedCourseId = (newCourseId || courseId).trim();
 
     if (!trimmedTitle || !trimmedCourseId) {
-      setError("Title and course ID are required to add a task.");
+      setError("כותרת ומזהה קורס נדרשים להוספת משימה.");
       return;
     }
 
@@ -107,7 +107,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to create assignment (${response.status})`);
+        throw new Error(data.detail || `יצירת המשימה נכשלה (${response.status})`);
       }
 
       if (data && data.status !== "completed") {
@@ -120,7 +120,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       }
       setDueDate("");
     } catch (err) {
-      setError(err.message || "Unable to create assignment.");
+      setError(err.message || "לא ניתן ליצור משימה.");
     } finally {
       setCreating(false);
     }
@@ -148,12 +148,12 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to complete assignment (${response.status})`);
+        throw new Error(data.detail || `סימון המשימה נכשל (${response.status})`);
       }
 
       setTasks((prev) => prev.filter((task) => task.id !== taskId));
     } catch (err) {
-      setError(err.message || "Unable to complete assignment.");
+      setError(err.message || "לא ניתן לסמן את המשימה כהושלמה.");
     } finally {
       setCompletingIds((prev) => prev.filter((id) => id !== taskId));
     }
@@ -162,36 +162,36 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   return (
     <section className="content-page">
       <div className="action-row">
-        <h2>Open Assignments</h2>
+        <h2>משימות פתוחות</h2>
         <button type="button" onClick={fetchTasks} disabled={loading}>
-          {loading ? "Refreshing..." : "Refresh"}
+          {loading ? "מרענן…" : "רענון"}
         </button>
       </div>
-      <form onSubmit={handleCreateTask} aria-label="Add Task" className="content-card action-row">
+      <form onSubmit={handleCreateTask} aria-label="הוספת משימה" className="content-card action-row">
         <label>
-          Title{" "}
+          כותרת{" "}
           <input
             type="text"
             name="title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Assignment title"
+            placeholder="כותרת המשימה"
             required
           />
         </label>
         <label>
-          Course{" "}
+          קורס{" "}
           <input
             type="text"
             name="course_id"
             value={newCourseId}
             onChange={(e) => setNewCourseId(e.target.value)}
-            placeholder="e.g. CS301"
+            placeholder="לדוגמה CS301"
             required
           />
         </label>
         <label>
-          Due Date{" "}
+          מועד הגשה{" "}
           <input
             type="datetime-local"
             name="due_date"
@@ -200,7 +200,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
           />
         </label>
         <button type="submit" disabled={creating}>
-          {creating ? "Adding..." : "Add Task"}
+          {creating ? "מוסיף…" : "הוספת משימה"}
         </button>
       </form>
 

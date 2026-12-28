@@ -10,16 +10,16 @@ const STATUS_RANK = {
 
 function getDueMeta(dueDateStr) {
   if (!dueDateStr) {
-    return { level: "normal", label: "No due date", formatted: "No deadline", timestamp: Infinity };
+    return { level: "normal", label: "ללא מועד", formatted: "לא נקבע מועד", timestamp: Infinity };
   }
 
   const dueTime = new Date(dueDateStr).getTime();
   if (Number.isNaN(dueTime)) {
-    return { level: "normal", label: "Due date", formatted: dueDateStr, timestamp: Infinity };
+    return { level: "normal", label: "מועד הגשה", formatted: dueDateStr, timestamp: Infinity };
   }
 
   const diffMs = dueTime - Date.now();
-  const formatted = new Intl.DateTimeFormat(undefined, {
+  const formatted = new Intl.DateTimeFormat("he-IL", {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -27,12 +27,12 @@ function getDueMeta(dueDateStr) {
   }).format(new Date(dueTime));
 
   if (diffMs < 0) {
-    return { level: "overdue", label: "Overdue", formatted, timestamp: dueTime };
+    return { level: "overdue", label: "באיחור", formatted, timestamp: dueTime };
   }
   if (diffMs <= APPROACHING_WINDOW_MS) {
-    return { level: "approaching", label: "Due Soon", formatted, timestamp: dueTime };
+    return { level: "approaching", label: "מועד קרוב", formatted, timestamp: dueTime };
   }
-  return { level: "normal", label: "Upcoming", formatted, timestamp: dueTime };
+  return { level: "normal", label: "בהמשך", formatted, timestamp: dueTime };
 }
 
 function compareTasks(a, b, sortBy, direction) {
@@ -41,7 +41,7 @@ function compareTasks(a, b, sortBy, direction) {
   if (sortBy === "due_date") {
     const timeA = getDueMeta(a.due_date).timestamp;
     const timeB = getDueMeta(b.due_date).timestamp;
-    result = timeA - timeB;
+    result = timeA === timeB ? 0 : timeA < timeB ? -1 : 1;
   } else if (sortBy === "status") {
     const rankA = STATUS_RANK[a.status] ?? 99;
     const rankB = STATUS_RANK[b.status] ?? 99;
@@ -72,27 +72,27 @@ export default function AssignmentList({
     return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection));
   }, [tasks, sortBy, sortDirection]);
 
-  if (loading) return <StatusMessage>Loading open assignments...</StatusMessage>;
+  if (loading) return <StatusMessage>טוען משימות פתוחות…</StatusMessage>;
   if (error) return <StatusMessage tone="error">{error}</StatusMessage>;
   if (sortedOpenTasks.length === 0) {
-    return <StatusMessage tone="empty">No open assignments right now.</StatusMessage>;
+    return <StatusMessage tone="empty">אין משימות פתוחות כרגע.</StatusMessage>;
   }
 
   return (
     <>
       <div className="action-row">
-        <label htmlFor="assignment-sort-select">Sort by:</label>
+        <label htmlFor="assignment-sort-select">מיון לפי:</label>
         <select id="assignment-sort-select" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
-          <option value="due_date">Due Date</option>
-          <option value="status">Status</option>
-          <option value="course_id">Course</option>
+          <option value="due_date">מועד הגשה</option>
+          <option value="status">מצב</option>
+          <option value="course_id">קורס</option>
         </select>
         <button type="button" onClick={() => setSortDirection((previous) => previous === "asc" ? "desc" : "asc")}
-          aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}>
-          {sortDirection === "asc" ? "↑ Asc" : "↓ Desc"}
+          aria-label={sortDirection === "asc" ? "מיון יורד" : "מיון עולה"}>
+          {sortDirection === "asc" ? "↑ עולה" : "↓ יורד"}
         </button>
       </div>
-      <ul className="assignment-grid" aria-label="Open assignments">
+      <ul className="assignment-grid" aria-label="משימות פתוחות">
         {sortedOpenTasks.map((task) => {
           const dueMeta = getDueMeta(task.due_date);
           const isCompleting = completingIds.includes(task.id);
@@ -103,11 +103,11 @@ export default function AssignmentList({
                 <span className="assignment-tile__course">{task.course_id}</span>
                 <div className="assignment-tile__meta">
                   <span className="badge">{dueMeta.label}</span>
-                  <span>Due: {dueMeta.formatted}</span>
-                  <span>Status: {task.status.replace("_", " ")}</span>
+                  <span>מועד: {dueMeta.formatted}</span>
+                  <span>מצב: {({ pending: "ממתינה", in_progress: "בתהליך", completed: "הושלמה" })[task.status] ?? "לא ידוע"}</span>
                 </div>
                 <button type="button" disabled={isCompleting || !onComplete} onClick={() => onComplete?.(task.id)}>
-                  {isCompleting ? "Completing..." : "Mark Done"}
+                  {isCompleting ? "מסמן…" : "סימון כהושלם"}
                 </button>
               </article>
             </li>

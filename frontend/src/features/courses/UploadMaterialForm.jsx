@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import StatusMessage from '../../components/StatusMessage.jsx';
 import {
   getCourseMaterials,
   getCourseTopics,
@@ -147,21 +148,12 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
   }
 
   return (
-    <div
-      dir="rtl"
-      style={{
-        border: '1px solid #ccc',
-        padding: '16px',
-        borderRadius: '8px',
-        maxWidth: '450px',
-        margin: '16px 0',
-      }}
-    >
+    <div dir="rtl" className="content-card">
       <h3>העלאת חומר לימוד חדש</h3>
 
-      <form onSubmit={handleSubmit}>
-        <div style={{ marginBottom: '12px' }}>
-          <label htmlFor="topic-select" style={{ display: 'block', marginBottom: '4px' }}>
+      <form onSubmit={handleSubmit} aria-busy={isLoading}>
+        <div className="field-group">
+          <label htmlFor="topic-select">
             בחירת נושא:
           </label>
           <select
@@ -169,7 +161,6 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
             value={topicId}
             onChange={(e) => setTopicId(e.target.value)}
             disabled={isLoading || isLoadingTopics || topics.length === 0}
-            style={{ width: '100%', padding: '8px' }}
           >
             {isLoadingTopics ? (
               <option value="">טוען נושאים...</option>
@@ -185,8 +176,8 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
           </select>
         </div>
 
-        <div style={{ marginBottom: '12px' }}>
-          <label htmlFor="material-title" style={{ display: 'block', marginBottom: '4px' }}>
+        <div className="field-group">
+          <label htmlFor="material-title">
             שם חומר הלימוד:
           </label>
           <input
@@ -196,12 +187,11 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
             onChange={(e) => setTitle(e.target.value)}
             placeholder="לדוגמה: מצגת הרצאה 1"
             disabled={isLoading}
-            style={{ width: '100%', padding: '8px', boxSizing: 'border-box' }}
           />
         </div>
 
-        <div style={{ marginBottom: '12px' }}>
-          <label htmlFor="material-file" style={{ display: 'block', marginBottom: '4px' }}>
+        <div className="field-group">
+          <label htmlFor="material-file">
             בחירת קובץ:
           </label>
           <input
@@ -217,58 +207,23 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
         <button
           type="submit"
           disabled={isLoading || isLoadingTopics || !courseId || topics.length === 0}
-          style={{
-            padding: '10px 16px',
-            backgroundColor: isLoading ? '#999' : '#0066cc',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '4px',
-            cursor: isLoading ? 'not-allowed' : 'pointer',
-          }}
+          className="primary-button"
         >
           {isLoading ? 'מעלה קובץ...' : 'העלאת חומר'}
         </button>
       </form>
 
-      {successMessage && (
-        <div
-          style={{
-            marginTop: '12px',
-            color: '#155724',
-            backgroundColor: '#d4edda',
-            padding: '10px',
-            borderRadius: '4px',
-          }}
-        >
-          {successMessage}
-        </div>
-      )}
-
-      {errorMessage && (
-        <div
-          role="alert"
-          style={{
-            marginTop: '12px',
-            color: '#721c24',
-            backgroundColor: '#f8d7da',
-            padding: '10px',
-            borderRadius: '4px',
-          }}
-        >
-          {errorMessage}
-        </div>
-      )}
+      {successMessage && <StatusMessage tone="success">{successMessage}</StatusMessage>}
+      {errorMessage && <StatusMessage tone="error">{errorMessage}</StatusMessage>}
 
       <section aria-labelledby="course-materials-heading" style={{ marginTop: '20px' }}>
         <h3 id="course-materials-heading">חומרי הלימוד בקורס</h3>
         {isLoadingMaterials ? (
-          <p>טוען חומרי לימוד...</p>
+          <StatusMessage>טוען חומרי לימוד...</StatusMessage>
         ) : materialsError ? (
-          <p role="alert" style={{ color: '#721c24' }}>
-            {materialsError}
-          </p>
+          <StatusMessage tone="error">{materialsError}</StatusMessage>
         ) : materials.length === 0 ? (
-          <p>עדיין לא הועלו חומרי לימוד לקורס.</p>
+          <StatusMessage tone="empty">עדיין לא הועלו חומרי לימוד לקורס.</StatusMessage>
         ) : (
           <ul>
             {materials.map((material) => (

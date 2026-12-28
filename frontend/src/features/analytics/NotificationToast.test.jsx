@@ -121,6 +121,13 @@ describe('NotificationToast', () => {
     expect(onDismiss).toHaveBeenCalledWith(42, { manual: false })
   })
 
+  it('does not navigate when the keyboard activates the close button', () => {
+    const onSelect = vi.fn()
+    render(<NotificationToast toasts={[sampleToast()]} onDismiss={vi.fn()} onSelectToast={onSelect} />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'סגירת התראה' }), { key: 'Enter' })
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
   it('invokes onSelectToast when clicking or pressing Enter on a clickable toast', () => {
     const onSelect = vi.fn()
     const toastA = sampleToast({ id: 1 })

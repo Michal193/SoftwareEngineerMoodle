@@ -4,12 +4,12 @@
 // the draft. No service returns it to the screen yet, so without it a short notice is shown.
 // The server checks the role and the data again: the checks here only help the user.
 import { useEffect, useState } from 'react'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import { approveFeedback, listFeedback, rejectFeedback, saveFeedback } from './feedbackApi.js'
 
 const MAX_TEXT = 5000
 const STATUS = { pending: 'ממתין לאישור', approved: 'מאושר', rejected: 'נדחה' }
 
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 const field = { display: 'block', width: '100%', boxSizing: 'border-box', padding: 8, marginBottom: 12 }
 
 const toForm = feedback => ({
@@ -177,8 +177,8 @@ export default function FeedbackReview({ accessToken, renderSubmission }) {
         רענון
       </button>
 
-      {isLoading && <p role="status">טוען משובים…</p>}
-      {!isLoading && !error && items.length === 0 && <p>אין משובים להצגה.</p>}
+      {isLoading && <StatusMessage>טוען משובים…</StatusMessage>}
+      {!isLoading && !error && items.length === 0 && <StatusMessage tone="empty">אין משובים להצגה.</StatusMessage>}
 
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {items.map(item => (
@@ -198,12 +198,12 @@ export default function FeedbackReview({ accessToken, renderSubmission }) {
 
       {selected && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
-          <article style={{ ...box, flex: '1 1 260px' }}>
+          <article className="content-card" style={{ flex: '1 1 260px', minWidth: 0 }}>
             <h3>ההגשה המקורית</h3>
             {renderSubmission ? renderSubmission(selected) : <p>תצוגת ההגשה עדיין לא זמינה.</p>}
           </article>
 
-          <form style={{ ...box, flex: '2 1 320px' }} onSubmit={e => e.preventDefault()}>
+          <form className="content-card" style={{ flex: '2 1 320px', minWidth: 0 }} onSubmit={e => e.preventDefault()}>
             <h3>טיוטת המשוב — {STATUS[selected.status] || selected.status}</h3>
             <label>
               טקסט המשוב
@@ -231,7 +231,7 @@ export default function FeedbackReview({ accessToken, renderSubmission }) {
             </label>
 
             {!isFinal && !confirming && (
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="action-row">
                 <button type="button" disabled={isSaving || !isDirty} onClick={save}>שמירת שינויים</button>
                 <button type="button" disabled={isSaving} onClick={askApproval}>אישור</button>
                 {selected.status === 'pending' && (
@@ -246,13 +246,13 @@ export default function FeedbackReview({ accessToken, renderSubmission }) {
                 <button type="button" onClick={() => setConfirming(false)}>ביטול</button>
               </div>
             )}
-            {isSaving && <p role="status">שומר…</p>}
+            {isSaving && <StatusMessage>שומר…</StatusMessage>}
           </form>
         </div>
       )}
 
-      {error && <p role="alert" className="error-text">{error}</p>}
-      {notice && <p role="status" style={{ color: 'var(--success)' }}>{notice}</p>}
+      {error && <StatusMessage tone="error">{error}</StatusMessage>}
+      {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
     </section>
   )
 }

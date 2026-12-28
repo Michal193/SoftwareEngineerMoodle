@@ -5,15 +5,14 @@ import {
   getMaterials,
   getTopics,
 } from './coursesApi'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import UploadMaterialForm from './UploadMaterialForm.jsx'
-
-const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
 export default function CoursesWorkspace({ session }) {
   // TODO: Replace the manual course ID with the course-selection API when it is available.
   const [courseId, setCourseId] = useState('course-1')
-  // TODO: Replace this temporary toggle with the signed-in user's role from the auth integration.
-  const [mode, setMode] = useState('student')
+  // The current course write endpoints require a lecturer. Do not expose a role switch.
+  const canEdit = session?.user?.role === 'lecturer'
   const [topics, setTopics] = useState([])
   const [materials, setMaterials] = useState([])
   const [topicTitle, setTopicTitle] = useState('')
@@ -108,15 +107,15 @@ export default function CoursesWorkspace({ session }) {
   }
 
   return (
-    <section style={box} dir="rtl">
-      <h2>נושאים וחומרי לימוד</h2>
+    <section className="content-page" dir="rtl">
+      <h1>נושאים וחומרי לימוד</h1>
 
       <form
         onSubmit={event => {
           event.preventDefault()
           loadCourseContent()
         }}
-        style={{ marginBottom: 16 }}
+        className="content-card action-row"
       >
         <label>
           מזהה קורס:{' '}
@@ -127,38 +126,25 @@ export default function CoursesWorkspace({ session }) {
           />
         </label>{' '}
         <button type="submit">טען קורס</button>{' '}
-        <button
-          type="button"
-          onClick={() => setMode('lecturer')}
-          disabled={mode === 'lecturer'}
-        >
-          מצב מרצה
-        </button>{' '}
-        <button
-          type="button"
-          onClick={() => setMode('student')}
-          disabled={mode === 'student'}
-        >
-          מצב סטודנט
-        </button>
       </form>
 
-      {loading && <p>טוען נושאים וחומרי לימוד…</p>}
-      {error && <p style={{ color: 'crimson' }}>שגיאה: {error}</p>}
+      {loading && <StatusMessage>טוען נושאים וחומרי לימוד…</StatusMessage>}
+      {error && <StatusMessage tone="error" onRetry={loadCourseContent}>שגיאה: {error}</StatusMessage>}
 
-      {!loading && !error && mode === 'lecturer' && (
+      {!loading && !error && canEdit && (
         <>
-          <section style={{ ...box, marginTop: 16 }}>
+          <section className="content-card">
             <h3>יצירת נושא חדש</h3>
-            <form onSubmit={handleCreateTopic}>
-              <input
+            <form onSubmit={handleCreateTopic} className="action-row">
+              <label htmlFor="new-topic-title">שם הנושא</label>
+              <input id="new-topic-title"
                 value={topicTitle}
                 onChange={event => setTopicTitle(event.target.value)}
                 placeholder="שם הנושא"
               />{' '}
               <button type="submit">צור נושא</button>
             </form>
-            {topicError && <p style={{ color: 'crimson' }}>שגיאה: {topicError}</p>}
+            {topicError && <StatusMessage tone="error">שגיאה: {topicError}</StatusMessage>}
           </section>
 
           <UploadMaterialForm
@@ -167,10 +153,10 @@ export default function CoursesWorkspace({ session }) {
             onUploadSuccess={loadCourseContent}
           />
 
-          <section style={{ ...box, marginTop: 16 }}>
+          <section className="content-card">
             <h3>שיוך חומר לנושא</h3>
             {safeMaterials.length === 0 ? (
-              <p>אין חומרים בקורס.</p>
+              <StatusMessage tone="empty">אין חומרים בקורס.</StatusMessage>
             ) : (
               <ul style={{ listStyle: 'none', padding: 0 }}>
                 {safeMaterials.map(material => {
@@ -181,7 +167,7 @@ export default function CoursesWorkspace({ session }) {
                   return (
                     <li
                       key={material.id}
-                      style={{ borderBottom: '1px solid #ddd', padding: '12px 0' }}
+                      className="content-card"
                     >
                       <strong>{material.title}</strong>
                       {' — '}
@@ -194,6 +180,7 @@ export default function CoursesWorkspace({ session }) {
                             : 'לא משויך לנושא'}
                       </p>
                       <select
+                        aria-label={`נושא עבור ${material.title}`}
                         value={
                           assignmentDrafts[material.id] ??
                           material.topic_id ??
@@ -227,12 +214,10 @@ export default function CoursesWorkspace({ session }) {
               <p>אין נושאים זמינים לשיוך. צרו נושא תחילה.</p>
             )}
             {assignmentSuccess && (
-              <p role="status" style={{ color: 'green' }}>
-                {assignmentSuccess}
-              </p>
+              <StatusMessage tone="success">{assignmentSuccess}</StatusMessage>
             )}
             {assignmentError && (
-              <p style={{ color: 'crimson' }}>שגיאה: {assignmentError}</p>
+              <StatusMessage tone="error">שגיאה: {assignmentError}</StatusMessage>
             )}
           </section>
         </>
@@ -241,7 +226,7 @@ export default function CoursesWorkspace({ session }) {
       {!loading && !error && (
         <section style={{ marginTop: 16 }}>
           {safeTopics.length === 0 ? (
-            <p>אין נושאים בקורס.</p>
+            <StatusMessage tone="empty">אין נושאים בקורס.</StatusMessage>
           ) : (
             safeTopics.map(topic => {
               const assignedMaterials = safeMaterials.filter(
@@ -249,10 +234,10 @@ export default function CoursesWorkspace({ session }) {
               )
 
               return (
-                <section key={topic.id} style={box}>
+                <section key={topic.id} className="content-card">
                   <h3>{topic.title}</h3>
                   {assignedMaterials.length === 0 ? (
-                    <p>אין חומרים משויכים לנושא זה.</p>
+                    <StatusMessage tone="empty">אין חומרים משויכים לנושא זה.</StatusMessage>
                   ) : (
                     <ul>
                       {assignedMaterials.map(material => (

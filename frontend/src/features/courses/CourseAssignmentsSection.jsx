@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import StatusMessage from '../../components/StatusMessage.jsx'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
 
 function formatDueDate(value) {
@@ -6,9 +7,9 @@ function formatDueDate(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('he-IL')
 }
 
-export default function CourseAssignmentsSection() {
+export default function CourseAssignmentsSection({ session }) {
   const [courseId, setCourseId] = useState('course-1')
-  const [role, setRole] = useState('lecturer')
+  const canPublish = session?.user?.role === 'lecturer'
   const [assignments, setAssignments] = useState([])
 
   const courseAssignments = assignments.filter(item => item.course_id === courseId)
@@ -19,8 +20,8 @@ export default function CourseAssignmentsSection() {
 
   return (
     <section dir="rtl" className="content-page">
-      <h2>מטלות הקורס</h2>
-      <div>
+      <h1>מטלות הקורס</h1>
+      <div className="content-card field-group">
         <label htmlFor="course-id">מזהה קורס</label>
         <input
           id="course-id"
@@ -28,18 +29,10 @@ export default function CourseAssignmentsSection() {
           onChange={event => setCourseId(event.target.value)}
         />
       </div>
-      <div>
-        <label htmlFor="course-role">תפקיד</label>
-        {/* TODO: replace with Team Core GET /me/role once merged */}
-        <select id="course-role" value={role} onChange={event => setRole(event.target.value)}>
-          <option value="lecturer">מרצה</option>
-          <option value="student">סטודנטית</option>
-        </select>
-      </div>
-
-      {role === 'lecturer' && (
+      {canPublish && (
         <PublishAssignmentForm
           courseId={courseId}
+          accessToken={session.access_token}
           onPublished={addPublishedAssignment}
         />
       )}
@@ -47,7 +40,7 @@ export default function CourseAssignmentsSection() {
       <section aria-label="מטלות שפורסמו">
         <h3>מטלות שפורסמו</h3>
         {courseAssignments.length === 0 ? (
-          <p>עדיין לא פורסמו מטלות בקורס זה.</p>
+          <StatusMessage tone="empty">עדיין לא פורסמו מטלות בקורס זה.</StatusMessage>
         ) : (
           <ul className="assignment-grid">
             {courseAssignments.map(assignment => (

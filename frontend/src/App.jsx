@@ -260,6 +260,10 @@ export default function App() {
   }
 
   return <div className={session ? 'site site--signed-in' : 'site'} dir="rtl">
+    <a className="skip-link" href="#page-content" onClick={event => {
+      event.preventDefault()
+      content.current?.focus()
+    }}>דילוג לתוכן העמוד</a>
     <header className="site-header">
       <button type="button" className="brand" dir="ltr" onClick={() => navigate('login')}>
         <img src={book} alt="" width={43} height={22} /><span>Moodle</span>
@@ -278,7 +282,7 @@ export default function App() {
     <div className="site-layout">
       {notice && <p className="site-notice" role="status">{notice}</p>}
       {demoNotice && session && <p className="site-notice" role="status">{demoNotice}</p>}
-      <div key={pageKey} ref={content} tabIndex={-1} role="region" aria-label="תוכן העמוד"
+      <div key={pageKey} id="page-content" ref={content} tabIndex={-1} role="region" aria-label="תוכן העמוד"
         className={authScreen ? 'screen screen--auth page-enter' : 'screen screen-body page-enter'}>
         {authScreen && <div className="auth-art" aria-hidden="true"><img src={book} alt="" width={1774} height={887} /></div>}
         <div className={authScreen ? 'auth-body' : undefined}>
@@ -319,7 +323,7 @@ export default function App() {
               screen === 'courses' && session ?
               <main><CoursesWorkspace session={session} /></main> :
               screen === 'assignments' && session ?
-              <main><CourseAssignmentsSection /></main> :
+              <main><CourseAssignmentsSection session={session} /></main> :
               screen === 'student-tasks' && session?.user.role === 'student' ?
               <main><AssignmentDashboard token={session.access_token} /></main> :
               screen === 'notifications-settings' && session ?
