@@ -18,7 +18,6 @@ import NotificationToast, { isSafeRelativeUrl } from './features/analytics/Notif
 import {
   fetchUnreadNotifications,
   markNotificationRead,
-  triggerSampleGradeNotification,
 } from './features/analytics/notificationsApi.js'
 import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
@@ -65,14 +64,12 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [toasts, setToasts] = useState([])
   const [activeGradeContext, setActiveGradeContext] = useState(null)
-  const [demoNotice, setDemoNotice] = useState('')
   const seenIdsRef = useRef(new Set())
 
   const resetNotificationState = useCallback(() => {
     setToasts([])
     seenIdsRef.current.clear()
     setActiveGradeContext(null)
-    setDemoNotice('')
   }, [])
 
   const lifecycle = useRef(null)
@@ -179,7 +176,6 @@ export default function App() {
 
   function navigate(nextScreen) {
     setNotice('')
-    setDemoNotice('')
     setScreen(nextScreen)
   }
 
@@ -219,27 +215,11 @@ export default function App() {
       if (isActiveSession() && isSafeRelativeUrl(toast.link_url)) {
         setActiveGradeContext({ ...toast, pathname: toast.link_url })
         setNotice('')
-        setDemoNotice('')
         setScreen('grade-view')
       }
     },
     [session, isActiveSession],
   )
-
-  // TODO: temporary demo trigger for testing NotificationToast locally until
-  // backend-courses triggers POST /api/analytics/notifications/grades internally.
-  async function handleDemoGradeNotification() {
-    if (!session?.user?.id || !isActiveSession()) return
-    setDemoNotice('')
-    const result = await triggerSampleGradeNotification({ userId: session.user.id })
-    if (!isActiveSession()) return
-    if (result.created && result.notification) {
-      seenIdsRef.current.add(result.notification.id)
-      setToasts(prev => [result.notification, ...prev].slice(0, 4))
-    } else if (result.reason) {
-      setDemoNotice(result.reason)
-    }
-  }
 
   const signedInRole = session?.user.role
   const authScreen = !session && ['login', 'register', 'forgot-password', 'reset-password'].includes(screen)
@@ -281,7 +261,6 @@ export default function App() {
     {session && <PageDock pages={signedInPages} activePage={activeScreen} onNavigate={navigate} />}
     <div className="site-layout">
       {notice && <p className="site-notice" role="status">{notice}</p>}
-      {demoNotice && session && <p className="site-notice" role="status">{demoNotice}</p>}
       <div key={pageKey} id="page-content" ref={content} tabIndex={-1} role="region" aria-label="תוכן העמוד"
         className={authScreen ? 'screen screen--auth page-enter' : 'screen screen-body page-enter'}>
         {authScreen && <div className="auth-art" aria-hidden="true"><img src={book} alt="" width={1774} height={887} /></div>}
@@ -340,9 +319,8 @@ export default function App() {
                   onOpenSettings={() => navigate('notifications-settings')}
                 />
               </main> : session ?
-              <RoleDashboard session={session} onNavigate={navigate} onSignOut={signOut}>
+              <RoleDashboard session={session}>
                 {signedInRole === 'student' && <LearningDashboard {...learningProps} screen="home" />}
-                <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>
               </RoleDashboard> : <>
               <LoginForm onLogin={handleLogin} />
               <button type="button" className="auth-switch" onClick={() => navigate('forgot-password')}>שכחתי סיסמה</button>

@@ -351,14 +351,6 @@ button[aria-current="page"]:hover { background-color: #2e4985; }
 .assignment-tile[data-deadline="overdue"] .badge { color: var(--pink); }
 .assignment-tile[data-deadline="approaching"] { border-block-start-color: #f6ce90; }
 .assignment-tile[data-deadline="approaching"] .badge { color: #f6ce90; }
-.dashboard-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .75rem;
-  padding: 0;
-  margin-block: 1.25rem;
-  list-style: none;
-}
 .course-back { margin-block-end: .75rem; }
 .notice-panel, .material-list li { padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
 .notice-panel p { margin-block-start: 0; }

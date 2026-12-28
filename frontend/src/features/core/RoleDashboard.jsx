@@ -35,7 +35,7 @@ export const ROLE_DASHBOARDS = {
   },
 }
 
-export default function RoleDashboard({ session, onNavigate, onSignOut, children }) {
+export default function RoleDashboard({ session, children }) {
   const dashboard = ROLE_DASHBOARDS[session.user.role]
 
   // Never guess a default role (same rule as the backend, #237).
@@ -43,7 +43,6 @@ export default function RoleDashboard({ session, onNavigate, onSignOut, children
     return <main>
       <h1>עמוד הבית</h1>
       <p role="alert">לא זוהה תפקיד לחשבון. יש לפנות למנהל המערכת.</p>
-      <button onClick={onSignOut}>סיום ההתחברות במסך זה</button>
     </main>
   }
 
@@ -52,13 +51,5 @@ export default function RoleDashboard({ session, onNavigate, onSignOut, children
     {session.user.username && <p>שלום {session.user.username}</p>}
     <p>התחברת בהצלחה.</p>
     {children}
-    <ul className="dashboard-links">
-      {dashboard.items.map(([screen, label]) =>
-        <li key={screen}>
-          {/* Distinguish the dashboard shortcut from the Dock button. */}
-          <button aria-label={`מעבר אל ${label}`} onClick={() => onNavigate(screen)}>{label}</button>
-        </li>)}
-    </ul>
-    <button onClick={onSignOut}>סיום ההתחברות במסך זה</button>
   </main>
 }

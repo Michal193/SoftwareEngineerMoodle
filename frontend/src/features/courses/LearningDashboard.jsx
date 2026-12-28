@@ -67,10 +67,8 @@ export default function LearningDashboard({
       <div>
         <h2 id="learning-hero-title">{recent ? 'להמשיך ללמוד' : 'הקורסים שלי'}</h2>
         {recent && <p>{recent.title}</p>}
-        <button type="button" className="secondary-cta"
-          onClick={() => recent ? onOpenCourse(recent.id) : onNavigate('course-library')}>
-          {recent ? 'חזרה לקורס' : 'לכל הקורסים'}
-        </button>
+        {recent && <button type="button" className="secondary-cta"
+          onClick={() => onOpenCourse(recent.id)}>חזרה לקורס</button>}
       </div>
     </section>}
     {screen === 'course' && <button type="button" className="course-back" onClick={() => onNavigate('course-library')}>
