@@ -95,7 +95,10 @@ def get_material_engagement_metrics(
                 "dwell_seconds": 0.0,
             },
         )
-        material_title = row.get("material_title")
+        metadata = row.get("metadata")
+        material_title = (
+            metadata.get("material_title") if isinstance(metadata, dict) else None
+        )
         if metric["material_title"] is None and isinstance(material_title, str):
             metric["material_title"] = material_title
 
@@ -106,7 +109,7 @@ def get_material_engagement_metrics(
         if isinstance(student_id, str) and student_id:
             metric["viewers"].add(student_id)
         metric["total_views"] += 1
-        metric["dwell_seconds"] += _dwell_seconds(row.get("metadata"))
+        metric["dwell_seconds"] += _dwell_seconds(metadata)
 
     materials = [
         MaterialEngagementMetric(

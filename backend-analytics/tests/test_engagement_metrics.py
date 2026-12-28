@@ -31,17 +31,21 @@ def test_engagement_metrics_deduplicate_viewers_and_average_dwell_time(monkeypat
     rows = [
         {
             "material_id": "material-1",
-            "material_title": "Lecture slides",
             "student_id": "student-1",
             "activity_type": "material_view",
-            "metadata": {"duration_seconds": 60},
+            "metadata": {
+                "duration_seconds": 60,
+                "material_title": "Lecture slides",
+            },
         },
         {
             "material_id": "material-1",
-            "material_title": "Lecture slides",
             "student_id": "student-1",
             "activity_type": "material_view",
-            "metadata": {"dwell_seconds": 30},
+            "metadata": {
+                "dwell_seconds": 30,
+                "material_title": "Lecture slides",
+            },
         },
         {
             "material_id": "material-1",
