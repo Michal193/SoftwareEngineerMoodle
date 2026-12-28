@@ -93,6 +93,28 @@ The service is available at `http://localhost:8001`. Changes under
 `backend-courses/app` and `backend-courses/tests` are watched by Docker and
 reload automatically.
 
+## Availability (AB#280)
+
+- **Recovery:** `docker-compose.yml` checks every service every 8 seconds and
+  restarts it when the app inside it stops answering, in less than 60 seconds.
+  This target is for a service that was already up. Until its first successful
+  check a service gets 10 failures (about 80 seconds, up to 2 minutes if it
+  hangs), so that a slow start is not mistaken for a crash.
+- **Clean errors:** errors that no route handles become HTTP `503` (another
+  server is down) or `500`, with a short message. Details go only to the log.
+- **Monitor:** `docker compose --profile monitor up -d` also starts
+  `availability-monitor`, which records once a minute which services answer. It
+  is off by default; turn it on only on the computer that is being measured.
+- **Monthly report:** `select * from public.service_availability_monthly;` in
+  the Supabase SQL Editor. `meets_goal` compares with 99%, and
+  `measured_percent` is how much of the month the monitor was running. Minutes
+  in which Supabase itself did not answer are not recorded.
+- **Setup, once:** run `supabase/202612270004_team1_service_availability.sql`.
+  Then an administrator creates a dedicated Supabase Auth user with the app
+  metadata `{"machine_role": "availability_monitor"}`. Only this user can record
+  checks. Copy `monitor/.env.example` to `monitor/.env` (git ignores it) and
+  fill in the user's email and password. Only the monitor's container gets them.
+
 ## Run tests
 
 With a local virtual environment:
@@ -179,6 +201,29 @@ after trimming whitespace and ignoring case also returns HTTP `400` with a
 localized duplicate-title message. Duplicate detection currently runs in the
 service before insertion; it is not backed by a database uniqueness
 constraint.
+
+### Read the grade log (admins only)
+
+`GET /api/courses/audit-logs` with `Authorization: Bearer <token>`
+
+Every save of a grade or feedback, newest first, from `grade_audit_logs`. The rows
+are written by a database trigger on the AI team's `ai_feedback` table. Run first, in
+order: `supabase/202612270003_team1_grade_audit_log.sql` and
+`supabase/202612270005_team1_log_feedback_saves.sql`.
+
+Optional filters: `submission_id`, `date_from` (included) and `date_to` (not
+included). Dates need a time zone, for example `2026-12-27T00:00:00Z`.
+`limit` is 1 to 500, default 100. For the next page send `before` with the
+`next_before` of the last answer.
+
+```json
+{"rows": [{"id": 7, "submission_id": "s1", "action": "grade_change", "previous_grade": 70, "new_grade": 85}], "next_before": null}
+```
+
+(The row is shortened here. All the columns of the table are returned.)
+
+`401` no valid token, `403` not an active admin, `422` invalid filter, `503` the
+role cannot be checked or Supabase is not configured, `502` the log cannot be read.
 
 ### List topics
 
