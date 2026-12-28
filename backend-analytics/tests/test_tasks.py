@@ -232,7 +232,7 @@ def test_create_task_valid_due_date_accepted(monkeypatch, auth_as_student_a):
 
     def fake_insert(table, row, user_token=None):
         task = _sample_task(task_id=11, student_id=row["student_id"])
-        task["due_date"] = valid_due_date
+        task["due_date"] = row["due_date"]
         return [task]
 
     monkeypatch.setattr(supabase_client, "insert", fake_insert)
@@ -249,6 +249,7 @@ def test_create_task_valid_due_date_accepted(monkeypatch, auth_as_student_a):
     assert res.status_code == 201
     returned_dt = datetime.fromisoformat(res.json()["due_date"].replace("Z", "+00:00"))
     assert returned_dt == datetime.fromisoformat(valid_due_date)
+
 
 
 def test_create_task_invalid_status_rejected(auth_as_student_a):
