@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from "react";
 import StatusMessage from "../../components/StatusMessage.jsx";
 
+const EMPTY_COURSE_NAMES = new Map();
+const courseName = (task, names) => names.get(task.course_id) || "קורס לא זמין";
+
 const APPROACHING_WINDOW_MS = 48 * 60 * 60 * 1000;
 const STATUS_RANK = {
   in_progress: 0,
@@ -35,7 +38,7 @@ function getDueMeta(dueDateStr) {
   return { level: "normal", label: "בהמשך", formatted, timestamp: dueTime };
 }
 
-function compareTasks(a, b, sortBy, direction) {
+function compareTasks(a, b, sortBy, direction, names) {
   let result = 0;
 
   if (sortBy === "due_date") {
@@ -47,7 +50,7 @@ function compareTasks(a, b, sortBy, direction) {
     const rankB = STATUS_RANK[b.status] ?? 99;
     result = rankA - rankB;
   } else if (sortBy === "course_id") {
-    result = String(a.course_id || "").localeCompare(String(b.course_id || ""));
+    result = courseName(a, names).localeCompare(courseName(b, names), "he-IL");
   }
 
   if (result === 0) {
@@ -59,6 +62,7 @@ function compareTasks(a, b, sortBy, direction) {
 
 export default function AssignmentList({
   tasks = [],
+  courseNames = EMPTY_COURSE_NAMES,
   onComplete,
   completingIds = [],
   loading = false,
@@ -69,8 +73,8 @@ export default function AssignmentList({
 
   const sortedOpenTasks = useMemo(() => {
     const open = tasks.filter((t) => t.status !== "completed");
-    return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection));
-  }, [tasks, sortBy, sortDirection]);
+    return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection, courseNames));
+  }, [tasks, sortBy, sortDirection, courseNames]);
 
   if (loading) return <StatusMessage>טוען משימות פתוחות…</StatusMessage>;
   if (error) return <StatusMessage tone="error">{error}</StatusMessage>;
@@ -100,7 +104,7 @@ export default function AssignmentList({
             <li key={task.id}>
               <article className="assignment-tile assignment-tile--details" data-deadline={dueMeta.level}>
                 <strong>{task.title}</strong>
-                <span className="assignment-tile__course">{task.course_id}</span>
+                <span className="assignment-tile__course">{courseName(task, courseNames)}</span>
                 <div className="assignment-tile__meta">
                   <span className="badge">{dueMeta.label}</span>
                   <span>מועד: {dueMeta.formatted}</span>

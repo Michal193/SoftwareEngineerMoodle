@@ -304,7 +304,7 @@ export default function App() {
               screen === 'assignments' && session ?
               <main><CourseAssignmentsSection session={session} /></main> :
               screen === 'student-tasks' && session?.user.role === 'student' ?
-              <main><AssignmentDashboard token={session.access_token} /></main> :
+              <main><AssignmentDashboard token={session.access_token} onSessionExpired={expireSession} /></main> :
               screen === 'notifications-settings' && session ?
               <main><NotificationSettingsPage session={session} /></main> :
               screen === 'approved-feedback' && session ?

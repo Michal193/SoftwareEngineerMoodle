@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { SERVICES } from "../../api.js";
 import AssignmentList from "./AssignmentList.jsx";
+import { useCourseLibrary } from "../ai/useCourseLibrary.js";
 
 function resolveAuthToken(explicitToken) {
   if (explicitToken) return explicitToken;
@@ -13,7 +14,7 @@ function resolveAuthToken(explicitToken) {
   return "";
 }
 
-export default function AssignmentDashboard({ token = "", courseId = "" }) {
+export default function AssignmentDashboard({ token = "", courseId = "", onSessionExpired }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -31,6 +32,11 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   }, [courseId]);
 
   const authToken = resolveAuthToken(token);
+  const librarySession = useMemo(() => ({ access_token: authToken }), [authToken]);
+  const library = useCourseLibrary(Boolean(authToken), librarySession, undefined, onSessionExpired);
+  const courseNames = useMemo(() => new Map(library.courses.map(course => [course.id, course.title])), [library.courses]);
+  const selectedCourseId = courseNames.has(newCourseId) ? newCourseId : "";
+  const canSelectCourse = Boolean(authToken) && !library.loading && !library.error && library.courses.length > 0;
 
   const fetchTasks = useCallback(async () => {
     setLoading(true);
@@ -72,10 +78,10 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   async function handleCreateTask(e) {
     e.preventDefault();
     const trimmedTitle = title.trim();
-    const trimmedCourseId = (newCourseId || courseId).trim();
+    const trimmedCourseId = selectedCourseId;
 
-    if (!trimmedTitle || !trimmedCourseId) {
-      setError("כותרת ומזהה קורס נדרשים להוספת משימה.");
+    if (!trimmedTitle || !trimmedCourseId || !canSelectCourse) {
+      setError("יש להזין כותרת ולבחור קורס זמין להוספת משימה.");
       return;
     }
 
@@ -163,8 +169,8 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
     <section className="content-page">
       <div className="action-row">
         <h2>משימות פתוחות</h2>
-        <button type="button" onClick={fetchTasks} disabled={loading}>
-          {loading ? "מרענן…" : "רענון"}
+        <button type="button" onClick={() => { fetchTasks(); library.reload(); }} disabled={loading || library.loading}>
+          {loading || library.loading ? "מרענן…" : "רענון"}
         </button>
       </div>
       <form onSubmit={handleCreateTask} aria-label="הוספת משימה" className="content-card action-row">
@@ -181,14 +187,18 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         </label>
         <label>
           קורס{" "}
-          <input
-            type="text"
+          <select
             name="course_id"
-            value={newCourseId}
+            value={selectedCourseId}
             onChange={(e) => setNewCourseId(e.target.value)}
-            placeholder="לדוגמה CS301"
+            disabled={!canSelectCourse || creating}
             required
-          />
+          >
+            <option value="">{library.loading ? "טוען קורסים…" : "בחירת קורס"}</option>
+            {library.courses.map(course => (
+              <option key={course.id} value={course.id}>{course.title}</option>
+            ))}
+          </select>
         </label>
         <label>
           מועד הגשה{" "}
@@ -199,13 +209,18 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
             onChange={(e) => setDueDate(e.target.value)}
           />
         </label>
-        <button type="submit" disabled={creating}>
+        <button type="submit" disabled={creating || !canSelectCourse || !selectedCourseId}>
           {creating ? "מוסיף…" : "הוספת משימה"}
         </button>
+        {library.error && <p role="alert">לא ניתן לטעון את הקורסים. לחצו על רענון לניסיון חוזר.</p>}
+        {!library.loading && !library.error && library.courses.length === 0 && (
+          <p role="status">אין קורסים רשומים. ניתן להוסיף משימה לאחר שיוך לקורס.</p>
+        )}
       </form>
 
       <AssignmentList
         tasks={tasks}
+        courseNames={courseNames}
         onComplete={handleCompleteTask}
         completingIds={completingIds}
         loading={loading}
