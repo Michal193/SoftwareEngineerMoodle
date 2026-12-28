@@ -1,7 +1,9 @@
 """Data layer: thin wrapper over Supabase REST and Storage APIs."""
 
 import os
+import time
 from datetime import datetime
+from threading import Lock
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
@@ -35,6 +37,16 @@ def _config() -> tuple[str, str]:
     return url.rstrip("/"), key
 
 
+# Supabase limits password sign-ins, so the uploader's token is reused until shortly before it expires.
+_uploader_lock = Lock()
+_uploader_session: dict = {}
+
+
+def _forget_uploader_token() -> None:
+    with _uploader_lock:
+        _uploader_session.clear()
+
+
 def _storage_config() -> tuple[str, str, str]:
     url, key = _config()
     email = os.getenv("SUPABASE_STORAGE_USER_EMAIL", "")
@@ -44,6 +56,15 @@ def _storage_config() -> tuple[str, str, str]:
             "The backend-only Supabase Storage uploader credentials are missing"
         )
 
+    with _uploader_lock:  # many uploads that start together share one sign-in
+        user = (url, email, password)
+        if _uploader_session.get("user") != user or time.monotonic() >= _uploader_session["valid_until"]:
+            token, lifetime = _sign_in_uploader(url, key, email, password)
+            _uploader_session.update(user=user, token=token, valid_until=time.monotonic() + lifetime - 60)
+        return url, key, _uploader_session["token"]
+
+
+def _sign_in_uploader(url: str, key: str, email: str, password: str) -> tuple[str, float]:
     response = httpx.post(
         f"{url}/auth/v1/token?grant_type=password",
         json={"email": email, "password": password},
@@ -61,7 +82,8 @@ def _storage_config() -> tuple[str, str, str]:
         raise SupabaseNotConfigured(
             "The configured Supabase user is not authorized for course-material Storage"
         )
-    return url, key, access_token
+    lifetime = session.get("expires_in")
+    return access_token, lifetime if isinstance(lifetime, (int, float)) else 0
 
 
 def _headers(key: str) -> dict[str, str]:
@@ -140,6 +162,8 @@ def upload_storage_object(
         },
         timeout=30,
     )
+    if response.is_error:
+        _forget_uploader_token()  # it may have been revoked: the next call signs in again
     response.raise_for_status()
 
 
@@ -156,6 +180,8 @@ def delete_storage_object(bucket: str, path: str) -> None:
         },
         timeout=10,
     )
+    if response.is_error:
+        _forget_uploader_token()  # it may have been revoked: the next call signs in again
     response.raise_for_status()
 
 

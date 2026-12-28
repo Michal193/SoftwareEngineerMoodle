@@ -1,3 +1,5 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import httpx
@@ -512,3 +514,82 @@ def test_unclear_result_reports_failure_but_never_deletes_the_file(
 
     assert response.status_code == 502
     assert not any(call[0] == "delete" for call in calls)
+
+
+def test_submission_does_not_run_on_the_server_event_loop(authorized_client, monkeypatch):
+    install_submission_mocks(monkeypatch)
+    loop_threads, service_threads = [], []
+    read_upload = routes._read_validated_upload
+
+    async def tracked_read(*args):
+        loop_threads.append(threading.get_ident())
+        return await read_upload(*args)
+
+    monkeypatch.setattr(routes, "_read_validated_upload", tracked_read)
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_student_enrollment",
+        lambda *_: service_threads.append(threading.get_ident()) or True,
+    )
+
+    assert post_submission(authorized_client).status_code == 201
+    assert service_threads and service_threads[0] != loop_threads[0]
+
+
+@pytest.fixture
+def storage_calls(monkeypatch):
+    for name, value in {
+        "SUPABASE_URL": "https://supabase.example",
+        "SUPABASE_KEY": "anon-key",
+        "SUPABASE_STORAGE_USER_EMAIL": "uploader@example.test",
+        "SUPABASE_STORAGE_USER_PASSWORD": "test-only",
+    }.items():
+        monkeypatch.setenv(name, value)
+    calls = {"sign_in": 0, "upload": 0, "upload_status": 200, "expires_in": 3600}
+
+    def fake_post(url, **_):
+        request = httpx.Request("POST", url)
+        if "/auth/v1/token" in url:
+            calls["sign_in"] += 1
+            return httpx.Response(200, request=request, json={
+                "access_token": f"token-{calls['sign_in']}",
+                "expires_in": calls["expires_in"],
+                "user": {"app_metadata": {"storage_role": "course_materials_uploader"}},
+            })
+        calls["upload"] += 1
+        return httpx.Response(calls["upload_status"], request=request, json={})
+
+    monkeypatch.setattr(supabase_client.httpx, "post", fake_post)
+    supabase_client._forget_uploader_token()
+    yield calls
+    supabase_client._forget_uploader_token()
+
+
+def upload_file(number=0):
+    supabase_client.upload_storage_object("submissions", f"c/a/s/{number}.pdf", b"x", "application/pdf")
+
+
+def test_uploads_that_start_together_share_one_uploader_sign_in(storage_calls):
+    with ThreadPoolExecutor(20) as pool:
+        list(pool.map(upload_file, range(100)))
+
+    assert storage_calls["upload"] == 100
+    assert storage_calls["sign_in"] == 1
+
+
+def test_uploader_signs_in_again_when_the_token_is_about_to_expire(storage_calls):
+    storage_calls["expires_in"] = 60
+    upload_file()
+    upload_file()
+
+    assert storage_calls["sign_in"] == 2
+
+
+def test_uploader_signs_in_again_after_storage_refused_the_token(storage_calls):
+    storage_calls["upload_status"] = 401
+    with pytest.raises(httpx.HTTPStatusError):
+        upload_file()
+    storage_calls["upload_status"] = 200
+    upload_file()
+
+    assert storage_calls["sign_in"] == 2
