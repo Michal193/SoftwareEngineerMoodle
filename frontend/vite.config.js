@@ -17,6 +17,9 @@ export default defineConfig({
   // Unit tests: `npm test` (Vitest + React Testing Library, simulated browser = jsdom)
   test: {
     environment: 'jsdom',
+    environmentOptions: {
+      jsdom: { url: 'http://localhost:3000' },
+    },
     globals: true,
     setupFiles: './src/setupTests.js',
     include: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}'],
