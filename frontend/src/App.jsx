@@ -263,7 +263,7 @@ export default function App() {
       {notice && <p className="site-notice" role="status">{notice}</p>}
       <div key={pageKey} id="page-content" ref={content} tabIndex={-1} role="region" aria-label="תוכן העמוד"
         className={authScreen ? 'screen screen--auth page-enter' : 'screen screen-body page-enter'}>
-        {authScreen && <div className="auth-art" aria-hidden="true"><img src={book} alt="" width={1774} height={887} /></div>}
+        {authScreen && <div className="auth-art" aria-hidden="true"><img src={book} alt="" width={1000} height={500} /></div>}
         <div className={authScreen ? 'auth-body' : undefined}>
           <ProtectedRoute session={session} screen={screen} onHome={() => navigate('login')}>
             {screen === 'grades' && session?.user.role === 'student' ?

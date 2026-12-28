@@ -31,14 +31,14 @@ export default function PublishAssignmentForm({ courseId, accessToken, onPublish
 
     setLoading(true)
     try {
-      const result = await publishAssignment(courseId, {
+      const assignment = await publishAssignment(courseId, {
         title: title.trim(),
         instructions: instructions.trim(),
         due_date: new Date(dueDate).toISOString(),
         topic_id: topicId.trim() || null,
       }, accessToken)
-      onPublished(result.assignment)
-      setNotice(result.notice || 'המטלה פורסמה בהצלחה.')
+      onPublished(assignment)
+      setNotice('המטלה פורסמה בהצלחה.')
       setTitle('')
       setInstructions('')
       setDueDate('')

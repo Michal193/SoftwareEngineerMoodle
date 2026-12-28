@@ -1,64 +1,52 @@
 import { SERVICES } from '../../api.js'
+import { auth, requestArray } from './coursesApi.js'
+import { NOT_CONFIRMED, requestJson, ServiceError } from './serviceErrors.js'
 
-function validationMessage(detail) {
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    return detail
-      .map(error => {
-        const location = Array.isArray(error.loc) ? error.loc.slice(1).join('.') : ''
-        return [location, error.msg].filter(Boolean).join(': ')
-      })
-      .filter(Boolean)
-      .join('; ')
-  }
-  return 'הבקשה לא תקינה. בדקו את פרטי המטלה ונסו שוב.'
+const FIELDS = {
+  title: 'כותרת המטלה',
+  instructions: 'הנחיות',
+  due_date: 'מועד הגשה',
+  topic_id: 'מזהה נושא',
 }
 
-async function responseBody(response) {
-  try {
-    return await response.json()
-  } catch {
-    return null
-  }
+// Names the wrong fields in Hebrew. The server's own text is technical, so it is not displayed.
+function validationMessage(detail) {
+  const fields = Array.isArray(detail)
+    ? [...new Set(detail.map(error => FIELDS[error?.loc?.at?.(-1)]).filter(Boolean))]
+    : []
+  return fields.length
+    ? `יש לתקן את השדות: ${fields.join(', ')}.`
+    : 'הבקשה לא תקינה. בדקו את פרטי המטלה ונסו שוב.'
+}
+
+// The published assignments of a course. The server returns them only to its members.
+export function getAssignments(courseId, accessToken) {
+  return requestArray(`/api/courses/${encodeURIComponent(courseId)}/assignments`, accessToken)
 }
 
 export async function publishAssignment(courseId, payload, accessToken) {
-  const response = await fetch(
-    `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+  let assignment
+  try {
+    assignment = await requestJson(
+      `${SERVICES.courses}/api/courses/${encodeURIComponent(courseId)}/assignments`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...auth(accessToken) },
+        body: JSON.stringify({
+          title: payload.title,
+          instructions: payload.instructions,
+          due_date: payload.due_date,
+          topic_id: payload.topic_id || null,
+        }),
       },
-      body: JSON.stringify({
-        title: payload.title,
-        instructions: payload.instructions,
-        due_date: payload.due_date,
-        topic_id: payload.topic_id || null,
-      }),
-    },
-  )
-
-  const body = await responseBody(response)
-  if (response.status === 422) {
-    throw new Error(validationMessage(body?.detail))
+    )
+  } catch (error) {
+    if (error.status === 422) error.message = validationMessage(error.detail)
+    throw error
   }
 
-  if (response.status === 503) {
-    throw new Error('שירות פרסום המטלות אינו זמין כרגע. המטלה לא נשמרה; נסו שוב לאחר חיבור השירות.')
+  if (!assignment?.id) { // only an answer with an ID confirms that it was saved
+    throw new ServiceError(NOT_CONFIRMED)
   }
-
-  if (!response.ok) {
-    const message = typeof body?.detail === 'string'
-      ? body.detail
-      : `שמירת המטלה נכשלה (שגיאה ${response.status}).`
-    throw new Error(message)
-  }
-
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new Error('השרת החזיר תשובה לא תקינה לאחר פרסום המטלה.')
-  }
-
-  return { assignment: body, notice: '' }
+  return assignment
 }

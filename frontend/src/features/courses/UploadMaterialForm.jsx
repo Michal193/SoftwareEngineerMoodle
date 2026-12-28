@@ -44,7 +44,7 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
 
     async function loadCourseTopics() {
       try {
-        const data = await getCourseTopics(courseId);
+        const data = await getCourseTopics(courseId, accessToken);
 
         if (isCurrent) {
           setTopics(data);
@@ -63,7 +63,7 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
 
     async function loadMaterials() {
       try {
-        const data = await getCourseMaterials(courseId);
+        const data = await getCourseMaterials(courseId, accessToken);
 
         if (isCurrent) {
           setMaterials(data);
@@ -86,7 +86,7 @@ export default function UploadMaterialForm({ courseId, accessToken, onUploadSucc
     return () => {
       isCurrent = false;
     };
-  }, [courseId]);
+  }, [courseId, accessToken]);
 
   async function handleSubmit(e) {
     e.preventDefault();

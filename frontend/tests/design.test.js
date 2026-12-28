@@ -64,17 +64,18 @@ for (const role of ['student', 'lecturer', 'teaching_assistant', 'admin']) {
     assert.deepEqual(selected, [pages[1][0]])
   })
 
-  test('course assignment publishing is restricted to the signed-in lecturer: ' + role, async () => {
+  test('course assignment publishing checks account and course staff roles: ' + role, async () => {
+    globalThis.fetch = async url => reply(200, url.endsWith('/mine') ? [{ id: 'course-1', title: 'קורס', role }] : [])
     await mount(components.CourseAssignmentsSection, { session: session(role) })
     assert.equal(renderer.root.findAllByProps({ id: 'course-role' }).length, 0)
-    assert.equal(buttons().some(b => textOf(b) === 'פרסום מטלה'), role === 'lecturer')
+    assert.equal(buttons().some(b => textOf(b) === 'פרסום מטלה'), ['lecturer', 'teaching_assistant'].includes(role))
   })
 
-  test('course editing is restricted to the signed-in lecturer: ' + role, async () => {
-    globalThis.fetch = async () => reply(200, [])
+  test('course editing checks account and course staff roles: ' + role, async () => {
+    globalThis.fetch = async url => reply(200, url.endsWith('/mine') ? [{ id: 'course-1', title: 'קורס', role }] : [])
     await mount(components.CoursesWorkspace, { session: session(role) })
     assert.equal(buttons().some(b => textOf(b) === 'מצב מרצה'), false)
-    assert.equal(buttons().some(b => textOf(b) === 'צור נושא'), role === 'lecturer')
+    assert.equal(buttons().some(b => textOf(b) === 'צור נושא'), ['lecturer', 'teaching_assistant'].includes(role))
   })
 }
 
@@ -97,7 +98,7 @@ test('assignment publication sends the token and never reports a temporary local
     assert.equal(JSON.parse(opts.body).title, payload.title)
     return reply(503, { detail: 'Authentication provider unavailable' })
   }
-  await assert.rejects(components.publishAssignment('course-1', payload, 'fixture-token'), /המטלה לא נשמרה/)
+  await assert.rejects(components.publishAssignment('course-1', payload, 'fixture-token'), /השירות אינו זמין כרגע/)
 })
 
 test('open tasks show Hebrew status and action labels, and exclude completed tasks', async () => {
