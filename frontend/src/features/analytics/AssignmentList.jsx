@@ -5,6 +5,11 @@ const EMPTY_COURSE_NAMES = new Map();
 const courseName = (task, names) => names.get(task.course_id) || "קורס לא זמין";
 
 const APPROACHING_WINDOW_MS = 48 * 60 * 60 * 1000;
+const DEADLINE_GROUPS = [
+  { level: "overdue", label: "משימות באיחור" },
+  { level: "approaching", label: "משימות שמועד הגשתן קרוב" },
+  { level: "normal", label: "משימות בהמשך או ללא מועד" },
+];
 const STATUS_RANK = {
   in_progress: 0,
   pending: 1,
@@ -82,6 +87,13 @@ export default function AssignmentList({
     return <StatusMessage tone="empty">אין משימות פתוחות כרגע.</StatusMessage>;
   }
 
+  // Group by the same deadline metadata that controls the card color.
+  const groups = new Map(DEADLINE_GROUPS.map(({ level }) => [level, []]));
+  for (const task of sortedOpenTasks) {
+    const dueMeta = getDueMeta(task.due_date);
+    groups.get(dueMeta.level).push({ task, dueMeta });
+  }
+
   return (
     <>
       <div className="action-row">
@@ -96,9 +108,10 @@ export default function AssignmentList({
           {sortDirection === "asc" ? "↑ עולה" : "↓ יורד"}
         </button>
       </div>
-      <ul className="assignment-grid" aria-label="משימות פתוחות">
-        {sortedOpenTasks.map((task) => {
-          const dueMeta = getDueMeta(task.due_date);
+      <div className="assignment-groups" role="group" aria-label="משימות פתוחות לפי דחיפות">
+        {DEADLINE_GROUPS.filter(({ level }) => groups.get(level).length > 0).map(({ level, label }) => (
+          <ul key={level} className="assignment-grid assignment-grid--deadline" aria-label={label} data-deadline-group={level}>
+            {groups.get(level).map(({ task, dueMeta }) => {
           const isCompleting = completingIds.includes(task.id);
           return (
             <li key={task.id}>
@@ -116,8 +129,10 @@ export default function AssignmentList({
               </article>
             </li>
           );
-        })}
-      </ul>
+            })}
+          </ul>
+        ))}
+      </div>
     </>
   );
 }

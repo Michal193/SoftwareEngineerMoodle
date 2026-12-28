@@ -134,11 +134,11 @@ export default function AIPractice({ session, onSessionExpired }) {
   const question = attempt?.questions[currentQuestion]
   const answeredCount = answers.filter(answer => answer !== null).length
 
-  return <main className="content-page">
+  return <main className="content-page ai-study-page">
     <h1>תרגול וסימולציית מבחן</h1>
     {!attempt && <>
-      <p>התוצאות פרטיות ומיועדות לתרגול.</p>
-      <p><label>מקור השאלות{' '}
+      <p className="ai-page-intro">התוצאות פרטיות ומיועדות לתרגול.</p>
+      <div className="content-card ai-panel"><p className="ai-field"><label>מקור השאלות{' '}
         <select value={source} disabled={busy} onChange={event => {
           setSource(event.target.value)
           setCourseId('')
@@ -148,7 +148,7 @@ export default function AIPractice({ session, onSessionExpired }) {
           <option value="demo">חומרי הדגמה</option>
           <option value="course">הקורסים שלי</option>
         </select>
-      </label></p>
+      </label></p></div>
     </>}
     {source === 'demo' && catalogError && <>
       <p role="alert">לא ניתן לטעון את חומרי התרגול.</p>
@@ -160,13 +160,14 @@ export default function AIPractice({ session, onSessionExpired }) {
     </>}
     {(source === 'demo' ? !catalog && !catalogError : library.loading && !library.error) &&
       <p role="status">טוען חומרי תרגול…</p>}
-    {availableCourses && !attempt && <form onSubmit={start}>
-      <p><label>סוג התרגול{' '}
+    {availableCourses && !attempt && <form onSubmit={start} className="content-card ai-panel">
+      <div className="ai-form-grid">
+      <p className="ai-field"><label>סוג התרגול{' '}
         <select value={mode} onChange={event => setMode(event.target.value)} disabled={busy}>
           {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label></p>
-      <p><label>קורס{' '}
+      <p className="ai-field"><label>קורס{' '}
         <select value={courseId} disabled={busy} onChange={event => {
           setCourseId(event.target.value)
           setTopicId('')
@@ -175,46 +176,49 @@ export default function AIPractice({ session, onSessionExpired }) {
           {availableCourses.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
       </label></p>
-      {mode === 'practice' && <p><label>נושא{' '}
+      {mode === 'practice' && <p className="ai-field"><label>נושא{' '}
         <select value={topicId} onChange={event => setTopicId(event.target.value)} disabled={!course || busy}>
           <option value="">בחירת נושא</option>
           {topics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
         </select>
       </label></p>}
-      <p><label>רמת פירוט{' '}
+      <p className="ai-field"><label>רמת פירוט{' '}
         <select value={detailLevel} onChange={event => setDetailLevel(event.target.value)} disabled={busy}>
           {Object.entries(detailLevels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label></p>
-      <button disabled={busy || !course || (source === 'course' && (library.loading || library.error)) ||
+      </div>
+      <button className="primary-button ai-primary-action" disabled={busy || !course || (source === 'course' && (library.loading || library.error)) ||
         (mode === 'practice' && !topicId)}>יצירת שאלות</button>
     </form>}
-    {question && !result && <>
+    {question && !result && <section className="content-card ai-panel ai-question">
       <p role="status">שאלה {currentQuestion + 1} מתוך {attempt.questions.length}</p>
       <p>נענו {answeredCount} מתוך {attempt.questions.length} שאלות</p>
-      <fieldset disabled={busy}>
+      <fieldset className="field-stack ai-answers" disabled={busy}>
         <legend>{question.question}</legend>
-        {question.options.map((option, index) => <div key={index}>
+        {question.options.map((option, index) => <div key={index} className="ai-answer">
           <label><input type="radio" name={`question-${question.id}`} checked={answers[currentQuestion] === index}
             onChange={() => setAnswers(previous => previous.map(
               (answer, questionIndex) => questionIndex === currentQuestion ? index : answer,
             ))} /> {option}</label>
         </div>)}
       </fieldset>
+      <div className="action-row ai-question-actions">
       <button disabled={busy || currentQuestion === 0} onClick={() => setCurrentQuestion(currentQuestion - 1)}>
         שאלה קודמת
       </button>{' '}
       <button disabled={busy || currentQuestion === attempt.questions.length - 1}
         onClick={() => setCurrentQuestion(currentQuestion + 1)}>שאלה הבאה</button>{' '}
-      <button disabled={busy} onClick={submit}>הגשת תשובות</button>
-    </>}
+      <button className="primary-button" disabled={busy} onClick={submit}>הגשת תשובות</button>
+      </div>
+    </section>}
     {busy && <p role="status">{attempt ? 'בודק תשובות…' : 'מייצר שאלות…'}</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <>
+    {result && <section className="content-card ai-result">
       <h2>תוצאות {labels[mode]}</h2>
-      <p>{result.correct} מתוך {result.total} תשובות נכונות · {result.percentage}%</p>
+      <p className="ai-score">{result.correct} מתוך {result.total} תשובות נכונות · {result.percentage}%</p>
       <PracticeResults results={result} />
-    </>}
+    </section>}
     {attempt && <p><button disabled={busy} onClick={reset}>תרגול חדש</button></p>}
   </main>
 }

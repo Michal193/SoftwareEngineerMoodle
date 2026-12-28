@@ -112,6 +112,28 @@ test('open tasks show Hebrew status and action labels, and exclude completed tas
   assert.doesNotMatch(allText, /מטלה גמורה/)
 })
 
+test('open tasks are grouped by deadline color with independent rows and sorted within each row', async () => {
+  const now = Date.now()
+  const date = hours => new Date(now + hours * 60 * 60 * 1000).toISOString()
+  await mount(components.AssignmentList, { tasks: [
+    { id: 1, title: 'Later', course_id: 'CS1', status: 'pending', due_date: date(96) },
+    { id: 2, title: 'Soon', course_id: 'CS1', status: 'pending', due_date: date(24) },
+    { id: 3, title: 'Overdue recent', course_id: 'CS1', status: 'pending', due_date: date(-3) },
+    { id: 4, title: 'Overdue earlier', course_id: 'CS1', status: 'pending', due_date: date(-72) },
+    { id: 5, title: 'No date', course_id: 'CS1', status: 'pending' },
+    { id: 6, title: 'Completed', course_id: 'CS1', status: 'completed', due_date: date(-1) },
+  ], onComplete() {} })
+  const groups = () => renderer.root.findAllByType('ul')
+  const titles = group => group.findAllByType('strong').map(textOf)
+  assert.deepEqual(groups().map(g => g.props['data-deadline-group']), ['overdue', 'approaching', 'normal'])
+  assert.deepEqual(groups().map(titles), [['Overdue earlier', 'Overdue recent'], ['Soon'], ['Later', 'No date']])
+  for (const group of groups()) {
+    assert.ok(group.findAllByType('article').every(card => card.props['data-deadline'] === group.props['data-deadline-group']))
+  }
+  await act(async () => renderer.root.findByProps({ 'aria-label': 'מיון יורד' }).props.onClick())
+  assert.deepEqual(groups().map(titles), [['Overdue recent', 'Overdue earlier'], ['Soon'], ['No date', 'Later']])
+})
+
 test('grade view exposes its chart scores as readable text; not a fabricated academic standing', async () => {
   await mount(components.GradeDashboard, { overallAverage: 91, gradedCount: 1, courseGrades: [
     { id: 'CS1', name: 'אלגוריתמים', average: 91 },

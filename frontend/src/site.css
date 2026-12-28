@@ -327,6 +327,9 @@ button[aria-current="page"]:hover { background-color: #2e4985; }
   list-style: none;
 }
 .assignment-grid > li { display: grid; max-inline-size: 11.5rem; }
+.assignment-groups { display: grid; gap: 1rem; margin-block: .9rem 1.5rem; }
+.assignment-grid--deadline { margin: 0; }
+.assignment-grid--deadline > li { min-inline-size: 0; }
 .assignment-tile {
   display: grid;
   grid-template-rows: auto 1fr auto;
@@ -340,7 +343,7 @@ button[aria-current="page"]:hover { background-color: #2e4985; }
   text-align: start;
   overflow-wrap: anywhere;
 }
-.assignment-grid > li:nth-child(even) .assignment-tile { border-block-start-color: var(--raspberry); }
+.assignment-grid > li:nth-child(even) .assignment-tile:not([data-deadline]) { border-block-start-color: var(--raspberry); }
 .assignment-tile__course { color: var(--muted); font-size: .86rem; font-weight: 400; }
 .assignment-tile time { color: var(--sky); font-size: .82rem; }
 .assignment-tile--details { grid-template-rows: auto auto 1fr auto; }
@@ -438,4 +441,91 @@ button[aria-current="page"]:hover { background-color: #2e4985; }
   #page-content { scroll-margin-block-start: 10rem; }
   .action-row > :is(label, input, select) { max-inline-size: 100%; }
   .action-row > input { flex: 1 1 100%; }
+}
+
+/* Student AI screens: consistent cards, readable fields and results. */
+.ai-study-page {
+  display: grid;
+  gap: 1rem;
+  inline-size: 100%;
+  max-inline-size: 52rem;
+  margin-inline: auto;
+  align-content: start;
+  text-align: start;
+}
+.ai-study-page > :is(h1, h2, p), .ai-page-heading h1 { margin: 0; }
+.ai-study-page > :is(h1, .ai-page-title), .ai-page-heading h1 {
+  font-size: clamp(1.55rem, 3.1vw, 2.1rem);
+  line-height: 1.3;
+}
+.ai-page-intro { color: var(--muted); line-height: 1.65; }
+.ai-page-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.ai-study-page .ai-panel, .ai-study-page .ai-result {
+  margin: 0;
+  padding: clamp(1rem, 3.4vw, 1.75rem);
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+}
+.ai-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+.ai-field, .ai-field > label { display: grid; gap: .5rem; min-inline-size: 0; }
+.ai-field { margin: 0; }
+.ai-field label { font-weight: 650; color: var(--muted); }
+.ai-field select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 2.85rem;
+  background-color: var(--surface-raised);
+}
+.ai-panel > .ai-field { max-inline-size: 100%; }
+.ai-note {
+  margin: 0;
+  border-inline-start: 3px solid var(--sky);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  padding: .75rem 1rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.ai-primary-action { justify-self: start; margin-block-start: .15rem; min-inline-size: 10rem; }
+.ai-study-page :is(.ai-result, .ai-panel) :is(h2, h3, p) { margin: 0; }
+.ai-result > :is(h2, h3) { font-size: clamp(1.15rem, 2.25vw, 1.4rem); line-height: 1.45; }
+.ai-result-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.ai-result > button { justify-self: start; }
+.ai-item-meta, .ai-result > p:not(.ai-result-text, .ai-score) { color: var(--muted); }
+.ai-saved-list { display: grid; gap: .75rem; padding: 0; margin: 0; list-style: none; }
+.ai-saved-item { display: grid; gap: .5rem; margin: 0; align-items: start; min-inline-size: 0; }
+.ai-saved-item button { justify-self: stretch; text-align: start; min-inline-size: 0; }
+.ai-feedback-category { border-block-start: 1px solid var(--line); padding-block-start: .8rem; min-inline-size: 0; }
+.ai-feedback-category ul { padding-inline-start: 1.35rem; display: grid; gap: .55rem; margin-block-end: 0; }
+.ai-question > p { color: var(--muted); }
+.ai-answers legend { line-height: 1.6; white-space: normal; max-inline-size: 100%; overflow-wrap: anywhere; }
+.ai-answer { background: var(--surface-raised); border: 1px solid var(--line); border-radius: 12px; }
+.ai-answer label { cursor: pointer; display: flex; gap: .65rem; align-items: flex-start; padding: .8rem; overflow-wrap: anywhere; }
+.ai-answer input { flex: none; margin-block-start: .3rem; }
+.ai-answer:has(input:checked) { border-color: var(--sky); }
+.ai-question-actions .primary-button { margin-block-start: 0; }
+.ai-score { justify-self: start; background: var(--surface-raised); color: var(--sky); font-weight: 650; padding: .65rem .9rem; border-radius: 12px; }
+.ai-study-page > p[role], .ai-panel > p[role], .ai-result > p[role] {
+  padding: .8rem 1rem;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  border-inline-start: 3px solid var(--sky);
+}
+.ai-study-page p[role="alert"], .ai-result > p[role="alert"] { color: var(--pink); border-inline-start-color: var(--raspberry); }
+.ai-practice-results { display: grid; gap: .75rem; }
+.ai-practice-results .content-card { display: grid; gap: .65rem; margin: 0; }
+.ai-study-page .status-panel { margin: 0; }
+.ai-study-page p.status-panel--empty { color: var(--muted); border-inline-start-color: var(--line); }
+@media (max-width: 620px) {
+  .ai-form-grid { grid-template-columns: 1fr; gap: .85rem; }
+  .ai-primary-action { justify-self: stretch; min-inline-size: 0; }
+  .ai-study-page .ai-panel, .ai-study-page .ai-result { padding: 1rem; }
+  .ai-question-actions button { flex: 1 1 auto; }
 }
