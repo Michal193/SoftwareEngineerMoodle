@@ -307,7 +307,7 @@ URL. The material lookup is scoped to the requested course.
 `GET /api/courses/{course_id}/assignments/{assignment_id}/guidelines/download` returns a
 five-minute signed URL for its guidelines file. Both are open to every member of the course.
 Without a file the download answers `404`. These routes need
-`supabase/202612280001_team1_assignment_guidelines.sql` (run it after migration 5). There is no
+`supabase/202612290001_team1_assignment_guidelines.sql` (run it after migration 5). There is no
 way to attach a file from the app yet.
 
 ### List assignment submissions

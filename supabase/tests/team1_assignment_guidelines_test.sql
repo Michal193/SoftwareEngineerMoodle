@@ -1,4 +1,4 @@
--- Test of 202612280001_team1_assignment_guidelines.sql. Run it after the migration.
+-- Test of 202612290001_team1_assignment_guidelines.sql. Run it after the migration.
 -- Everything happens in one transaction that is rolled back. Needs at least 3 rows in public.profiles.
 begin;
 
