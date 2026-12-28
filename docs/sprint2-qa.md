@@ -53,3 +53,41 @@ Expected recovery behavior requires clarification.
 No application code was changed to resolve this finding.
 
 No production data was modified.
+
+## Live QA backup and restore drill — AB#216
+
+Date: 28 Dec 2026.
+Environment: isolated Supabase QA (nujyonwfnxmrfuuftuac).
+Table: public.qa_restore_drill_263.
+Synthetic records only.
+
+Results:
+- Backup of 2,500 records using pagination: PASS.
+- Full backup data comparison: PASS.
+- Simulated table loss and schema recreation: PASS.
+- Restoration of all 2,500 records: PASS.
+- Original and restored checksum identical:
+  15304274179bf45f5dc845b781f93383
+- Repeated restore without duplicates: PASS.
+- Identity sequence verification (ID 2501): PASS.
+- Test table cleanup: PASS.
+
+Timing (UTC):
+- Backup: 19:13:13.002348
+- Crash: 19:15:20.994507
+- Recovery: 19:19:35.644835
+- RTO: 4 minutes 14.65 seconds (target: 4 hours).
+- RPO: 2 minutes 7.99 seconds (target: 24 hours).
+
+Both recovery objectives were met.
+
+Limitations:
+- Backup required a temporary QA service_role key.
+- Existing anon configuration cannot read protected tables.
+- Restore executed through PostgreSQL via Docker after
+  SQL Editor paste difficulties.
+- No offsite backup was tested.
+- Full system and Supabase Auth recovery were not tested.
+- No production data or application code was modified.
+- Temporary synthetic backup files remain outside Git.
+
