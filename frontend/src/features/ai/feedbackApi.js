@@ -40,3 +40,13 @@ export const approveFeedback = (id, accessToken) =>
 
 export const rejectFeedback = (id, accessToken) =>
   call(`/${id}/reject`, accessToken, { method: 'POST' })
+
+// Task 163: fetch lecturer + AI feedback bundle with attachments.
+export const getFeedbackBundle = (assignmentId, studentId, accessToken, { submissionId, signal } = {}) => {
+  const query = submissionId ? `?submission_id=${encodeURIComponent(submissionId)}` : ''
+  return call(
+    `/assignments/${encodeURIComponent(assignmentId)}/students/${encodeURIComponent(studentId)}/bundle${query}`,
+    accessToken,
+    { signal },
+  )
+}

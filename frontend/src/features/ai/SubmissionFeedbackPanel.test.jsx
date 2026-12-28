@@ -1,7 +1,12 @@
 import React from "react";
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import SubmissionFeedbackPanel from "./SubmissionFeedbackPanel";
+import * as feedbackApi from "./feedbackApi";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("SubmissionFeedbackPanel", () => {
   it("renders lecturer comments, AI insights/recommendations, and attached files", () => {
@@ -89,5 +94,100 @@ describe("SubmissionFeedbackPanel", () => {
     expect(within(lecturerSection).getByText("Check step 2")).toBeInTheDocument();
     expect(within(aiSection).queryByText("Check step 2")).not.toBeInTheDocument();
     expect(within(aiSection).getByText("Explain the formula")).toBeInTheDocument();
+  });
+
+  it("fetches the bundle and renders lecturer feedback, AI feedback, and attachments", async () => {
+    const onOpenAttachment = vi.fn();
+    const bundleSpy = vi.spyOn(feedbackApi, "getFeedbackBundle").mockResolvedValue({
+      course_id: "course-a",
+      lecturer_feedback: [
+        {
+          id: 10,
+          body: "Great structure",
+          attachments: [{ id: 1, file_name: "rubric.pdf", size_bytes: 1024 }],
+        },
+      ],
+      ai_feedback: [
+        {
+          id: 11,
+          body: "Add edge-case tests",
+          attachments: [{ id: 2, file_name: "notes.md", size_bytes: 512 }],
+        },
+      ],
+    });
+
+    render(
+      <SubmissionFeedbackPanel
+        assignmentTitle="מטלה 4"
+        assignmentId="a1"
+        studentId="student-1"
+        submissionId="sub-1"
+        accessToken="token-123"
+        onOpenAttachment={onOpenAttachment}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Great structure")).toBeInTheDocument();
+      expect(screen.getByText("Add edge-case tests")).toBeInTheDocument();
+    });
+
+    expect(bundleSpy).toHaveBeenCalledWith(
+      "a1",
+      "student-1",
+      "token-123",
+      expect.objectContaining({ submissionId: "sub-1" })
+    );
+
+    expect(screen.getByText("rubric.pdf")).toBeInTheDocument();
+    expect(screen.getByText("1.0 KB")).toBeInTheDocument();
+    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByText("512 B")).toBeInTheDocument();
+
+    const buttons = screen.getAllByRole("button", { name: "צפייה בקובץ" });
+    fireEvent.click(buttons[0]);
+    expect(onOpenAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({ file_name: "rubric.pdf" })
+    );
+  });
+
+  it("calls onSessionExpired on 401 when fetching the bundle", async () => {
+    const onSessionExpired = vi.fn();
+    vi.spyOn(feedbackApi, "getFeedbackBundle").mockRejectedValue(
+      Object.assign(new Error("Unauthorized"), { status: 401 })
+    );
+
+    render(
+      <SubmissionFeedbackPanel
+        assignmentId="a1"
+        studentId="student-1"
+        accessToken="expired-token"
+        onSessionExpired={onSessionExpired}
+      />
+    );
+
+    await waitFor(() => {
+      expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("shows an alert message on non-401 bundle errors", async () => {
+    vi.spyOn(feedbackApi, "getFeedbackBundle").mockRejectedValue(
+      new Error("המשוב לא נמצא. רעננו את הרשימה.")
+    );
+
+    render(
+      <SubmissionFeedbackPanel
+        assignmentId="a1"
+        studentId="student-1"
+        accessToken="token-123"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "המשוב לא נמצא. רעננו את הרשימה."
+      );
+    });
   });
 });
