@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { SERVICES } from '../../api.js'
-import { login } from './login.js'
+import { login, requireSession } from './login.js'
+import { PENDING_2FA } from './twoFactor.js'
+import OtpPrompt from './OtpPrompt.jsx'
 
 export default function LoginForm({ onLogin }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [challenge, setChallenge] = useState(null)
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
   const request = useRef(null)
@@ -23,7 +26,8 @@ export default function LoginForm({ onLogin }) {
       const session = await login(SERVICES.core, username, password, fetch, controller.signal)
       if (controller.signal.aborted) return
       setPassword('')
-      onLogin(session)
+      if (session.status === PENDING_2FA) setChallenge(session)
+      else onLogin(session)
     } catch (failure) {
       if (controller.signal.aborted) return
       setPassword('')
@@ -36,7 +40,13 @@ export default function LoginForm({ onLogin }) {
 
   return <main style={{ fontFamily: 'Arial, sans-serif', maxWidth: 480, margin: '40px auto', padding: 16 }}>
     <h1>התחברות למערכת</h1>
-    <form onSubmit={submit} aria-busy={pending}>
+    {challenge ? <OtpPrompt baseUrl={SERVICES.core} purpose="login" challenge={challenge}
+      onCancel={() => setChallenge(null)}
+      onVerified={value => {
+        const session = requireSession(value)
+        setChallenge(null)
+        onLogin(session)
+      }} /> : <form onSubmit={submit} aria-busy={pending}>
       <fieldset disabled={pending} style={{ display: 'grid', gap: 12 }}>
         <legend>פרטי התחברות</legend>
         <label htmlFor="username">שם משתמש</label>
@@ -48,6 +58,6 @@ export default function LoginForm({ onLogin }) {
         <button disabled={!username.trim() || !password} type="submit">{pending ? 'מתחבר…' : 'התחבר'}</button>
       </fieldset>
       {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
-    </form>
+    </form>}
   </main>
 }
