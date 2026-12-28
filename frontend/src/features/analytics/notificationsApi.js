@@ -26,7 +26,7 @@ function isValidNotification(item) {
   const hasValidId =
     item.id !== null &&
     item.id !== undefined &&
-    (typeof item.id === 'number' || (typeof item.id === 'string' && item.id.trim().length > 0))
+    (Number.isFinite(item.id) || (typeof item.id === 'string' && item.id.trim().length > 0))
   const hasTitle = typeof item.title === 'string' && item.title.trim().length > 0
   const hasMessage = typeof item.message === 'string' && item.message.trim().length > 0
   return hasValidId && hasTitle && hasMessage
@@ -70,18 +70,23 @@ export async function fetchUnreadNotifications({
   limit = 20,
   signal,
 } = {}) {
+  if (signal?.aborted) {
+    return { notifications: [], sessionExpired: false }
+  }
+
   const safeUserId = typeof userId === 'string' && userId.trim() ? userId.trim() : null
   if (!safeUserId) {
     return { notifications: [], sessionExpired: false }
   }
 
+  const safeLimit = Number.isInteger(limit) && limit > 0 ? limit : 20
   const localUnread = readDemoNotifications(safeUserId).filter(item => !item.is_read)
 
   if (typeof accessToken !== 'string' || !accessToken.trim()) {
-    return { notifications: localUnread.slice(0, limit), sessionExpired: false }
+    return { notifications: localUnread.slice(0, safeLimit), sessionExpired: false }
   }
 
-  const url = `${SERVICES.analytics}/api/analytics/notifications?unread_only=true&limit=${encodeURIComponent(limit)}`
+  const url = `${SERVICES.analytics}/api/analytics/notifications?unread_only=true&limit=${encodeURIComponent(safeLimit)}`
   try {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${accessToken.trim()}` },
@@ -89,23 +94,33 @@ export async function fetchUnreadNotifications({
       signal: buildRequestSignal(signal),
     })
 
+    if (signal?.aborted) {
+      return { notifications: [], sessionExpired: false }
+    }
+
     if (response.status === 401) {
       return { notifications: [], sessionExpired: true }
     }
     if (response.status === 403 || !response.ok) {
-      return { notifications: localUnread.slice(0, limit), sessionExpired: false }
+      return { notifications: localUnread.slice(0, safeLimit), sessionExpired: false }
     }
 
     const data = await response.json()
+    if (signal?.aborted) {
+      return { notifications: [], sessionExpired: false }
+    }
     const remoteItems = Array.isArray(data) ? data.filter(isValidNotification) : []
 
     // Merge local demo items without duplicating server IDs
     const remoteIds = new Set(remoteItems.map(item => item.id))
     const merged = [...remoteItems, ...localUnread.filter(item => !remoteIds.has(item.id))]
-    return { notifications: merged.slice(0, limit), sessionExpired: false }
+    return { notifications: merged.slice(0, safeLimit), sessionExpired: false }
   } catch {
-    // Keep polling silent if backend-analytics is temporarily unreachable or aborted
-    return { notifications: localUnread.slice(0, limit), sessionExpired: false }
+    if (signal?.aborted) {
+      return { notifications: [], sessionExpired: false }
+    }
+    // Keep polling silent if backend-analytics is temporarily unreachable
+    return { notifications: localUnread.slice(0, safeLimit), sessionExpired: false }
   }
 }
 
@@ -143,6 +158,10 @@ export async function markNotificationRead(
     return updatedItem
   }
 
+  if (signal?.aborted) {
+    return null
+  }
+
   if (typeof accessToken !== 'string' || !accessToken.trim()) {
     return null
   }
@@ -155,11 +174,14 @@ export async function markNotificationRead(
       cache: 'no-store',
       signal: buildRequestSignal(signal),
     })
+    if (signal?.aborted) return null
     if (response.status === 401 || response.status === 403 || !response.ok) {
       return null
     }
-    return await response.json()
+    const data = await response.json()
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null
   } catch {
+    if (signal?.aborted) return null
     // Ignore network errors so UI stays responsive
     return null
   }
