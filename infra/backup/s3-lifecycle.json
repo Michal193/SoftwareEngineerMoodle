@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "moodle-30-daily-backups",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "moodle/" },
+      "Expiration": { "Days": 30 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 30 }
+    }
+  ]
+}

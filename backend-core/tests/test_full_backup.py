@@ -14,6 +14,7 @@ from app.full_backup_scheduler import seconds_until_backup
 def configured(monkeypatch):
     source_ref = 's' * 20
     host = f'db.{source_ref}.supabase.co'
+    monkeypatch.delenv('BACKUP_DESTINATION', raising=False)
     monkeypatch.setenv('BACKUP_DATABASE_URL', f'postgresql://backup:synthetic@{host}/postgres?sslmode=disable')
     monkeypatch.setenv('BACKUP_EXPECTED_HOST', host)
     monkeypatch.setenv('BACKUP_SOURCE_PROJECT_REF', source_ref)

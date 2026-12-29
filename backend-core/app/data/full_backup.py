@@ -1,10 +1,14 @@
-"""Server-only pg_dump and private Supabase Storage delivery (#264); no HTTP endpoint."""
+"""Server-only pg_dump and private object storage delivery (#264)."""
+import base64
 import hashlib
 import json
 import os
 import re
 import subprocess
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+from functools import partial
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -14,6 +18,9 @@ import httpx
 
 class BackupUnavailable(Exception):
     pass
+
+
+WRITER_SECRET = Path('/run/secrets/backup_writer_credentials')
 
 
 def backup_database_url():
@@ -62,7 +69,7 @@ def sha256_file(path):
 def destination_config():
     url = os.getenv('BACKUP_SUPABASE_URL', '').rstrip('/')
     key = os.getenv('BACKUP_SUPABASE_KEY', '')
-    bucket = os.getenv('BACKUP_BUCKET', 'backups')
+    bucket = os.getenv('BACKUP_BUCKET') or 'backups'
     source_ref = os.getenv('BACKUP_SOURCE_PROJECT_REF', '')
     destination = re.fullmatch(r'https://([a-z0-9]{20})\.supabase\.co', url)
     if not destination:
@@ -80,7 +87,7 @@ def destination_config():
 
 def writer_credentials():
     try:
-        credentials = json.loads(Path('/run/secrets/backup_writer_credentials').read_text())
+        credentials = json.loads(WRITER_SECRET.read_text())
         email, password = credentials['email'], credentials['password']
         if not isinstance(email, str) or not isinstance(password, str) or not email or not password:
             raise ValueError()
@@ -115,14 +122,86 @@ def upload(client, url, headers, content, content_type, length):
         raise BackupUnavailable('Remote backup upload failed') from None
 
 
-def run_full_backup(dump=dump_database, *, transport=None):
+def s3_destination_config():
+    bucket = os.getenv('BACKUP_BUCKET', '')
+    region = os.getenv('BACKUP_S3_REGION', '')
+    owner = os.getenv('BACKUP_S3_EXPECTED_BUCKET_OWNER', '')
+    if (not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,61}[a-z0-9]', bucket)
+            or not re.fullmatch(r'[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+', region)
+            or not re.fullmatch(r'[0-9]{12}', owner)):
+        raise BackupUnavailable('Configure the private AWS S3 bucket, region and account ID')
+    try:
+        secret = json.loads(WRITER_SECRET.read_text())
+        access_key = secret['access_key_id']
+        secret_key = secret['secret_access_key']
+        session_token = secret.get('session_token')
+        if (not all(isinstance(value, str) and value.strip() for value in (access_key, secret_key))
+                or (session_token is not None and
+                    (not isinstance(session_token, str) or not session_token.strip()))):
+            raise ValueError()
+    except (OSError, ValueError, TypeError, KeyError):
+        raise BackupUnavailable('Configure the AWS S3 backup-writer credentials') from None
+    return bucket, region, owner, access_key, secret_key, session_token
+
+
+def s3_client(region, access_key, secret_key, session_token):
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        's3', region_name=region, use_ssl=True,
+        aws_access_key_id=access_key, aws_secret_access_key=secret_key,
+        aws_session_token=session_token,
+        config=Config(
+            signature_version='s3v4', ignore_configured_endpoint_urls=True,
+            connect_timeout=10, read_timeout=300, retries={'mode': 'standard', 'total_max_attempts': 3},
+        ),
+    )
+
+
+def upload_s3(client, bucket, owner, key, stream, content_type, length, digest):
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        client.put_object(
+            Bucket=bucket, Key=key, Body=stream, ContentType=content_type, ContentLength=length,
+            ExpectedBucketOwner=owner, IfNoneMatch='*', ServerSideEncryption='AES256',
+            ChecksumSHA256=base64.b64encode(bytes.fromhex(digest)).decode('ascii'),
+        )
+    except (BotoCoreError, ClientError):
+        raise BackupUnavailable('AWS S3 backup upload failed') from None
+
+
+@contextmanager
+def backup_uploader(transport):
+    destination = os.getenv('BACKUP_DESTINATION', 'supabase')
+    if destination == 's3':
+        if os.getenv('BACKUP_STORAGE_FILES_INCLUDED') == 'true':
+            raise BackupUnavailable('Storage object backup is not implemented by this command')
+        bucket, region, owner, access_key, secret_key, session_token = s3_destination_config()
+        with closing(s3_client(region, access_key, secret_key, session_token)) as client:
+            yield partial(upload_s3, client, bucket, owner)
+        return
+    if destination != 'supabase':
+        raise BackupUnavailable('Configure a supported backup destination')
+
     url, key, bucket = destination_config()
+    target = f'{url}/storage/v1/object/{bucket}'
+    with httpx.Client(timeout=httpx.Timeout(300, connect=10), transport=transport) as client:
+        headers = writer_session(client, url, key)
+
+        def upload_object(object_name, stream, content_type, length, _digest):
+            blocks = iter(lambda: stream.read(1024 * 1024), b'')
+            upload(client, f'{target}/{object_name}', headers, blocks, content_type, length)
+
+        yield upload_object
+
+
+def run_full_backup(dump=dump_database, *, transport=None):
     created_at = datetime.now(timezone.utc)
     stamp = created_at.strftime('%Y-%m-%dT%H-%M-%S.%fZ')
     object_name = f'moodle/{stamp}-{uuid4().hex}/database.dump'
-    target = f'{url}/storage/v1/object/{bucket}/{object_name}'
-    with httpx.Client(timeout=httpx.Timeout(300, connect=10), transport=transport) as client:
-        headers = writer_session(client, url, key)
+    with backup_uploader(transport) as upload_object:
         with TemporaryDirectory(prefix='moodle-backup-') as folder:
             path = Path(folder) / 'database.dump'
             dump(path)
@@ -136,8 +215,10 @@ def run_full_backup(dump=dump_database, *, transport=None):
                 'schemas': ['public', 'auth', 'app_private', 'storage'],
             }
             with path.open('rb') as stream:
-                blocks = iter(lambda: stream.read(1024 * 1024), b'')
-                upload(client, target, headers, blocks, 'application/octet-stream', size)
+                upload_object(object_name, stream, 'application/octet-stream', size, manifest['sha256'])
             payload = json.dumps(manifest).encode()
-            upload(client, target + '.manifest.json', headers, payload, 'application/json', len(payload))
+            upload_object(
+                object_name + '.manifest.json', BytesIO(payload), 'application/json',
+                len(payload), hashlib.sha256(payload).hexdigest(),
+            )
     return manifest
