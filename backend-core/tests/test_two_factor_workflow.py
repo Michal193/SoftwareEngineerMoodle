@@ -159,3 +159,18 @@ def test_expired_challenge_and_invalid_payload(flow):
     assert post('login/verify', payload | {'code': '012345'}).status_code == 410
     response = post('login/verify', payload | {'code': 'do-not-echo'})
     assert response.status_code == 422 and 'do-not-echo' not in response.text
+
+
+def test_expired_enrollment_does_not_change_profile_setting(flow):
+    store, sessions, mail, clock, first, _, _ = flow
+    assert client.get(BASE+'/2fa/settings', headers=headers(first)).json() == {'is_2fa_enabled': False}
+    started = post('enrollment/start', token=first)
+    assert started.status_code == 200
+    mail.send.assert_called_once_with('first@example.invalid', '012345')
+    clock[0] += timedelta(minutes=5)
+    payload = {'challenge_id': started.json()['challenge_id'], 'code': '012345'}
+    expired = post('enrollment/verify', payload, first)
+    assert expired.status_code == 410
+    assert expired.json() == {'detail': {'code': 'OTP_EXPIRED'}}
+    assert not store.settings[USER]
+    assert not sessions.verified

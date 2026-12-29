@@ -59,4 +59,24 @@ describe('Profile 2FA settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('שירות האימות אינו זמין')
     expect(onChanged).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['OTP_INVALID', 400, 'קוד האימות שגוי'],
+    ['OTP_EXPIRED', 410, 'תוקף קוד האימות פג'],
+  ])('keeps the setting off after %s and allows cancellation', async (code, status, message) => {
+    fetch.mockResolvedValueOnce(json(challenge))
+      .mockResolvedValueOnce(json({ detail: { code } }, status))
+    const onChanged = vi.fn()
+    render(<TwoFactorSettings enabled={false} token="synthetic" onChanged={onChanged} onSessionExpired={vi.fn()} />)
+    const setting = screen.getByRole('switch')
+    expect(setting).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(setting)
+    await enterCode()
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(onChanged).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'חזרה' }))
+    expect(screen.queryByLabelText('קוד אימות')).not.toBeInTheDocument()
+    expect(setting).toBeEnabled()
+    expect(setting).toHaveAttribute('aria-checked', 'false')
+  })
 })
