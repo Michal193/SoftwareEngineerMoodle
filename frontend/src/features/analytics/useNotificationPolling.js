@@ -24,7 +24,10 @@ export function useNotificationPolling({
 } = {}) {
   const [toasts, setToasts] = useState([])
   const toastsRef = useRef([])
+  // Tracks only notification IDs that have actually been displayed to the user
   const seenIdsRef = useRef(new Set())
+  // Holds overflow unread notifications beyond maxVisible until a slot opens up
+  const pendingQueueRef = useRef([])
   const generationRef = useRef(0)
 
   const onSessionExpiredRef = useRef(onSessionExpired)
@@ -57,9 +60,27 @@ export function useNotificationPolling({
       : true
   }, [])
 
+  // Promotes queued overflow notifications into freed visible slots and records them
+  // in seenIdsRef only when they actually enter the visible toast list.
+  const fillFromPendingQueue = useCallback(currentToasts => {
+    const cap = maxVisibleRef.current
+    const next = [...currentToasts]
+
+    while (next.length < cap && pendingQueueRef.current.length > 0) {
+      const queued = pendingQueueRef.current.shift()
+      if (!queued || queued.id === null || queued.id === undefined) continue
+      if (seenIdsRef.current.has(queued.id)) continue
+      seenIdsRef.current.add(queued.id)
+      next.push(queued)
+    }
+
+    return next
+  }, [])
+
   const resetNotifications = useCallback(() => {
     generationRef.current += 1
     seenIdsRef.current.clear()
+    pendingQueueRef.current = []
     toastsRef.current = []
     setToasts([])
   }, [])
@@ -68,6 +89,7 @@ export function useNotificationPolling({
     generationRef.current += 1
     const effectGeneration = generationRef.current
     seenIdsRef.current.clear()
+    pendingQueueRef.current = []
     toastsRef.current = []
     setToasts([])
 
@@ -136,21 +158,36 @@ export function useNotificationPolling({
         }
 
         const incoming = Array.isArray(result?.notifications) ? result.notifications : []
+        const queuedIds = new Set(pendingQueueRef.current.map(item => item.id))
+        const batchIds = new Set()
         const fresh = []
+
         for (const item of incoming) {
           if (!item || item.id === null || item.id === undefined) continue
-          if (seenIdsRef.current.has(item.id)) continue
-          seenIdsRef.current.add(item.id)
+          // Skip IDs already shown, already waiting in the overflow queue, or duplicated in this batch
+          if (seenIdsRef.current.has(item.id) || queuedIds.has(item.id) || batchIds.has(item.id)) {
+            continue
+          }
+          batchIds.add(item.id)
           fresh.push(item)
         }
 
         if (fresh.length > 0) {
+          // Mutate refs outside React's state updater to stay safe under StrictMode double-invocations
           const cap = maxVisibleRef.current
-          setToasts(prev => {
-            const next = [...fresh, ...prev].slice(0, cap)
-            toastsRef.current = next
-            return next
-          })
+          const next = [...fresh, ...toastsRef.current].slice(0, cap)
+          const displayedIds = new Set(next.map(item => item.id))
+
+          for (const item of fresh) {
+            if (displayedIds.has(item.id)) {
+              seenIdsRef.current.add(item.id)
+            } else {
+              pendingQueueRef.current.push(item)
+            }
+          }
+
+          toastsRef.current = next
+          setToasts(next)
         }
       } catch {
         // Stay silent and resilient on transient errors; retry on the next interval.
@@ -210,11 +247,10 @@ export function useNotificationPolling({
     async (notificationId, { manual = false } = {}) => {
       if (!checkSessionActive()) return
       const dismissedToast = toastsRef.current.find(item => item.id === notificationId) || null
-      setToasts(prev => {
-        const next = prev.filter(item => item.id !== notificationId)
-        toastsRef.current = next
-        return next
-      })
+      const remaining = toastsRef.current.filter(item => item.id !== notificationId)
+      const next = fillFromPendingQueue(remaining)
+      toastsRef.current = next
+      setToasts(next)
       if (manual && userId) {
         await markNotificationRead(dismissedToast || notificationId, {
           accessToken,
@@ -222,18 +258,17 @@ export function useNotificationPolling({
         })
       }
     },
-    [accessToken, userId, checkSessionActive],
+    [accessToken, userId, checkSessionActive, fillFromPendingQueue],
   )
 
   const handleSelectToast = useCallback(
     async toast => {
       if (!toast || !checkSessionActive()) return false
       const callGeneration = generationRef.current
-      setToasts(prev => {
-        const next = prev.filter(item => item.id !== toast.id)
-        toastsRef.current = next
-        return next
-      })
+      const remaining = toastsRef.current.filter(item => item.id !== toast.id)
+      const next = fillFromPendingQueue(remaining)
+      toastsRef.current = next
+      setToasts(next)
       if (userId) {
         await markNotificationRead(toast, {
           accessToken,
@@ -247,7 +282,7 @@ export function useNotificationPolling({
       }
       return false
     },
-    [accessToken, userId, checkSessionActive],
+    [accessToken, userId, checkSessionActive, fillFromPendingQueue],
   )
 
   const pushNotification = useCallback(
@@ -255,13 +290,15 @@ export function useNotificationPolling({
       if (!notification || notification.id === null || notification.id === undefined) return
       if (!checkSessionActive()) return
       if (seenIdsRef.current.has(notification.id)) return
+      // Remove from pending queue if it was waiting there so it is not promoted twice
+      pendingQueueRef.current = pendingQueueRef.current.filter(
+        item => item.id !== notification.id,
+      )
       seenIdsRef.current.add(notification.id)
       const cap = maxVisibleRef.current
-      setToasts(prev => {
-        const next = [notification, ...prev].slice(0, cap)
-        toastsRef.current = next
-        return next
-      })
+      const next = [notification, ...toastsRef.current].slice(0, cap)
+      toastsRef.current = next
+      setToasts(next)
     },
     [checkSessionActive],
   )

@@ -474,4 +474,101 @@ describe('useNotificationPolling', () => {
 
     expect(onNavigate).not.toHaveBeenCalled()
   })
+
+  it('queues overflow notifications beyond 4, displays the 5th once when slots free up, and never duplicates dismissed items', async () => {
+    const fiveUnread = [
+      makeNotification(1),
+      makeNotification(2),
+      makeNotification(3),
+      makeNotification(4),
+      makeNotification(5),
+    ]
+
+    fetchUnreadNotifications
+      .mockResolvedValueOnce({ notifications: fiveUnread, sessionExpired: false })
+      .mockResolvedValueOnce({ notifications: fiveUnread, sessionExpired: false })
+      .mockResolvedValueOnce({ notifications: fiveUnread, sessionExpired: false })
+
+    const { result } = renderHook(() =>
+      useNotificationPolling({
+        accessToken: 'jwt-token',
+        userId: 'student-1',
+        intervalMs: 10000,
+      }),
+    )
+
+    await flushMicrotasks()
+    expect(result.current.toasts.map(t => t.id)).toEqual([1, 2, 3, 4])
+
+    // Dismiss all four initial toasts without marking them read
+    for (const id of [1, 2, 3, 4]) {
+      await act(async () => {
+        await result.current.handleDismissToast(id, { manual: false })
+      })
+    }
+    expect(markNotificationRead).not.toHaveBeenCalled()
+
+    // Notification 5 promoted into freed slot; 1..4 are not redisplayed
+    expect(result.current.toasts.map(t => t.id)).toEqual([5])
+
+    // Second poll via window focus returns the same 5 unread items -> 5 stays once, 1..4 stay dismissed
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await flushMicrotasks()
+    expect(fetchUnreadNotifications).toHaveBeenCalledTimes(2)
+    expect(result.current.toasts.map(t => t.id)).toEqual([5])
+
+    // Dismiss 5 and poll again -> nothing reappears
+    await act(async () => {
+      await result.current.handleDismissToast(5, { manual: false })
+    })
+    expect(result.current.toasts).toEqual([])
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await flushMicrotasks()
+    expect(result.current.toasts).toEqual([])
+  })
+
+  it('clears queued overflow notifications on logout and account change', async () => {
+    const userAFive = [
+      makeNotification(1, { title: 'User A #1' }),
+      makeNotification(2, { title: 'User A #2' }),
+      makeNotification(3, { title: 'User A #3' }),
+      makeNotification(4, { title: 'User A #4' }),
+      makeNotification(5, { title: 'User A #5' }),
+    ]
+
+    fetchUnreadNotifications
+      .mockResolvedValueOnce({ notifications: userAFive, sessionExpired: false })
+      .mockResolvedValueOnce({
+        notifications: [makeNotification(10, { title: 'User B #10' })],
+        sessionExpired: false,
+      })
+
+    const { result, rerender } = renderHook(
+      ({ userId, accessToken }) =>
+        useNotificationPolling({ accessToken, userId, intervalMs: 10000 }),
+      { initialProps: { userId: 'student-a', accessToken: 'token-a' } },
+    )
+
+    await flushMicrotasks()
+    expect(result.current.toasts.map(t => t.id)).toEqual([1, 2, 3, 4])
+
+    // Logout clears visible and queued (#5) items
+    rerender({ userId: null, accessToken: null })
+    expect(result.current.toasts).toEqual([])
+
+    // Switch to User B and dismiss their toast -> User A's queued #5 must never appear
+    rerender({ userId: 'student-b', accessToken: 'token-b' })
+    await flushMicrotasks()
+    expect(result.current.toasts.map(t => t.id)).toEqual([10])
+
+    await act(async () => {
+      await result.current.handleDismissToast(10, { manual: false })
+    })
+    expect(result.current.toasts).toEqual([])
+  })
 })
