@@ -9,6 +9,7 @@ import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
 import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
+import CourseMaterialsList from './features/courses/course-materials/CourseMaterialsList.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
@@ -247,6 +248,7 @@ export default function App() {
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
+      {session?.user.role === 'student' && <button onClick={() => navigate('course-materials')}>הורדת חומרי קורס</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
       {session?.user.role === 'admin' && <>
@@ -295,6 +297,8 @@ export default function App() {
       <main><CourseAssignmentsSection session={session} /></main> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
       <main><AssignmentDashboard token={session.access_token} /></main> :
+      screen === 'course-materials' && session?.user.role === 'student' ?
+      <main><CourseMaterialsList accessToken={session.access_token} /></main> :
       screen === 'notifications-settings' && session ?
       <main><NotificationSettingsPage session={session} /></main> :
       screen === 'approved-feedback' && session ?
