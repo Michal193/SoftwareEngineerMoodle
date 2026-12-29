@@ -52,10 +52,23 @@ function writeDemoNotifications(userId, items) {
   }
 }
 
-export async function isInAppEnabledForType(notificationType, userId) {
-  if (typeof userId !== 'string' || !userId.trim()) return false
+export async function isInAppEnabledForType(notificationType, userIdOrOptions, options = {}) {
+  const isObj = Boolean(userIdOrOptions && typeof userIdOrOptions === 'object')
+  const rawUserId = isObj ? userIdOrOptions.userId : userIdOrOptions
+  const rawToken = isObj ? userIdOrOptions.accessToken : options?.accessToken
+  const signal = isObj ? userIdOrOptions.signal : options?.signal
+
+  const safeUserId = typeof rawUserId === 'string' && rawUserId.trim() ? rawUserId.trim() : null
+  if (!safeUserId) return false
+
+  const safeToken = typeof rawToken === 'string' && rawToken.trim() ? rawToken.trim() : null
+  if (!safeToken) return true
+
   try {
-    const { preferences } = await fetchNotificationPreferences(userId)
+    const { preferences } = await fetchNotificationPreferences({
+      accessToken: safeToken,
+      signal,
+    })
     const pref = preferences.find(item => item.notification_type === notificationType)
     if (!pref) return true
     return Boolean(pref.in_app_enabled) && pref.frequency !== 'none'
@@ -167,7 +180,12 @@ export async function markNotificationRead(
 
 // TODO: temporary local UI demo helper until backend-courses triggers
 // POST /api/analytics/notifications/grades internally (using X-Internal-Service-Key).
-export async function triggerSampleGradeNotification({ userId, ...overrides } = {}) {
+export async function triggerSampleGradeNotification({
+  userId,
+  accessToken,
+  signal,
+  ...overrides
+} = {}) {
   const safeUserId =
     (typeof userId === 'string' && userId.trim()) ||
     (typeof overrides.user_id === 'string' && overrides.user_id.trim()) ||
@@ -182,7 +200,11 @@ export async function triggerSampleGradeNotification({ userId, ...overrides } = 
     }
   }
 
-  const allowed = await isInAppEnabledForType('grades', safeUserId)
+  const allowed = await isInAppEnabledForType('grades', {
+    userId: safeUserId,
+    accessToken,
+    signal,
+  })
   if (!allowed) {
     return {
       created: false,
