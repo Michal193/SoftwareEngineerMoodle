@@ -14,6 +14,7 @@ from app.data import supabase_client
 from app.data.activity_repo import ActivityLogPersistenceError
 from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
+from app.models.assignment_reminder import AssignmentReminderRunSummary
 from app.models.course_analytics import CourseAnalytics
 from app.models.notification_preference import (
     NotificationPreferencesPatchRequest,
@@ -24,6 +25,7 @@ from app.models.task import Task, TaskCreate, TaskStatus
 from app.services import (
     activity_service,
     analytics_service,
+    assignment_reminder_service,
     course_access_service,
     notification_preferences_service,
     notifications_service,
@@ -695,3 +697,27 @@ def patch_notification_preferences(
             access_token=token,
         )
     )
+
+
+@router.post(
+    "/reminders/assignments/run",
+    response_model=AssignmentReminderRunSummary,
+    description=(
+        "Internal service-to-service endpoint to trigger a 24-hour assignment deadline "
+        "reminder run immediately. Requires a valid X-Internal-Service-Key header; "
+        "returns aggregate counts only (zero PII or other users' data)."
+    ),
+)
+async def trigger_assignment_deadline_reminders(
+    dry_run: bool = Query(default=False),
+    _: None = Depends(require_internal_service_key),
+):
+    try:
+        return await assignment_reminder_service.run_assignment_deadline_reminders(
+            dry_run=dry_run,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("Manual assignment deadline reminder trigger failed")
+        raise HTTPException(status_code=500, detail="Internal server error")
