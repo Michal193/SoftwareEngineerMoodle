@@ -3,6 +3,7 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 from app.services.admin_service import AdminForbidden, AdminUnavailable
+from app.services.user_import import CsvFileError
 
 
 @contextmanager
@@ -17,7 +18,7 @@ def admin_connection():
         with psycopg.connect(dsn, sslmode='require', connect_timeout=5, row_factory=dict_row,
                              options='-c statement_timeout=10000 -c lock_timeout=5000') as connection:
             yield connection
-    except AdminForbidden:
+    except (AdminForbidden, CsvFileError):
         raise
     except Exception:
         raise AdminUnavailable() from None
