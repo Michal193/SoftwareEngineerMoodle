@@ -40,6 +40,8 @@ class ActivityLog(BaseModel):
 class MaterialEngagementMetric(BaseModel):
     material_id: str
     material_title: Optional[str] = None
+    material_type: Optional[str] = None
+    last_activity_at: Optional[datetime] = None
     unique_viewers: int
     total_views: int
     average_dwell_seconds: float

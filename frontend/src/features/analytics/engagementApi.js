@@ -8,10 +8,27 @@ async function responseBody(response) {
   }
 }
 
-export async function getCourseEngagement(courseId, { token = '', signal } = {}) {
+function dateBound(value, endOfDay = false) {
+  if (!value) return ''
+  const time = endOfDay ? '23:59:59.999' : '00:00:00.000'
+  return new Date(`${value}T${time}Z`).toISOString()
+}
+
+export async function getCourseEngagement(
+  courseId,
+  { token = '', signal, filters = {} } = {},
+) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {}
+  const query = new URLSearchParams()
+  if (filters.dateFrom) query.set('date_from', dateBound(filters.dateFrom))
+  if (filters.dateTo) query.set('date_to', dateBound(filters.dateTo, true))
+  if (filters.materialType) query.set('material_type', filters.materialType.trim())
+  if (filters.studentId) query.set('student_id', filters.studentId.trim())
+  query.set('sort_by', filters.sortBy || 'material')
+  query.set('sort_order', filters.sortOrder || 'asc')
+
   const response = await fetch(
-    `${SERVICES.analytics}/api/analytics/courses/${encodeURIComponent(courseId)}/engagement`,
+    `${SERVICES.analytics}/api/analytics/courses/${encodeURIComponent(courseId)}/engagement?${query}`,
     { headers, signal },
   )
   const body = await responseBody(response)

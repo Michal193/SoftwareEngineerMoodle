@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from urllib.parse import quote
 from typing import Any, Optional
 
@@ -16,6 +17,11 @@ def list_course_activity(
     course_id: str,
     user_token: Optional[str] = None,
     page_size: int = ACTIVITY_PAGE_SIZE,
+    *,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    material_type: Optional[str] = None,
+    student_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     if (
         isinstance(page_size, bool)
@@ -25,6 +31,25 @@ def list_course_activity(
         raise ValueError("page_size must be greater than zero")
 
     encoded_course_id = quote(course_id, safe="")
+    filters = [f"course_id=eq.{encoded_course_id}"]
+    if date_from is not None:
+        start = date_from
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        filters.append(f"created_at=gte.{quote(start.isoformat(), safe='')}")
+    if date_to is not None:
+        end = date_to
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
+        filters.append(f"created_at=lte.{quote(end.isoformat(), safe='')}")
+    if material_type is not None:
+        filters.append(
+            "metadata->>material_type=eq."
+            f"{quote(material_type, safe='')}"
+        )
+    if student_id is not None:
+        filters.append(f"student_id=eq.{quote(student_id, safe='')}")
+
     all_rows: list[dict[str, Any]] = []
     offset = 0
 
@@ -32,8 +57,8 @@ def list_course_activity(
         rows = supabase_client.select(
             ACTIVITY_LOGS_TABLE,
             query=(
-                "select=id,student_id,material_id,activity_type,metadata"
-                f"&course_id=eq.{encoded_course_id}"
+                "select=id,student_id,material_id,activity_type,metadata,created_at"
+                f"&{'&'.join(filters)}"
                 f"&order=id.asc&limit={page_size}&offset={offset}"
             ),
             user_token=user_token,
