@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { getAssignments } from './assignmentsApi.js'
 import { ROLE_NAMES, STAFF } from './courseRoles.js'
+import AssignmentGuidelines from './AssignmentGuidelines.jsx'
 import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
+import SubmitAssignmentForm from './SubmitAssignmentForm.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -117,6 +119,16 @@ function AssignmentsContent({ session }) {
                     <p>{assignment.instructions}</p>
                     <p>מועד הגשה: {formatDueDate(assignment.due_date)}</p>
                     {assignment.topic_id && <p>מזהה נושא: {assignment.topic_id}</p>}
+                    {assignment.guidelines_file_name && (
+                      <AssignmentGuidelines assignment={assignment} accessToken={accessToken} />
+                    )}
+                    {course.role === 'student' && (
+                      <SubmitAssignmentForm
+                        courseId={courseId}
+                        assignment={assignment}
+                        accessToken={accessToken}
+                      />
+                    )}
                   </article>
                 </li>
               ))}

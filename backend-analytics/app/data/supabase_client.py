@@ -98,6 +98,59 @@ def insert(table: str, row: dict, user_token: Optional[str] = None) -> list:
     return r.json()
 
 
+def upsert(
+    table: str,
+    rows: list[dict] | dict,
+    *,
+    on_conflict: str,
+    user_token: Optional[str] = None,
+    access_token: Optional[str] = None,
+) -> list:
+    """Idempotently insert or update rows via PostgREST merge-duplicates upsert."""
+    if isinstance(rows, list) and not rows:
+        return []
+    token = access_token or user_token
+    if token:
+        url, key = _config()
+        headers = _headers(key, user_token=token)
+    else:
+        url, key = _service_config()
+        headers = _headers(key)
+    headers["Prefer"] = "resolution=merge-duplicates,return=representation"
+    endpoint = f"{url}/rest/v1/{table}?on_conflict={on_conflict}"
+    r = httpx.post(endpoint, json=rows, headers=headers, timeout=10)
+    r.raise_for_status()
+    return r.json()
+
+
+def bulk_insert(
+    table: str,
+    rows: list[dict],
+    *,
+    ignore_duplicates: bool = False,
+    on_conflict: Optional[str] = None,
+    user_token: Optional[str] = None,
+    timeout: float = 15,
+) -> list:
+    """Insert multiple rows in a single PostgREST request (supports idempotent upsert)."""
+    if not rows:
+        return []
+    if user_token:
+        url, key = _config()
+        headers = _headers(key, user_token=user_token)
+    else:
+        url, key = _service_config()
+        headers = _headers(key)
+    if ignore_duplicates:
+        headers["Prefer"] = "resolution=ignore-duplicates,return=representation"
+    endpoint = f"{url}/rest/v1/{table}"
+    if on_conflict:
+        endpoint = f"{endpoint}?on_conflict={on_conflict}"
+    r = httpx.post(endpoint, json=rows, headers=headers, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
 def update(
     table: str,
     query: str,
@@ -129,14 +182,24 @@ def delete(table: str, query: str, user_token: Optional[str] = None) -> list:
     return r.json()
 
 
-def rpc(fn_name: str, params: Optional[dict] = None, user_token: Optional[str] = None):
+def rpc(
+    fn_name: str,
+    params: Optional[dict] = None,
+    user_token: Optional[str] = None,
+    timeout: float = 10,
+):
     """Call a Postgres/Supabase RPC function via /rest/v1/rpc/<fn_name>."""
-    url, key = _config()
+    if user_token:
+        url, key = _config()
+        headers = _headers(key, user_token=user_token)
+    else:
+        url, key = _service_config()
+        headers = _headers(key)
     r = httpx.post(
         f"{url}/rest/v1/rpc/{fn_name}",
         json=params or {},
-        headers=_headers(key, user_token=user_token),
-        timeout=10,
+        headers=headers,
+        timeout=timeout,
     )
     r.raise_for_status()
     return r.json()

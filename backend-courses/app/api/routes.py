@@ -11,14 +11,20 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, field_validator
 
-from app.data.supabase_client import SupabaseNotConfigured, SupabaseResponseError
+from app.data.supabase_client import (
+    SupabaseDependencyUnavailable,
+    SupabaseNotConfigured,
+    SupabaseResponseError,
+)
 from app.services import authorization_service, courses_service
 
 router = APIRouter()
 
 MAX_FILE_SIZE = 25 * 1024 * 1024
+MAX_SUBMISSION_SIZE = 5 * 1024 * 1024  # the largest file that backend-ai can review
 UPLOAD_READ_SIZE = 1024 * 1024
 ALLOWED_CONTENT_TYPES = {
     ".pdf": {"application/pdf"},
@@ -80,6 +86,34 @@ class MaterialDownloadResponse(BaseModel):
     expires_in: int
 
 
+class SubmissionResponse(BaseModel):
+    id: str
+    assignment_id: str
+    course_id: str
+    student_id: str
+    student_name: str
+    file_name: str | None
+    submitted_at: datetime
+    file_url: str | None
+
+
+class SubmissionDownloadResponse(BaseModel):
+    download_url: str
+    file_name: str
+    expires_in: int
+
+
+class SubmissionReceipt(BaseModel):
+    submission_id: str
+    course_id: str
+    assignment_id: str
+    file_name: str
+    file_size_bytes: int
+    content_type: str
+    submitted_at: datetime
+    status: str
+
+
 class AssignmentCreateRequest(BaseModel):
     title: str
     instructions: str
@@ -104,6 +138,43 @@ class AssignmentResponse(BaseModel):
     due_date: datetime
     created_by: str | None
     created_at: datetime
+    guidelines_file_name: str | None = None
+    guidelines_content_type: str | None = None
+    guidelines_file_size_bytes: int | None = None
+
+
+class AssignmentGuidelinesDownloadResponse(BaseModel):
+    download_url: str
+    file_name: str
+    expires_in: int
+
+
+async def _read_validated_upload(file: UploadFile, max_size: int, limit_text: str) -> tuple[str, str, bytes]:
+    file_name = (file.filename or "").strip()
+    if not file_name or file_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="A file with a name is required")
+    extension = "." + file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+    expected_types = ALLOWED_CONTENT_TYPES.get(extension)
+    if expected_types is None:
+        raise HTTPException(status_code=400, detail="This file type is not allowed")
+    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type not in expected_types:
+        raise HTTPException(
+            status_code=400,
+            detail="The file extension does not match its content type",
+        )
+
+    content = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_READ_SIZE)
+        if not chunk:
+            break
+        content.extend(chunk)
+        if len(content) > max_size:
+            raise HTTPException(status_code=413, detail=f"The file exceeds the {limit_text} limit")
+    if not content:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    return file_name, content_type, bytes(content)
 
 
 def get_current_student(
@@ -154,6 +225,23 @@ def get_current_user(
         raise HTTPException(status_code=503, detail="Authentication is not configured")
 
 
+def get_current_submission_reader(
+    authorization: str | None = Header(default=None),
+) -> authorization_service.LecturerPrincipal | authorization_service.StudentPrincipal:
+    try:
+        return authorization_service.authenticate_submission_reader(authorization)
+    except authorization_service.LecturerAuthenticationRequired:
+        raise HTTPException(
+            status_code=401,
+            detail="User authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except authorization_service.LecturerNotAuthorized:
+        raise HTTPException(status_code=403, detail="User is not authorized to access submissions")
+    except authorization_service.AuthenticationProviderUnavailable:
+        raise HTTPException(status_code=503, detail="User authentication is not configured")
+
+
 def _download_material(
     course_id: str,
     material_id: str,
@@ -194,6 +282,86 @@ def _create_assignment(
         raise HTTPException(status_code=422, detail=str(exc))
     except courses_service.TopicNotFound:
         raise HTTPException(status_code=404, detail=TOPIC_NOT_FOUND_DETAIL)
+    except SupabaseNotConfigured:
+        raise HTTPException(status_code=503, detail="Supabase is not configured")
+    except SupabaseResponseError:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response")
+    except httpx.HTTPStatusError:
+        raise HTTPException(status_code=502, detail="Supabase request failed")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase")
+
+
+def _get_assignment_submissions(
+    course_id: str,
+    assignment_id: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> list[dict]:
+    try:
+        return courses_service.get_assignment_submissions(
+            course_id,
+            assignment_id,
+            lecturer,
+        )
+    except courses_service.InvalidSubmissionQuery as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except authorization_service.LecturerNotAuthorized as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course access verification is not configured") from exc
+    except courses_service.InvalidSubmissionStoragePath as exc:
+        raise HTTPException(status_code=502, detail="Submission has an invalid storage path") from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured") from exc
+    except SupabaseResponseError as exc:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+
+
+def _download_submission(
+    submission_id: str,
+    reader: authorization_service.LecturerPrincipal | authorization_service.StudentPrincipal,
+) -> dict:
+    try:
+        return courses_service.create_submission_download(submission_id, reader)
+    except courses_service.InvalidSubmissionQuery as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except courses_service.SubmissionNotFound as exc:
+        raise HTTPException(status_code=404, detail="Submission not found") from exc
+    except authorization_service.LecturerNotAuthorized as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course access verification is not configured") from exc
+    except courses_service.StudentNotEnrolled as exc:
+        raise HTTPException(status_code=403, detail="Student is not enrolled in this course") from exc
+    except courses_service.InvalidSubmissionStoragePath as exc:
+        raise HTTPException(status_code=502, detail="Submission has an invalid storage path") from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured") from exc
+    except SupabaseResponseError as exc:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+
+
+def _read_assignment(action, *args):
+    try:
+        return action(*args)
+    except courses_service.NotCourseMember:
+        raise HTTPException(status_code=403, detail="User is not a member of this course")
+    except courses_service.AssignmentNotFound:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    except courses_service.AssignmentGuidelinesNotFound:
+        raise HTTPException(status_code=404, detail="Assignment has no guidelines file")
+    except courses_service.InvalidAssignmentGuidelinesPath:
+        raise HTTPException(status_code=400, detail="Assignment guidelines have an invalid storage path")
+    except authorization_service.EnrollmentAuthorizationUnavailable:
+        raise HTTPException(status_code=503, detail="Course access verification is not configured")
     except SupabaseNotConfigured:
         raise HTTPException(status_code=503, detail="Supabase is not configured")
     except SupabaseResponseError:
@@ -254,30 +422,7 @@ async def upload_material(
     if not title.strip():
         raise HTTPException(status_code=400, detail="Material title is required")
 
-    file_name = (file.filename or "").strip()
-    if not file_name or file_name in {".", ".."}:
-        raise HTTPException(status_code=400, detail="A file with a name is required")
-    extension = "." + file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
-    expected_types = ALLOWED_CONTENT_TYPES.get(extension)
-    if expected_types is None:
-        raise HTTPException(status_code=400, detail="This file type is not allowed")
-    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
-    if content_type not in expected_types:
-        raise HTTPException(
-            status_code=400,
-            detail="The file extension does not match its content type",
-        )
-
-    content = bytearray()
-    while True:
-        chunk = await file.read(UPLOAD_READ_SIZE)
-        if not chunk:
-            break
-        content.extend(chunk)
-        if len(content) > MAX_FILE_SIZE:
-            raise HTTPException(status_code=413, detail="The file exceeds the 25 MiB limit")
-    if not content:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    file_name, content_type, content = await _read_validated_upload(file, MAX_FILE_SIZE, "25 MiB")
 
     try:
         return courses_service.upload_material(
@@ -286,7 +431,7 @@ async def upload_material(
             topic_id=topic_id,
             file_name=file_name,
             content_type=content_type,
-            content=bytes(content),
+            content=content,
             lecturer=lecturer,
         )
     except authorization_service.LecturerNotAuthorized as exc:
@@ -471,6 +616,96 @@ def create_assignment(
     return _create_assignment(course_id, assignment, lecturer)
 
 
+@router.post(
+    "/{course_id}/assignments/{assignment_id}/submissions",
+    response_model=SubmissionReceipt,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit an assignment",
+)
+async def submit_assignment(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal = Depends(get_current_student),
+    file: UploadFile = File(...),
+):
+    if not course_id.strip() or not assignment_id.strip():
+        raise HTTPException(status_code=400, detail="Course and assignment IDs are required")
+    file_name, content_type, content = await _read_validated_upload(file, MAX_SUBMISSION_SIZE, "5 MiB")
+
+    try:
+        # The service waits for Supabase, so it runs in a thread and other requests are not blocked.
+        return await run_in_threadpool(
+            courses_service.submit_assignment,
+            course_id=course_id,
+            assignment_id=assignment_id,
+            student=student,
+            file_name=file_name,
+            content_type=content_type,
+            content=content,
+        )
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course enrollment verification is not configured",
+        ) from exc
+    except courses_service.StudentNotEnrolled as exc:
+        raise HTTPException(status_code=403, detail="Student is not enrolled in this course") from exc
+    except courses_service.AssignmentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Assignment not found in this course") from exc
+    except courses_service.AssignmentSubmissionAlreadyExists as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="You have already submitted this assignment",
+        ) from exc
+    except courses_service.AssignmentDeadlinePassed as exc:
+        raise HTTPException(status_code=410, detail="The assignment due date has passed") from exc
+    except courses_service.InvalidSubmissionPath as exc:
+        raise HTTPException(status_code=400, detail="Course or assignment ID is not a valid path segment") from exc
+    except SupabaseDependencyUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Assignment service is not available") from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Submission storage or database is not configured") from exc
+    except SupabaseResponseError as exc:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Failed to store the assignment submission") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{course_id}/assignments/{assignment_id}/submissions/me",
+    response_model=SubmissionReceipt,
+    summary="Get my assignment submission receipt",
+)
+def get_my_assignment_submission(
+    course_id: str,
+    assignment_id: str,
+    student: authorization_service.StudentPrincipal = Depends(get_current_student),
+):
+    try:
+        return courses_service.get_my_submission(course_id, assignment_id, student)
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course enrollment verification is not configured",
+        ) from exc
+    except courses_service.StudentNotEnrolled as exc:
+        raise HTTPException(status_code=403, detail="Student is not enrolled in this course") from exc
+    except courses_service.AssignmentNotFound as exc:
+        raise HTTPException(status_code=404, detail="Assignment not found in this course") from exc
+    except courses_service.SubmissionNotFound as exc:
+        raise HTTPException(status_code=404, detail="Submission not found") from exc
+    except SupabaseDependencyUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Assignment service is not available") from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Submission database is not configured") from exc
+    except SupabaseResponseError as exc:
+        raise HTTPException(status_code=502, detail="Supabase returned an invalid response") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Failed to fetch the assignment submission") from exc
+
+
 @router.get(
     "/{course_id}/assignments",
     response_model=list[AssignmentResponse],
@@ -498,6 +733,60 @@ def list_assignments(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (SupabaseResponseError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=502, detail="Failed to fetch assignments from Supabase") from exc
+
+
+@router.get(
+    "/{course_id}/assignments/{assignment_id}/submissions",
+    response_model=list[SubmissionResponse],
+)
+def get_assignment_submissions(
+    course_id: str,
+    assignment_id: str,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+):
+    return _get_assignment_submissions(course_id, assignment_id, lecturer)
+
+
+@router.get(
+    "/submissions/{submission_id}/download",
+    response_model=SubmissionDownloadResponse,
+)
+def download_submission(
+    submission_id: str,
+    reader: authorization_service.LecturerPrincipal | authorization_service.StudentPrincipal = Depends(
+        get_current_submission_reader
+    ),
+):
+    return _download_submission(submission_id, reader)
+
+
+@router.get(
+    "/{course_id}/assignments/{assignment_id}",
+    response_model=AssignmentResponse,
+)
+def get_assignment(
+    course_id: str,
+    assignment_id: str,
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
+    return _read_assignment(courses_service.get_assignment, course_id, assignment_id, user)
+
+
+@router.get(
+    "/{course_id}/assignments/{assignment_id}/guidelines/download",
+    response_model=AssignmentGuidelinesDownloadResponse,
+)
+def download_assignment_guidelines(
+    course_id: str,
+    assignment_id: str,
+    user: authorization_service.UserPrincipal = Depends(get_current_user),
+):
+    return _read_assignment(
+        courses_service.create_assignment_guidelines_download,
+        course_id,
+        assignment_id,
+        user,
+    )
 
 
 @router.get(
