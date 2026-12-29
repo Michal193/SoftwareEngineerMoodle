@@ -98,6 +98,31 @@ def insert(table: str, row: dict, user_token: Optional[str] = None) -> list:
     return r.json()
 
 
+def upsert(
+    table: str,
+    rows: list[dict] | dict,
+    *,
+    on_conflict: str,
+    user_token: Optional[str] = None,
+    access_token: Optional[str] = None,
+) -> list:
+    """Idempotently insert or update rows via PostgREST merge-duplicates upsert."""
+    if isinstance(rows, list) and not rows:
+        return []
+    token = access_token or user_token
+    if token:
+        url, key = _config()
+        headers = _headers(key, user_token=token)
+    else:
+        url, key = _service_config()
+        headers = _headers(key)
+    headers["Prefer"] = "resolution=merge-duplicates,return=representation"
+    endpoint = f"{url}/rest/v1/{table}?on_conflict={on_conflict}"
+    r = httpx.post(endpoint, json=rows, headers=headers, timeout=10)
+    r.raise_for_status()
+    return r.json()
+
+
 def update(
     table: str,
     query: str,
