@@ -61,7 +61,8 @@ def rollout_requested():
 
 def create_two_factor_service():
     # Two independent switches: application config AND database rollout marker.
-    if not rollout_requested():
+    # An enrolled account must be able to complete its next login.
+    if not rollout_requested() or not hasattr(TwoFactorService, 'verify_login'):
         raise AuthenticationUnavailable()
     try:
         with login_connection() as connection:
