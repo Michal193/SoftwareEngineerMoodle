@@ -47,8 +47,23 @@ def backup_database_url():
 
 
 def dump_database(path, runner=subprocess.run):
+    from psycopg.conninfo import conninfo_to_dict
+
+    config = conninfo_to_dict(backup_database_url())
     env = os.environ.copy()
-    env['PGDATABASE'] = backup_database_url()
+
+    for field, variable in {
+        'host': 'PGHOST',
+        'port': 'PGPORT',
+        'user': 'PGUSER',
+        'password': 'PGPASSWORD',
+        'dbname': 'PGDATABASE',
+        'sslmode': 'PGSSLMODE',
+        'connect_timeout': 'PGCONNECT_TIMEOUT',
+    }.items():
+        env.pop(variable, None)
+        if field in config:
+            env[variable] = config[field]
     try:
         result = runner(['pg_dump', '--format=custom', '--no-owner', '--no-privileges',
                          '--schema=public', '--schema=auth', '--schema=app_private', '--schema=storage',
@@ -232,7 +247,17 @@ def backup_uploader(transport):
 
 
 def run_full_backup(dump=dump_database, *, transport=None):
-    storage_export = storage_export_path()
+    automatic_storage = (
+        os.getenv('BACKUP_STORAGE_AUTO_EXPORT') == 'true'
+    )
+
+    storage_export = (
+        None if automatic_storage else storage_export_path()
+    )
+
+    if automatic_storage and os.getenv('BACKUP_STORAGE_EXPORT_DIR'):
+        raise BackupUnavailable('Conflicting Storage export settings')
+
     created_at = datetime.now(timezone.utc)
     stamp = created_at.strftime('%Y-%m-%dT%H-%M-%S.%fZ')
     prefix = f'moodle/{stamp}-{uuid4().hex}'
@@ -251,8 +276,19 @@ def run_full_backup(dump=dump_database, *, transport=None):
                 'schemas': ['public', 'auth', 'app_private', 'storage'],
             }
             storage_archive = Path(folder) / 'storage.zip'
+
+            if automatic_storage:
+                from app.data.storage_backup import download_storage_export
+
+                storage_export = Path(folder) / 'storage-export'
+                expected_files = download_storage_export(storage_export)
+
             if storage_export is not None:
                 files = archive_storage_export(storage_export, storage_archive)
+
+                if automatic_storage and files != expected_files:
+                    raise BackupUnavailable('Storage file count mismatch')
+
                 manifest['storage_export'] = {
                     'key': prefix + '/storage.zip',
                     'sha256': sha256_file(storage_archive),

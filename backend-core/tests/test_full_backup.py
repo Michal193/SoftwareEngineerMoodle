@@ -107,7 +107,10 @@ def test_dump_enforces_source_and_tls_without_secret_in_argv(configured,tmp_path
     path=tmp_path/'archive.dump'
     def run(argv,**kwargs):
         assert 'synthetic' not in ' '.join(argv)
-        assert 'sslmode=require' in kwargs['env']['PGDATABASE']
+        assert kwargs['env']['PGDATABASE'] == 'postgres'
+        assert kwargs['env']['PGSSLMODE'] == 'require'
+        assert kwargs['env']['PGCONNECT_TIMEOUT'] == '10'
+        assert kwargs['env']['PGPASSWORD'] == 'synthetic'
         assert '--schema=auth' in argv
         assert '--schema=app_private' in argv
         path.write_bytes(b'PGDMP')
