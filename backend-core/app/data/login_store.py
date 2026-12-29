@@ -2,7 +2,7 @@
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from app.services.auth_service import AuthenticationUnavailable, InvalidCredentials
+from app.services.auth_service import AccountInactive, AuthenticationUnavailable, InvalidCredentials
 from app.services.login_attempts import LoginState
 
 LOGIN_DATABASE_SECRET = Path('/run/secrets/login_database_url')
@@ -25,7 +25,7 @@ def login_connection():
         with psycopg.connect(dsn, sslmode='require', connect_timeout=5,
                              row_factory=dict_row, options='-c lock_timeout=7000 -c statement_timeout=10000') as connection:
             yield connection
-    except (InvalidCredentials, AuthenticationUnavailable):
+    except (AccountInactive, InvalidCredentials, AuthenticationUnavailable):
         raise
     except Exception:
         raise AuthenticationUnavailable() from None
