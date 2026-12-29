@@ -69,6 +69,11 @@ Set `SUPABASE_STORAGE_USER_EMAIL` and `SUPABASE_STORAGE_USER_PASSWORD` in the
 courses service's local `.env` file. Docker Compose loads those credentials only
 for `backend-courses`; do not put them in the shared root `.env`. The service
 returns HTTP `503` if the uploader credentials or required claim are missing.
+To let students submit (US #58), also run `202612200002_team1_submissions.sql`
+after the two US #60 migrations. It adds the receipt columns to the same
+`submissions` table and the function that saves a submission. Files go to the
+private `submissions` bucket as `<course_id>/<assignment_id>/<student_id>/<file>`,
+through the same server-only uploader identity.
 
 ## Run with Docker
 
@@ -296,6 +301,15 @@ object is removed.
 authenticated student enrolled in the course and returns a short-lived signed
 URL. The material lookup is scoped to the requested course.
 
+### View one assignment and its guidelines file
+
+`GET /api/courses/{course_id}/assignments/{assignment_id}` returns one assignment, and
+`GET /api/courses/{course_id}/assignments/{assignment_id}/guidelines/download` returns a
+five-minute signed URL for its guidelines file. Both are open to every member of the course.
+Without a file the download answers `404`. These routes need
+`supabase/202612290001_team1_assignment_guidelines.sql` (run it after migration 5). There is no
+way to attach a file from the app yet.
+
 ### List assignment submissions
 
 `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions` requires
@@ -320,6 +334,23 @@ The response follows the AI service contract:
 
 The URL is freshly signed for five minutes. The API does not trigger AI
 processing; the AI service consumes the download endpoint separately.
+
+### Submit an assignment
+
+`POST /api/courses/{course_id}/assignments/{assignment_id}/submissions` accepts
+multipart form data with a `file` and requires an authenticated student enrolled
+in the course. The assignment must exist in the requested course. Accepted
+document/text types and uploads up to 5 MiB (the limit of the AI review) follow the material-upload
+validation rules. A successful response contains the submission ID, course and
+assignment IDs, filename, size, content type, submission timestamp, and status.
+After the due date the answer is `410`. The service checks it before the upload, and the database checks it again when it saves.
+If the database refuses the submission, the uploaded file is removed. If its answer is lost (for example a timeout), the
+service looks for the saved submission and returns its receipt; otherwise it answers `502` and keeps the file, because
+the submission may still be saved.
+
+`GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me` returns
+the current student's latest receipt for that assignment. Both the endpoint
+query and submissions-table RLS scope results to the authenticated student.
 
 ### Assign a topic to a material
 

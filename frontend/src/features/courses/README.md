@@ -13,6 +13,7 @@ existing learning materials under course topics.
 - `CourseAssignmentsSection.jsx` lists the assignments of the selected course. The
   publishing form follows the same rule as the editing tools above. An assignment
   is shown as published only after the server saved it.
+- `AssignmentGuidelines.jsx` downloads the guidelines file of an assignment, when it has one.
 - `AssignmentSubmissionsSection.jsx` lets a lecturer or teaching assistant pick a course and an
   assignment, and lists the student, submission time and a short-lived file link of each submission.
 - Every request sends the access token of the current login.
@@ -37,11 +38,14 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/{course_id}/topics`
 - `GET /api/courses/{course_id}/materials`
 - `GET /api/courses/{course_id}/assignments`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}/guidelines/download`
 - `POST /api/courses/{course_id}/assignments`
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions`
 - `GET /api/courses/submissions/{submission_id}/download`
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
+- `POST /api/courses/{course_id}/assignments/{assignment_id}/submissions`
+- `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me`
 
 The material list must provide `id`, `course_id`, `topic_id`, `title`,
 `file_name`, `file_url`, and `created_at`. `topic_id` may be `null` when the
