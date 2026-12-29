@@ -46,4 +46,15 @@ Historical measurements on 27 December 2026, using the same synthetic benchmark:
 | Connection reuse + 3 workers (run 2) | 3 | 1.0804 s | 1.5017 s | 1.5203 s | 1.5292 s | 1,000/1,000 | 0 |
 | Additional strict run | 3 | 1.2374 s | 1.7223 s | 1.7299 s | 1.7418 s | 1,000/1,000 | 0 |
 
-Every run had 0% errors. Reported prior coverage: login_store 98%, password_provider 81%. The split branch must be rechecked in Docker; these measurements are not a fresh run on that branch. To verify the target, repeat the commands above with `CORE_LOAD_WORKERS=3` and add `--strict` to the Compose run. Deployment worker count must be reviewed against the database connection budget (up to 16 per worker) before changing production configuration. Real QA sign-in and blocking checks are recorded separately.
+Every historical run had 0% errors. Reported prior coverage: login_store 98%, password_provider 81%. To verify the target, repeat the commands above with `CORE_LOAD_WORKERS=3` and add `--strict` to the Compose run. Review the deployment worker count against the database connection budget (up to 16 per worker) before changing production configuration. Real QA sign-in and blocking checks are recorded separately.
+
+### Split-branch verification — 29 December 2026
+
+Both published revisions were rerun in isolated Docker Compose projects with PostgreSQL 17, an Auth stub, and 1,000 simultaneous synthetic logins per run.
+
+| Revision | Workers | Success | Errors | Timeouts | Mean | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Baseline PR #83 at `f146ebb` | 1 | 1,000/1,000 | 0% | 0 | 4.9270 s | 4.9983 s | 5.0007 s | 5.0046 s |
+| Optimized PR #84 at `38aa0cd` | 3 | 1,000/1,000 | 0% | 0 | 1.1284 s | 1.5344 s | 1.5431 s | 1.5504 s |
+
+The optimized run passed `--strict` and met both [AB#75](https://dev.azure.com/SoftwareEngineerMoodle/moodle/_workitems/edit/75) simulation targets: every response completed in under two seconds and no request timed out. The corresponding Core suites passed 283 and 285 tests.
