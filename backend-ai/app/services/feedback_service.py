@@ -83,6 +83,19 @@ def _saved(rows: list) -> dict:
     return rows[0]
 
 
+def _submission_sort_key(row: dict) -> tuple:
+    sub_id = row.get("submission_id")
+    try:
+        numeric_sub_id = int(sub_id)
+    except (TypeError, ValueError):
+        numeric_sub_id = -1
+    return (
+        str(row.get("created_at") or ""),
+        numeric_sub_id,
+        str(sub_id or ""),
+    )
+
+
 def get_submission_feedback_bundle(
     token: str,
     assignment_id: str,
@@ -94,37 +107,59 @@ def get_submission_feedback_bundle(
         "assignment_id": f"eq.{assignment_id}",
         "student_id": f"eq.{student_key}",
     }
-    if submission_id:
+    if submission_id is not None:
         filters["submission_id"] = f"eq.{submission_id}"
 
     entries = repository.list_submission_feedback(token, filters)
     if not entries:
         raise FeedbackNotFound
 
-    feedback_ids = [row["id"] for row in entries if row.get("id") is not None]
+    if submission_id is not None:
+        target_submission_id = str(submission_id)
+        scoped_entries = [
+            row for row in entries if str(row.get("submission_id")) == target_submission_id
+        ]
+    else:
+        latest_entry = max(entries, key=_submission_sort_key)
+        target_submission_id = latest_entry.get("submission_id")
+        scoped_entries = [
+            row
+            for row in entries
+            if str(row.get("submission_id")) == str(target_submission_id)
+        ]
+
+    if not scoped_entries:
+        raise FeedbackNotFound
+
+    feedback_ids = [row["id"] for row in scoped_entries if row.get("id") is not None]
+    scoped_feedback_id_set = set(feedback_ids)
     attachments = repository.list_feedback_attachments(token, feedback_ids)
 
     attachments_by_feedback: dict[int, list] = {}
     for att in attachments:
         fid = att.get("feedback_id")
-        if fid is not None:
+        if fid is not None and fid in scoped_feedback_id_set:
             attachments_by_feedback.setdefault(fid, []).append(att)
 
     lecturer_feedback = []
     ai_feedback = []
-    for row in entries:
+    for row in scoped_entries:
         enriched = {**row, "attachments": attachments_by_feedback.get(row.get("id"), [])}
         if row.get("source_type") == "ai":
             ai_feedback.append(enriched)
         else:
             lecturer_feedback.append(enriched)
 
-    first = entries[0]
+    course_id = next(
+        (row.get("course_id") for row in scoped_entries if row.get("course_id") is not None),
+        None,
+    )
+
     return {
         "assignment_id": assignment_id,
         "student_id": student_key,
-        "submission_id": submission_id or first.get("submission_id"),
-        "course_id": first.get("course_id"),
+        "submission_id": submission_id if submission_id is not None else target_submission_id,
+        "course_id": course_id,
         "lecturer_feedback": lecturer_feedback,
         "ai_feedback": ai_feedback,
     }

@@ -246,3 +246,135 @@ def test_feedback_bundle_not_found_and_auth_required(db):
 
     unauth = client.get(f"/api/ai/feedback/assignments/a1/students/{STUDENT_ID}/bundle")
     assert unauth.status_code == 401
+
+def test_bundle_omitted_submission_id_scopes_to_latest(monkeypatch):
+    from app.services import feedback_service
+
+    feedback_rows = [
+        {
+            "id": 101,
+            "assignment_id": "a-1",
+            "student_id": "s-1",
+            "submission_id": "1",
+            "course_id": "c-old",
+            "source_type": "lecturer",
+            "comment": "Attempt 1 comment",
+            "created_at": "2026-12-01T10:00:00Z",
+        },
+        {
+            "id": 201,
+            "assignment_id": "a-1",
+            "student_id": "s-1",
+            "submission_id": "2",
+            "course_id": "c-new",
+            "source_type": "lecturer",
+            "comment": "Attempt 2 lecturer comment",
+            "created_at": "2026-12-05T10:00:00Z",
+        },
+        {
+            "id": 202,
+            "assignment_id": "a-1",
+            "student_id": "s-1",
+            "submission_id": "2",
+            "course_id": "c-new",
+            "source_type": "ai",
+            "comment": "Attempt 2 AI comment",
+            "created_at": "2026-12-05T10:05:00Z",
+        },
+    ]
+    attachment_rows = [
+        {"id": 1, "feedback_id": 101, "filename": "attempt1.pdf"},
+        {"id": 2, "feedback_id": 201, "filename": "attempt2.pdf"},
+    ]
+
+    seen_tokens = []
+    seen_feedback_ids = []
+
+    def fake_list_submission_feedback(token, filters):
+        seen_tokens.append(token)
+        return feedback_rows
+
+    def fake_list_feedback_attachments(token, feedback_ids):
+        seen_tokens.append(token)
+        seen_feedback_ids.append(feedback_ids)
+        return [a for a in attachment_rows if a["feedback_id"] in feedback_ids]
+
+    monkeypatch.setattr(
+        feedback_service.repository,
+        "list_submission_feedback",
+        fake_list_submission_feedback,
+    )
+    monkeypatch.setattr(
+        feedback_service.repository,
+        "list_feedback_attachments",
+        fake_list_feedback_attachments,
+    )
+
+    bundle = feedback_service.get_submission_feedback_bundle(
+        token="user-jwt",
+        assignment_id="a-1",
+        student_id="s-1",
+    )
+
+    assert bundle["submission_id"] == "2"
+    assert bundle["course_id"] == "c-new"
+    assert [r["id"] for r in bundle["lecturer_feedback"]] == [201]
+    assert [r["id"] for r in bundle["ai_feedback"]] == [202]
+    assert [a["filename"] for a in bundle["lecturer_feedback"][0]["attachments"]] == ["attempt2.pdf"]
+    assert seen_feedback_ids == [[201, 202]]
+    assert seen_tokens == ["user-jwt", "user-jwt"]
+
+
+def test_bundle_explicit_submission_id_scopes_to_requested(monkeypatch):
+    from app.services import feedback_service
+
+    feedback_rows = [
+        {
+            "id": 101,
+            "assignment_id": "a-1",
+            "student_id": "s-1",
+            "submission_id": "1",
+            "course_id": "c-old",
+            "source_type": "lecturer",
+            "comment": "Attempt 1 comment",
+            "created_at": "2026-12-01T10:00:00Z",
+        },
+        {
+            "id": 201,
+            "assignment_id": "a-1",
+            "student_id": "s-1",
+            "submission_id": "2",
+            "course_id": "c-new",
+            "source_type": "lecturer",
+            "comment": "Attempt 2 comment",
+            "created_at": "2026-12-05T10:00:00Z",
+        },
+    ]
+    attachment_rows = [
+        {"id": 1, "feedback_id": 101, "filename": "attempt1.pdf"},
+        {"id": 2, "feedback_id": 201, "filename": "attempt2.pdf"},
+    ]
+
+    monkeypatch.setattr(
+        feedback_service.repository,
+        "list_submission_feedback",
+        lambda token, filters: feedback_rows,
+    )
+    monkeypatch.setattr(
+        feedback_service.repository,
+        "list_feedback_attachments",
+        lambda token, feedback_ids: attachment_rows,
+    )
+
+    bundle = feedback_service.get_submission_feedback_bundle(
+        token="user-jwt",
+        assignment_id="a-1",
+        student_id="s-1",
+        submission_id="1",
+    )
+
+    assert bundle["submission_id"] == "1"
+    assert bundle["course_id"] == "c-old"
+    assert [r["id"] for r in bundle["lecturer_feedback"]] == [101]
+    assert [a["filename"] for a in bundle["lecturer_feedback"][0]["attachments"]] == ["attempt1.pdf"]
+    assert bundle["ai_feedback"] == []
