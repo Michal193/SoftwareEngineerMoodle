@@ -32,9 +32,18 @@ def _default_preference(notification_type: NotificationType) -> NotificationPref
 def _parse_stored_row(row: dict) -> NotificationPreferenceOut | None:
     try:
         notification_type = NotificationType(row["notification_type"])
-        frequency = NotificationFrequency(row.get("frequency", DEFAULT_FREQUENCY.value))
     except (KeyError, ValueError, TypeError):
         return None
+
+    raw_frequency = row.get("frequency")
+    try:
+        frequency = (
+            NotificationFrequency(raw_frequency)
+            if raw_frequency is not None
+            else DEFAULT_FREQUENCY
+        )
+    except (ValueError, TypeError):
+        frequency = DEFAULT_FREQUENCY
 
     email_enabled = row.get("email_enabled")
     in_app_enabled = row.get("in_app_enabled")
