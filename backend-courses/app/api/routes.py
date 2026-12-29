@@ -11,6 +11,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, field_validator
 
 from app.data.supabase_client import (
@@ -632,7 +633,9 @@ async def submit_assignment(
     file_name, content_type, content = await _read_validated_upload(file, MAX_SUBMISSION_SIZE, "5 MiB")
 
     try:
-        return courses_service.submit_assignment(
+        # The service waits for Supabase, so it runs in a thread and other requests are not blocked.
+        return await run_in_threadpool(
+            courses_service.submit_assignment,
             course_id=course_id,
             assignment_id=assignment_id,
             student=student,
