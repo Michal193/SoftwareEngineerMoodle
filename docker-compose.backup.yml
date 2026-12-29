@@ -22,7 +22,7 @@ services:
       - /tmp:mode=0700,uid=10001,gid=10001
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    restart: 'no'
+    restart: unless-stopped
 secrets:
   backup_database_url:
     file: ${BACKUP_DATABASE_SECRET_FILE:?Provide the server DB secret file}
