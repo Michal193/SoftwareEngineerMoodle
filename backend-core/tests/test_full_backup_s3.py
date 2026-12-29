@@ -20,6 +20,7 @@ def configured_s3(monkeypatch, tmp_path):
     monkeypatch.setenv("BACKUP_S3_REGION", "us-east-1")
     monkeypatch.setenv("BACKUP_S3_EXPECTED_BUCKET_OWNER", "123456789012")
     monkeypatch.delenv("BACKUP_STORAGE_FILES_INCLUDED", raising=False)
+    monkeypatch.delenv("BACKUP_STORAGE_EXPORT_DIR", raising=False)
     secret = tmp_path / "backup_writer_credentials"
     secret.write_text(dumps({
         "access_key_id": "synthetic-access", "secret_access_key": "synthetic-secret",

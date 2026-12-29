@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import httpx
 
@@ -66,6 +68,42 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def storage_export_path():
+    configured = os.getenv('BACKUP_STORAGE_EXPORT_DIR')
+    if not configured:
+        if os.getenv('BACKUP_STORAGE_FILES_INCLUDED') == 'true':
+            raise BackupUnavailable('A Storage export directory must be configured')
+        return None
+    source = Path(configured)
+    if source.is_symlink() or not source.is_dir():
+        raise BackupUnavailable('Storage export must be a readable directory')
+    return source
+
+
+def archive_storage_export(source, destination):
+    """Archive the supplied export, preserving its bucket-relative paths."""
+    def fail_on_walk_error(error):
+        raise error
+
+    count = 0
+    try:
+        with ZipFile(destination, 'w', compression=ZIP_DEFLATED, strict_timestamps=False) as archive:
+            for directory, folders, files in os.walk(source, onerror=fail_on_walk_error):
+                folders.sort()
+                root = Path(directory)
+                if any((root / name).is_symlink() for name in folders):
+                    raise BackupUnavailable('Storage export cannot contain symbolic links')
+                for name in sorted(files):
+                    entry = root / name
+                    if not stat.S_ISREG(entry.lstat().st_mode):
+                        raise BackupUnavailable('Storage export can contain only regular files')
+                    archive.write(entry, entry.relative_to(source).as_posix())
+                    count += 1
+    except OSError:
+        raise BackupUnavailable('Storage export could not be archived') from None
+    return count
+
+
 def destination_config():
     url = os.getenv('BACKUP_SUPABASE_URL', '').rstrip('/')
     key = os.getenv('BACKUP_SUPABASE_KEY', '')
@@ -80,8 +118,6 @@ def destination_config():
         raise BackupUnavailable('Configure the backup project publishable key')
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}', bucket):
         raise BackupUnavailable('Configure the private backup bucket')
-    if os.getenv('BACKUP_STORAGE_FILES_INCLUDED') == 'true':
-        raise BackupUnavailable('Storage object backup is not implemented by this command')
     return url, key, bucket
 
 
@@ -176,8 +212,6 @@ def upload_s3(client, bucket, owner, key, stream, content_type, length, digest):
 def backup_uploader(transport):
     destination = os.getenv('BACKUP_DESTINATION', 'supabase')
     if destination == 's3':
-        if os.getenv('BACKUP_STORAGE_FILES_INCLUDED') == 'true':
-            raise BackupUnavailable('Storage object backup is not implemented by this command')
         bucket, region, owner, access_key, secret_key, session_token = s3_destination_config()
         with closing(s3_client(region, access_key, secret_key, session_token)) as client:
             yield partial(upload_s3, client, bucket, owner)
@@ -198,9 +232,11 @@ def backup_uploader(transport):
 
 
 def run_full_backup(dump=dump_database, *, transport=None):
+    storage_export = storage_export_path()
     created_at = datetime.now(timezone.utc)
     stamp = created_at.strftime('%Y-%m-%dT%H-%M-%S.%fZ')
-    object_name = f'moodle/{stamp}-{uuid4().hex}/database.dump'
+    prefix = f'moodle/{stamp}-{uuid4().hex}'
+    object_name = prefix + '/database.dump'
     with backup_uploader(transport) as upload_object:
         with TemporaryDirectory(prefix='moodle-backup-') as folder:
             path = Path(folder) / 'database.dump'
@@ -214,8 +250,21 @@ def run_full_backup(dump=dump_database, *, transport=None):
                 'coverage': 'database-only; storage objects require a separate backup',
                 'schemas': ['public', 'auth', 'app_private', 'storage'],
             }
+            storage_archive = Path(folder) / 'storage.zip'
+            if storage_export is not None:
+                files = archive_storage_export(storage_export, storage_archive)
+                manifest['storage_export'] = {
+                    'key': prefix + '/storage.zip',
+                    'sha256': sha256_file(storage_archive),
+                    'bytes': storage_archive.stat().st_size,
+                    'files': files,
+                }
+                manifest['coverage'] = 'database and supplied Storage export'
             with path.open('rb') as stream:
                 upload_object(object_name, stream, 'application/octet-stream', size, manifest['sha256'])
+            if storage := manifest.get('storage_export'):
+                with storage_archive.open('rb') as stream:
+                    upload_object(storage['key'], stream, 'application/zip', storage['bytes'], storage['sha256'])
             payload = json.dumps(manifest).encode()
             upload_object(
                 object_name + '.manifest.json', BytesIO(payload), 'application/json',
