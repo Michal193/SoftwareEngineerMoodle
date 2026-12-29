@@ -86,6 +86,83 @@ def test_run_scan_uses_the_supplied_thresholds(monkeypatch):
     assert saved[0].is_at_risk is True
 
 
+def test_scan_flags_only_students_who_cross_a_risk_threshold(monkeypatch):
+    students = [
+        StudentRiskInput(student_id="grade-safe", average_grade=60.01),
+        StudentRiskInput(student_id="grade-at-threshold", average_grade=60.0),
+        StudentRiskInput(student_id="grade-risk", average_grade=59.99),
+        StudentRiskInput(
+            student_id="missed-safe",
+            consecutive_missed_assignments=1,
+        ),
+        StudentRiskInput(
+            student_id="missed-risk",
+            consecutive_missed_assignments=2,
+        ),
+        StudentRiskInput(student_id="absence-safe", absences=2),
+        StudentRiskInput(student_id="absence-risk", absences=3),
+    ]
+    saved = []
+    monkeypatch.setattr(at_risk_repo, "get_student_risk_inputs", lambda: students)
+    monkeypatch.setattr(
+        at_risk_repo,
+        "persist_student_risk_status",
+        lambda assessment, ran_at: saved.append((assessment, ran_at)) or True,
+    )
+
+    summary = at_risk_scanner_service.run_at_risk_scan()
+
+    assessments = {assessment.student_id: assessment for assessment, _ in saved}
+    assert summary.scanned_count == 7
+    assert summary.at_risk_count == 3
+    assert summary.high_risk_count == 0
+    assert summary.updated_count == 7
+    assert {
+        student_id
+        for student_id, assessment in assessments.items()
+        if assessment.is_at_risk
+    } == {"grade-risk", "missed-risk", "absence-risk"}
+
+
+def test_repeated_scans_update_status_without_duplicate_rows(monkeypatch):
+    students = [
+        StudentRiskInput(student_id="student-1", average_grade=45.0),
+    ]
+    status_rows = {}
+    update_calls = []
+    insert_calls = []
+    monkeypatch.setattr(at_risk_repo, "get_student_risk_inputs", lambda: students)
+
+    def fake_update(table, query, data):
+        assert table == at_risk_repo.RISK_STATUSES_TABLE
+        update_calls.append((query, data))
+        student_id = query.removeprefix("student_id=eq.")
+        if student_id not in status_rows:
+            return []
+        status_rows[student_id].update(data)
+        return [dict(status_rows[student_id])]
+
+    def fake_insert(table, row):
+        assert table == at_risk_repo.RISK_STATUSES_TABLE
+        insert_calls.append(row)
+        status_rows[row["student_id"]] = dict(row)
+        return [dict(row)]
+
+    monkeypatch.setattr(at_risk_repo.supabase_client, "update", fake_update)
+    monkeypatch.setattr(at_risk_repo.supabase_client, "insert", fake_insert)
+
+    first_summary = at_risk_scanner_service.run_at_risk_scan()
+    second_summary = at_risk_scanner_service.run_at_risk_scan()
+
+    assert first_summary.updated_count == 1
+    assert second_summary.updated_count == 1
+    assert len(update_calls) == 2
+    assert len(insert_calls) == 1
+    assert len(status_rows) == 1
+    assert status_rows["student-1"]["is_at_risk"] is True
+    assert status_rows["student-1"]["risk_level"] == "high"
+
+
 def test_empty_scan_returns_zero_counts(monkeypatch):
     monkeypatch.setattr(at_risk_repo, "get_student_risk_inputs", lambda: [])
     monkeypatch.setattr(
