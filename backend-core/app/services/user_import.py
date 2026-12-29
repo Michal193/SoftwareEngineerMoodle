@@ -11,7 +11,8 @@ import re
 from typing import Callable
 
 from app.services.import_duplicates import find_duplicates, normalize_national_id
-from app.services.import_report import (IMPORTED, REJECTED, SKIPPED, UNKNOWN, NOT_ATTEMPTED, build_report,
+from app.services.import_report import (CREATED_WITH_PENDING_INVITATION, IMPORTED, REJECTED,
+                                        SKIPPED, UNKNOWN, NOT_ATTEMPTED, build_report,
                                         duplicate_reason, outcome_for_create_result,
                                         report_to_csv)
 
@@ -26,7 +27,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$")
 VALID, ERROR, DUPLICATE = "valid", "error", "duplicate"
 
 # create_user(row) -> (status, reason); status is one of the contract answers:
-# created / email_exists / national_id_exists / invalid
+# created / created_with_pending_invitation / email_exists / national_id_exists
+# invalid / unknown / not_attempted
 CreateUser = Callable[[dict], tuple[str, str]]
 
 
@@ -161,18 +163,23 @@ def run_import(content: bytes, existing_ids: set[str], create_user: CreateUser) 
     interrupted = False
     for r in preview["rows"]:
         national_id = r["data"]["national_id"]
+        invitation_pending = False
         if r["status"] == ERROR:
             outcome, reason = REJECTED, "; ".join(r["errors"])
         elif r["status"] == DUPLICATE:
             outcome, reason = SKIPPED, "; ".join(r["errors"])
         elif interrupted:
-            outcome, reason = NOT_ATTEMPTED, "הייבוא נעצר לאחר תוצאה לא ידועה בשורה קודמת"
+            outcome, reason = NOT_ATTEMPTED, "הייבוא נעצר בשורה קודמת"
         else:
             status, detail = create_user(dict(r["data"]))
             outcome, reason = outcome_for_create_result(status, detail)
-            interrupted = outcome == UNKNOWN
-        outcomes.append({"row_number": r["row_number"], "national_id": national_id,
-                         "outcome": outcome, "reason": reason})
+            interrupted = outcome in (UNKNOWN, NOT_ATTEMPTED)
+            invitation_pending = status == CREATED_WITH_PENDING_INVITATION
+        result = {"row_number": r["row_number"], "national_id": national_id,
+                  "outcome": outcome, "reason": reason}
+        if invitation_pending:
+            result["invitation_pending"] = True
+        outcomes.append(result)
     report = build_report(outcomes)
     report["complete"] = not interrupted
     # Preserve every row, including committed successes, for reconciliation.

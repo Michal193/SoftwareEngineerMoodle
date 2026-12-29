@@ -10,6 +10,7 @@ import io
 from app.services.import_duplicates import DUPLICATE_IN_FILE, EXISTS_IN_SYSTEM, Duplicate
 
 IMPORTED = "imported"
+CREATED_WITH_PENDING_INVITATION = "created_with_pending_invitation"
 UNKNOWN = "unknown"
 NOT_ATTEMPTED = "not_attempted"
 SKIPPED = "skipped"      # duplicate national ID (my part, AB#208)
@@ -43,6 +44,8 @@ def outcome_for_create_result(status: str, reason: str = "") -> tuple[str, str]:
     """
     if status in (UNKNOWN, NOT_ATTEMPTED):
         return status, reason
+    if status == CREATED_WITH_PENDING_INVITATION:
+        return IMPORTED, reason
     if status == "created":
         return IMPORTED, ""
     if status == "national_id_exists":
@@ -57,8 +60,7 @@ def outcome_for_create_result(status: str, reason: str = "") -> tuple[str, str]:
 def build_report(row_outcomes: list[dict]) -> dict:
     """row_outcomes: one dict per data row: row_number, national_id, outcome, reason.
 
-    Returns {"summary": {...counts...}, "rows": [...]} where "rows" lists only
-    the rows that were NOT imported, ordered by their row number in the file.
+    "rows" lists failures and imported rows with warnings, in file order.
     """
     summary = {IMPORTED: 0, SKIPPED: 0, REJECTED: 0}
     for row in row_outcomes:
@@ -67,7 +69,7 @@ def build_report(row_outcomes: list[dict]) -> dict:
         summary[row["outcome"]] = summary.get(row["outcome"], 0) + 1
     summary["total"] = len(row_outcomes)
 
-    problems = sorted((r for r in row_outcomes if r["outcome"] != IMPORTED),
+    problems = sorted((r for r in row_outcomes if r["outcome"] != IMPORTED or r.get("invitation_pending")),
                       key=lambda r: r["row_number"])
     return {"summary": summary, "rows": problems}
 

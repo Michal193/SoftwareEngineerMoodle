@@ -2,6 +2,7 @@
 services:
   backend-core:
     environment:
+      CORE_TRUSTED_IMPORT_ENABLED: "true"
       CORE_INVITE_REDIRECT_URL: ${CORE_INVITE_REDIRECT_URL:?Use the tested HTTPS password-setup page}
     secrets:
       - core_admin_database_url

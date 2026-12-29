@@ -8,7 +8,7 @@ const STATUS = {
   error: { label: 'שגיאה', color: '#fde7e9' },
   duplicate: { label: 'כפולה – תדולג', color: '#fff4e5' },
 }
-const OUTCOME = { skipped: 'דולג – כפילות', rejected: 'נדחה – שגיאה', unknown: 'נדרשת בדיקה – תוצאה לא ידועה', not_attempted: 'לא בוצע' }
+const OUTCOME = { imported: 'נקלט', skipped: 'דולג – כפילות', rejected: 'נדחה – שגיאה', unknown: 'נדרשת בדיקה – תוצאה לא ידועה', not_attempted: 'לא בוצע' }
 const COLUMNS = [
   ['national_id', 'ת"ז'], ['first_name', 'שם פרטי'], ['last_name', 'שם משפחה'],
   ['email', 'מייל'], ['role', 'תפקיד'],
@@ -53,7 +53,7 @@ export default function UserImportPreview({ session, onSessionExpired }) {
   }
 
   function confirmImport() {
-    if (!window.confirm(`ייווצרו ${preview.summary.valid} משתמשים, וכל אחד יקבל הזמנה במייל. להמשיך?`)) return
+    if (!window.confirm(`לייבא ${preview.summary.valid} שורות ולשלוח הזמנות במייל?`)) return
     run(() => runImport(session, file), data => { setReport(data); setPreview(null) })
   }
 
@@ -105,7 +105,8 @@ export default function UserImportPreview({ session, onSessionExpired }) {
         <>
           <h3>דוח סוף ייבוא</h3>
           {report.complete === false && <p role="alert">
-            הייבוא נעצר. נדרשת בדיקת מנהלת לשורות עם תוצאה לא ידועה לפני ניסיון חוזר.
+            הייבוא נעצר. יש לעיין בדוח לפני ניסיון חוזר.
+            {report.summary.unknown > 0 && ' נדרשת בדיקת מנהלת לשורות עם תוצאה לא ידועה.'}
             אין להעלות שוב את הקובץ המלא ללא בדיקה.
           </p>}
           <p role="status">

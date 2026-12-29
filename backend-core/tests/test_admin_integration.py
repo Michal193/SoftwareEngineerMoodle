@@ -7,6 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.api import core_admin_routes
+from app.api.account_guard import admin_identity
+from app.api.admin_routes import get_admin_store
+from app.api.profile_routes import Identity
 from app.data.admin_invitations import SupabaseInvitations
 from app.data.identity_repository import InvalidSession, IdentityUnavailable
 from app.services.admin_service import AdminForbidden, AdminUnavailable, create_user, validate_user, InvalidImport
@@ -143,6 +146,75 @@ def test_failed_email_is_not_false_creation_failure(dependencies):
     dependencies[1].send.return_value=False
     assert client.post('/api/core/admin/imports/users',headers=AUTH,json=ROW).json()=={
         'status':'created','user_id':TARGET,'invitation_status':'pending'}
+
+
+@pytest.fixture
+def trusted_csv(monkeypatch, dependencies):
+    monkeypatch.setenv("CORE_TRUSTED_IMPORT_ENABLED", "true")
+    app.dependency_overrides[admin_identity] = lambda: Identity(user_id=ACTOR, token="synthetic")
+    legacy_store = Mock(side_effect=AssertionError("Trusted CSV called the legacy store"))
+    app.dependency_overrides[get_admin_store] = lambda: legacy_store
+    yield dependencies
+    app.dependency_overrides.pop(admin_identity, None)
+    app.dependency_overrides.pop(get_admin_store, None)
+
+
+def test_csv_preview_and_mixed_import_use_trusted_interface(trusted_csv):
+    repository, invitations, _ = trusted_csv
+    invitations.send.return_value = False
+    data = (
+        b"national_id,first_name,last_name,email,role\n"
+        b"000000018,New,Lecturer,new@example.test,lecturer\n"
+        b"000000042,Existing,Student,existing@example.test,student\n"
+        b"000000026,Bad,Role,bad@example.test,admin\n"
+    )
+    files = {"file": ("users.csv", data, "text/csv")}
+    preview = client.post("/api/core/admin/users/import/preview", files=files)
+    assert preview.status_code == 200
+    assert preview.json()["summary"] == {"total": 3, "valid": 1, "duplicate": 1, "error": 1}
+    invitations.create.assert_not_called()
+
+    response = client.post("/api/core/admin/users/import", files=files)
+    assert response.status_code == 200
+    report = response.json()
+    assert report["summary"] == {"imported": 1, "skipped": 1, "rejected": 1, "total": 3}
+    assert [row["outcome"] for row in report["rows"]] == ["imported", "skipped", "rejected"]
+    assert "שליחת ההזמנה לא אושרה" in report["rows"][0]["reason"]
+    assert "שליחת ההזמנה לא אושרה" in report["csv"]
+    invitations.create.assert_called_once_with({
+        "national_id": "000000018", "first_name": "New", "last_name": "Lecturer",
+        "email": "new@example.test", "role": "lecturer",
+    }, ACTOR)
+    repository.admin.existing_ids.assert_called_with(["000000018", "000000026", "000000042"])
+
+
+def test_csv_stops_after_uncertain_provider_write(trusted_csv):
+    repository, invitations, _ = trusted_csv
+    repository.admin.existing_ids.return_value = []
+    invitations.create.side_effect = AdminUnavailable()
+    data = (
+        b"national_id,first_name,last_name,email,role\n"
+        b"000000018,First,Student,first@example.test,student\n"
+        b"000000026,Second,Student,second@example.test,student\n"
+    )
+    response = client.post(
+        "/api/core/admin/users/import", files={"file": ("users.csv", data, "text/csv")},
+    )
+    assert response.status_code == 200
+    assert response.json()["complete"] is False
+    assert [row["outcome"] for row in response.json()["results"]] == ["unknown", "not_attempted"]
+    invitations.create.assert_called_once()
+    invitations.send.assert_not_called()
+
+
+def test_csv_requires_trusted_admin_even_when_legacy_guard_passes(trusted_csv):
+    repository, invitations, _ = trusted_csv
+    repository.forbidden = True
+    data = b"national_id,first_name,last_name,email,role\n000000018,A,B,a@example.test,student\n"
+    for endpoint in ("/api/core/admin/users/import/preview", "/api/core/admin/users/import"):
+        response = client.post(endpoint, files={"file": ("users.csv", data, "text/csv")})
+        assert response.status_code == 403
+    invitations.create.assert_not_called()
 
 
 def test_existing_ids_only_for_requested_rows(dependencies):
