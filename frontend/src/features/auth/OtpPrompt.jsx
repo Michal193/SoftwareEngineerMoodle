@@ -60,7 +60,7 @@ export default function OtpPrompt({ baseUrl, purpose, challenge, token, onVerifi
     <p>הזיני את הקוד בן שש הספרות שנשלח לאימייל שלך.</p>
     <label htmlFor={fieldId}>קוד אימות</label>
     <input id={fieldId} value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
-      inputMode="numeric" autoComplete="one-time-code" dir="ltr" disabled={busy} />
+      inputMode="numeric" autoComplete="one-time-code" dir="ltr" disabled={busy} autoFocus />
     <button type="submit" disabled={busy || code.length !== 6}>{busy ? 'ממתינים…' : 'אימות הקוד'}</button>
     <button type="button" onClick={() => send('resend')} disabled={busy || remaining > 0}>
       {remaining > 0 ? `שליחה מחדש בעוד ${remaining} שניות` : 'שליחת קוד מחדש'}

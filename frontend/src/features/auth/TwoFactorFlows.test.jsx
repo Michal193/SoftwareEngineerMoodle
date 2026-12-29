@@ -37,7 +37,7 @@ describe('Login 2FA', () => {
     const onLogin = vi.fn()
     render(<LoginForm onLogin={onLogin} />)
     submitLogin()
-    await screen.findByLabelText('קוד אימות')
+    expect(await screen.findByLabelText('קוד אימות')).toHaveFocus()
     expect(onLogin).not.toHaveBeenCalled()
     await enterCode('12 34ab56')
     await waitFor(() => expect(onLogin).toHaveBeenCalledOnce())
@@ -85,6 +85,17 @@ describe('Login 2FA', () => {
     await enterCode()
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
     expect(JSON.parse(fetch.mock.calls[2][1].body).challenge_id).toBe('new-challenge')
+  })
+
+  it('keeps the login challenge open after a verification network error', async () => {
+    fetch.mockResolvedValueOnce(json(challenge)).mockRejectedValueOnce(new Error('network'))
+    const onLogin = vi.fn()
+    render(<LoginForm onLogin={onLogin} />)
+    submitLogin()
+    await enterCode()
+    expect(await screen.findByRole('alert')).toHaveTextContent('שירות האימות אינו זמין')
+    expect(screen.getByRole('button', { name: 'אימות הקוד' })).toBeEnabled()
+    expect(onLogin).not.toHaveBeenCalled()
   })
 })
 
