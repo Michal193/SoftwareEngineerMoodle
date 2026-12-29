@@ -161,7 +161,7 @@ def require_student_course_enrollment(
 
 # Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
 # ("student", "lecturer", "teaching_assistant", "admin").
-# Kept documented here for future cross-service REST integration with backend-core and backend-courses.
+# Course access is verified through the Core and Courses service APIs above.
 CORE_AUTHORITATIVE_ROLES = ("student", "lecturer", "teaching_assistant", "admin")
 
 

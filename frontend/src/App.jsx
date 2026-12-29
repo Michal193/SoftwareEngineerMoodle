@@ -11,6 +11,7 @@ import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissio
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import CourseMaterialsList from './features/courses/course-materials/CourseMaterialsList.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
+import CourseAnalyticsDashboard from './features/analytics/CourseAnalyticsDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
 import NotificationToast, { isSafeRelativeUrl } from './features/analytics/NotificationToast.jsx'
@@ -243,6 +244,7 @@ export default function App() {
         <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('submissions')}>צפייה בהגשות</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
@@ -295,6 +297,8 @@ export default function App() {
       <main><AssignmentSubmissionsSection accessToken={session.access_token} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection session={session} /></main> :
+      screen === 'course-analytics' && session?.user.role === 'lecturer' ?
+      <CourseAnalyticsDashboard token={session.access_token} /> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
       <main><AssignmentDashboard token={session.access_token} /></main> :
       screen === 'course-materials' && session?.user.role === 'student' ?
