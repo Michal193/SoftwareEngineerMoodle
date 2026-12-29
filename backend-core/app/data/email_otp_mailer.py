@@ -21,7 +21,24 @@ class SMTPMailer:
             message = EmailMessage()
             message['From'], message['To'], message['Subject'] = sender, email, 'Moodle verification code'
             message.set_content(f'קוד האימות שלך: {code}\nיש להזין את הקוד לפני פקיעת תוקף האימות. אין להעבירו לאף אדם אחר.')
-            with smtplib.SMTP_SSL(host, port, timeout=5, context=ssl.create_default_context()) as smtp:
+            mode = os.getenv('CORE_OTP_SMTP_MODE', 'ssl').lower()
+            context = ssl.create_default_context()
+
+            if mode == 'ssl':
+                client = smtplib.SMTP_SSL(
+                    host, port, timeout=5, context=context
+                )
+            elif mode == 'starttls':
+                client = smtplib.SMTP(host, port, timeout=5)
+            else:
+                raise MailUnavailable()
+
+            with client as smtp:
+                if mode == 'starttls':
+                    smtp.ehlo()
+                    smtp.starttls(context=context)
+                    smtp.ehlo()
+
                 smtp.login(username, password)
                 if smtp.send_message(message):
                     raise MailUnavailable()
