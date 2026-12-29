@@ -190,4 +190,117 @@ describe("SubmissionFeedbackPanel", () => {
       );
     });
   });
+
+  it("renders top-level insights and recommendations arrays on AI bundle entries", async () => {
+    vi.spyOn(feedbackApi, "getFeedbackBundle").mockResolvedValue({
+      submission_id: "sub-2",
+      lecturer_feedback: [],
+      ai_feedback: [
+        {
+          id: "ai-1",
+          source_type: "ai",
+          body: "Overall solid structure.",
+          insights: ["Clear thesis statement"],
+          recommendations: ["Add concrete benchmarks"],
+          attachments: [],
+        },
+      ],
+    });
+
+    render(
+      <SubmissionFeedbackPanel
+        assignmentId="a-1"
+        studentId="s-1"
+        accessToken="token-1"
+      />
+    );
+
+    expect(await screen.findByText("Overall solid structure.")).toBeInTheDocument();
+    expect(screen.getByText("Clear thesis statement")).toBeInTheDocument();
+    expect(screen.getByText("Add concrete benchmarks")).toBeInTheDocument();
+  });
+
+  it("clears stale bundle data and attachments when accessToken becomes null", async () => {
+    vi.spyOn(feedbackApi, "getFeedbackBundle").mockResolvedValue({
+      submission_id: "sub-1",
+      lecturer_feedback: [
+        {
+          id: "lec-1",
+          body: "Previous lecturer comment",
+          attachments: [{ id: "att-1", file_name: "prev.pdf", size_bytes: 1024 }],
+        },
+      ],
+      ai_feedback: [],
+    });
+
+    const { rerender } = render(
+      <SubmissionFeedbackPanel
+        assignmentId="a-1"
+        studentId="s-1"
+        accessToken="token-1"
+      />
+    );
+
+    expect(await screen.findByText("Previous lecturer comment")).toBeInTheDocument();
+    expect(screen.getByText("prev.pdf")).toBeInTheDocument();
+
+    rerender(
+      <SubmissionFeedbackPanel
+        assignmentId="a-1"
+        studentId="s-1"
+        accessToken={null}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("Previous lecturer comment")).not.toBeInTheDocument();
+      expect(screen.queryByText("prev.pdf")).not.toBeInTheDocument();
+    });
+  });
+
+  it("clears stale bundle data and attachments when switching studentId or submissionId", async () => {
+    vi.spyOn(feedbackApi, "getFeedbackBundle")
+      .mockResolvedValueOnce({
+        submission_id: "sub-1",
+        lecturer_feedback: [
+          {
+            id: "lec-1",
+            body: "Student 1 comment",
+            attachments: [{ id: "att-1", file_name: "s1.pdf", size_bytes: 2048 }],
+          },
+        ],
+        ai_feedback: [],
+      })
+      .mockResolvedValueOnce({
+        submission_id: "sub-2",
+        lecturer_feedback: [],
+        ai_feedback: [],
+      });
+
+    const { rerender } = render(
+      <SubmissionFeedbackPanel
+        assignmentId="a-1"
+        studentId="s-1"
+        submissionId="sub-1"
+        accessToken="token-1"
+      />
+    );
+
+    expect(await screen.findByText("Student 1 comment")).toBeInTheDocument();
+    expect(screen.getByText("s1.pdf")).toBeInTheDocument();
+
+    rerender(
+      <SubmissionFeedbackPanel
+        assignmentId="a-1"
+        studentId="s-2"
+        submissionId="sub-2"
+        accessToken="token-1"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("Student 1 comment")).not.toBeInTheDocument();
+      expect(screen.queryByText("s1.pdf")).not.toBeInTheDocument();
+    });
+  });
 });

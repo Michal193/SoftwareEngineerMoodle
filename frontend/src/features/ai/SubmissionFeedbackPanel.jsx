@@ -21,8 +21,55 @@ function normalizeBundleEntries(entries, authorType) {
     ...entry,
     id: entry.id ?? `${authorType}-${index}`,
     author_type: entry.author_type ?? entry.source_type ?? authorType,
-    comment_text: entry.body ?? entry.comment_text ?? entry.commentText ?? entry.feedback_text ?? "",
+    comment_text:
+      entry.body ?? entry.comment_text ?? entry.commentText ?? entry.feedback_text ?? "",
   }));
+}
+
+function extractInsightsAndRecommendations(items) {
+  const seen = new Set();
+  const points = [];
+
+  for (const item of items) {
+    const baseKey = String(item?.id ?? item?.submission_id ?? "item");
+    const sources = [
+      {
+        kind: "תובנה",
+        tag: "insight",
+        values: [
+          ...(Array.isArray(item?.insights) ? item.insights : []),
+          ...(Array.isArray(item?.ai_insights?.insights) ? item.ai_insights.insights : []),
+        ],
+      },
+      {
+        kind: "המלצה",
+        tag: "rec",
+        values: [
+          ...(Array.isArray(item?.recommendations) ? item.recommendations : []),
+          ...(Array.isArray(item?.ai_insights?.recommendations)
+            ? item.ai_insights.recommendations
+            : []),
+        ],
+      },
+    ];
+
+    for (const group of sources) {
+      group.values.forEach((value, idx) => {
+        const text = typeof value === "string" ? value : value?.text ?? value?.body ?? "";
+        if (!text) return;
+        const dedupeKey = `${baseKey}:${group.tag}:${text}`;
+        if (seen.has(dedupeKey)) return;
+        seen.add(dedupeKey);
+        points.push({
+          id: `${baseKey}-${group.tag}-${idx}`,
+          kind: group.kind,
+          text,
+        });
+      });
+    }
+  }
+
+  return points;
 }
 
 export default function SubmissionFeedbackPanel({
@@ -42,14 +89,16 @@ export default function SubmissionFeedbackPanel({
   const [error, setError] = useState("");
 
   useEffect(() => {
+    setFetchedBundle(null);
+    setError("");
+
     if (bundleProp || !assignmentId || !studentId || !accessToken) {
+      setIsLoading(false);
       return undefined;
     }
 
     const controller = new AbortController();
     setIsLoading(true);
-    setError("");
-    setFetchedBundle(null);
 
     getFeedbackBundle(assignmentId, studentId, accessToken, {
       submissionId,
@@ -62,6 +111,7 @@ export default function SubmissionFeedbackPanel({
       .catch((err) => {
         if (controller.signal.aborted) return;
         if (err?.status === 401) {
+          setFetchedBundle(null);
           onSessionExpired?.();
           return;
         }
@@ -100,24 +150,7 @@ export default function SubmissionFeedbackPanel({
   ];
 
   const allItemsForInsights = [...bundleAiItems, ...safeFeedbackItems];
-  const aiInsights = allItemsForInsights.flatMap((item) => {
-    const raw = item.ai_insights;
-    if (!raw) return [];
-    const insights = Array.isArray(raw.insights) ? raw.insights : [];
-    const recommendations = Array.isArray(raw.recommendations) ? raw.recommendations : [];
-    return [
-      ...insights.map((text, idx) => ({
-        id: `${item.id ?? "ai"}-insight-${idx}`,
-        kind: "תובנה",
-        text,
-      })),
-      ...recommendations.map((text, idx) => ({
-        id: `${item.id ?? "ai"}-rec-${idx}`,
-        kind: "המלצה",
-        text,
-      })),
-    ];
-  });
+  const aiInsights = extractInsightsAndRecommendations(allItemsForInsights);
 
   const mergedAttachments = [...bundleAttachments, ...safeAttachments];
 
@@ -138,7 +171,11 @@ export default function SubmissionFeedbackPanel({
         </div>
       </header>
 
-      {isLoading && <p role="status" className="mb-3 text-sm text-slate-500">טוען משוב…</p>}
+      {isLoading && (
+        <p role="status" className="mb-3 text-sm text-slate-500">
+          טוען משוב…
+        </p>
+      )}
       {error && (
         <p role="alert" className="mb-3 text-sm text-rose-700">
           {error}
