@@ -53,6 +53,8 @@ def login(body: LoginRequest, repository=Depends(get_auth_repository), otp_facto
             raise auth_service.AuthenticationUnavailable() from None
     except auth_service.InvalidCredentials:
         raise HTTPException(status_code=401, detail="שם משתמש או סיסמה שגויים") from None
+    except auth_service.AccountInactive:
+        raise HTTPException(status_code=403, detail={"code": "ACCOUNT_INACTIVE"}) from None
     except auth_service.AuthenticationUnavailable:
         raise HTTPException(status_code=503, detail="Authentication service unavailable") from None
 
