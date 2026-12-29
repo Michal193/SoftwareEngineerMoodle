@@ -48,3 +48,30 @@ def verify_login(body: VerifyBody, factory=Depends(get_two_factor_factory)):
 @router.post('/login/resend')
 def resend_login(body: ChallengeBody, factory=Depends(get_two_factor_factory)):
     return perform(factory, lambda service: service.resend_login(body.challenge_id))
+
+
+@router.post('/enrollment/start')
+def start_enrollment(identity: Identity = Depends(current_identity), factory=Depends(get_two_factor_factory)):
+    return perform(factory, lambda service: service.start_enrollment(identity))
+
+
+@router.post('/enrollment/verify')
+def verify_enrollment(body: VerifyBody, identity: Identity = Depends(current_identity),
+                      factory=Depends(get_two_factor_factory)):
+    return perform(factory, lambda service: service.verify_enrollment(identity, body.challenge_id, body.code))
+
+
+@router.post('/enrollment/resend')
+def resend_enrollment(body: ChallengeBody, identity: Identity = Depends(current_identity),
+                      factory=Depends(get_two_factor_factory)):
+    return perform(factory, lambda service: service.resend_enrollment(identity, body.challenge_id))
+
+
+@router.delete('/settings')
+def disable(identity: Identity = Depends(current_identity), factory=Depends(get_two_factor_factory)):
+    return perform(factory, lambda service: service.disable(identity))
+
+
+@router.get('/settings')
+def settings(identity: Identity = Depends(current_identity), factory=Depends(get_two_factor_factory)):
+    return perform(factory, lambda service: {'is_2fa_enabled': service.status(identity)})
