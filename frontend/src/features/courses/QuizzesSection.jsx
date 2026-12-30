@@ -3,6 +3,7 @@ import { ROLE_NAMES, STAFF } from './courseRoles.js'
 import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import StaffQuizzes from './StaffQuizzes.jsx'
+import StudentQuizzes from './StudentQuizzes.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -15,6 +16,7 @@ function QuizzesContent({ session }) {
   const accessToken = session?.access_token
   const [courses, setCourses] = useState(null) // null until the list arrives
   const [courseId, setCourseId] = useState('')
+  const [startedQuiz, setStartedQuiz] = useState(null)
   const [error, setError] = useState('')
   const course = courses?.find(item => item.id === courseId)
   // Only decides what to display. backend-courses and the database check every action again.
@@ -50,7 +52,7 @@ function QuizzesContent({ session }) {
         <p>
           <label>
             קורס:{' '}
-            <select value={courseId} onChange={event => setCourseId(event.target.value)}>
+            <select value={courseId} onChange={event => { setCourseId(event.target.value); setStartedQuiz(null) }}>
               {courses.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
           </label>{' '}
@@ -59,7 +61,17 @@ function QuizzesContent({ session }) {
       )}
       {/* key: every course starts with an empty form and its own list */}
       {course && isStaff && <StaffQuizzes key={courseId} courseId={courseId} accessToken={accessToken} />}
-      {course && !isStaff && <p>יצירת בחנים פתוחה לצוות הקורס בלבד.</p>}
+      {course && !isStaff && !startedQuiz && (
+        <StudentQuizzes key={courseId} courseId={courseId} accessToken={accessToken} onStart={setStartedQuiz} />
+      )}
+      {course && !isStaff && startedQuiz && (
+        // The questions screen of US 67 (AB#273) replaces this message.
+        <>
+          <h3>{startedQuiz.title}</h3>
+          <p role="status">הבוחן פתוח, אבל מסך המענה על השאלות עדיין לא זמין.</p>
+          <button type="button" onClick={() => setStartedQuiz(null)}>חזרה לרשימת הבחנים</button>
+        </>
+      )}
     </section>
   )
 }

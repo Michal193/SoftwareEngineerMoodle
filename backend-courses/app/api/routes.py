@@ -206,7 +206,15 @@ class QuizQuestionResponse(BaseModel):
     options: list[QuizOptionResponse]
 
 
-class QuizResponse(BaseModel):
+class QuizPublishState(BaseModel):
+    """A new quiz is a draft: not published and without dates (AB#270)."""
+    is_published: bool = False
+    opens_at: datetime | None = None
+    closes_at: datetime | None = None
+    published_at: datetime | None = None
+
+
+class QuizResponse(QuizPublishState):
     id: str
     course_id: str
     title: str
@@ -215,7 +223,7 @@ class QuizResponse(BaseModel):
     questions: list[QuizQuestionResponse]
 
 
-class QuizSummaryResponse(BaseModel):
+class QuizSummaryResponse(QuizPublishState):
     id: str
     course_id: str
     title: str

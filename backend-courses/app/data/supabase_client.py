@@ -195,6 +195,10 @@ def create_assignment(row: dict, access_token: str) -> dict:
     return rows[0]
 
 
+# Added to the quizzes table by 202612300004_team1_quiz_publish.sql (AB#270).
+QUIZ_PUBLISH_FIELDS = "is_published,opens_at,closes_at,published_at"
+
+
 def _validate_quiz_response(quiz: object) -> dict:
     quiz_fields = {"id", "course_id", "title", "created_by", "created_at", "questions"}
     question_fields = {"id", "quiz_id", "question_text", "position", "created_at", "options"}
@@ -245,7 +249,7 @@ def list_quizzes(course_id: str, access_token: str) -> list[dict]:
         "quizzes",
         access_token,
         {
-            "select": "id,course_id,title,created_by,created_at",
+            "select": f"id,course_id,title,created_by,created_at,{QUIZ_PUBLISH_FIELDS}",
             "course_id": f"eq.{course_id}",
             "order": "created_at.desc,id.asc",
         },
@@ -267,7 +271,7 @@ def get_quiz(quiz_id: str, course_id: str, access_token: str) -> dict | None:
             {
                 # "questions:" and "options:" rename the nested tables in the answer.
                 "select": (
-                    "id,course_id,title,created_by,created_at,"
+                    f"id,course_id,title,created_by,created_at,{QUIZ_PUBLISH_FIELDS},"
                     "questions:quiz_questions(id,quiz_id,question_text,position,created_at,"
                     "options:quiz_options(id,question_id,option_text,is_correct,position,created_at))"
                 ),
