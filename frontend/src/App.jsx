@@ -14,12 +14,9 @@ import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import CourseAnalyticsDashboard from './features/analytics/CourseAnalyticsDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
-import NotificationToast, { isSafeRelativeUrl } from './features/analytics/NotificationToast.jsx'
-import {
-  fetchUnreadNotifications,
-  markNotificationRead,
-  triggerSampleGradeNotification,
-} from './features/analytics/notificationsApi.js'
+import NotificationToast from './features/analytics/NotificationToast.jsx'
+import { triggerSampleGradeNotification } from './features/analytics/notificationsApi.js'
+import { useNotificationPolling } from './features/analytics/useNotificationPolling.js'
 import InfraCheck from './features/InfraCheck.jsx'
 import LoginForm from './features/auth/LoginForm.jsx'
 import RegisterForm from './features/auth/RegisterForm.jsx'
@@ -31,8 +28,6 @@ import UserImportPreview from './features/core/UserImportPreview.jsx'
 import UserBlocking from './features/core/UserBlocking.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
-
-const POLL_INTERVAL_MS = 10000
 
 // TODO: placeholder view until the Courses/Grades page is integrated with backend-courses.
 function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
@@ -61,14 +56,12 @@ export default function App() {
   const [screen, setScreen] = useState(() => (authRedirect ? 'reset-password' : 'login'))
   useEffect(() => { if (authRedirect) clearAuthRedirect() }, [authRedirect])
   const [notice, setNotice] = useState('')
-  const [toasts, setToasts] = useState([])
   const [activeGradeContext, setActiveGradeContext] = useState(null)
   const [demoNotice, setDemoNotice] = useState('')
-  const seenIdsRef = useRef(new Set())
+  const resetNotificationsRef = useRef(null)
 
   const resetNotificationState = useCallback(() => {
-    setToasts([])
-    seenIdsRef.current.clear()
+    resetNotificationsRef.current?.()
     setActiveGradeContext(null)
     setDemoNotice('')
   }, [])
@@ -129,42 +122,31 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [session, expireSession])
 
+  const handleNotificationNavigate = useCallback(context => {
+    setActiveGradeContext(context)
+    setNotice('')
+    setDemoNotice('')
+    setScreen('grade-view')
+  }, [])
+
+  const {
+    toasts,
+    handleDismissToast,
+    handleSelectToast,
+    pushNotification,
+    resetNotifications,
+  } = useNotificationPolling({
+    accessToken: session?.access_token,
+    userId: session?.user?.id,
+    sessionKey: instance,
+    onSessionExpired: expireSession,
+    isSessionActive: isActiveSession,
+    onNavigate: handleNotificationNavigate,
+  })
+
   useEffect(() => {
-    const accessToken = session?.access_token
-    const userId = session?.user?.id
-    if (!userId) return undefined
-
-    let cancelled = false
-    const controller = new AbortController()
-
-    async function pollNotifications() {
-      const { notifications, sessionExpired } = await fetchUnreadNotifications({
-        accessToken,
-        userId,
-        limit: 20,
-        signal: controller.signal,
-      })
-      if (cancelled || !isActiveSession()) return
-      if (sessionExpired) {
-        expireSession()
-        return
-      }
-
-      const fresh = notifications.filter(item => !seenIdsRef.current.has(item.id))
-      if (fresh.length) {
-        fresh.forEach(item => seenIdsRef.current.add(item.id))
-        setToasts(prev => [...fresh, ...prev].slice(0, 4))
-      }
-    }
-
-    pollNotifications()
-    const intervalId = window.setInterval(pollNotifications, POLL_INTERVAL_MS)
-    return () => {
-      cancelled = true
-      controller.abort()
-      window.clearInterval(intervalId)
-    }
-  }, [session?.access_token, session?.user?.id, expireSession, isActiveSession])
+    resetNotificationsRef.current = resetNotifications
+  }, [resetNotifications])
 
   function navigate(nextScreen) {
     setNotice('')
@@ -177,44 +159,6 @@ export default function App() {
     setScreen('login')
   }
 
-  const handleDismissToast = useCallback(
-    async (notificationId, { manual = false } = {}) => {
-      if (!isActiveSession()) return
-      let dismissedToast = null
-      setToasts(prev => {
-        dismissedToast = prev.find(item => item.id === notificationId) || null
-        return prev.filter(item => item.id !== notificationId)
-      })
-      if (manual && session?.user?.id) {
-        await markNotificationRead(dismissedToast || notificationId, {
-          accessToken: session.access_token,
-          userId: session.user.id,
-        })
-      }
-    },
-    [session, isActiveSession],
-  )
-
-  const handleSelectToast = useCallback(
-    async toast => {
-      if (!isActiveSession()) return
-      setToasts(prev => prev.filter(item => item.id !== toast.id))
-      if (session?.user?.id) {
-        await markNotificationRead(toast, {
-          accessToken: session.access_token,
-          userId: session.user.id,
-        })
-      }
-      if (isActiveSession() && isSafeRelativeUrl(toast.link_url)) {
-        setActiveGradeContext({ ...toast, pathname: toast.link_url })
-        setNotice('')
-        setDemoNotice('')
-        setScreen('grade-view')
-      }
-    },
-    [session, isActiveSession],
-  )
-
   // TODO: temporary demo trigger for testing NotificationToast locally until
   // backend-courses triggers POST /api/analytics/notifications/grades internally.
   async function handleDemoGradeNotification() {
@@ -223,8 +167,7 @@ export default function App() {
     const result = await triggerSampleGradeNotification({ userId: session.user.id })
     if (!isActiveSession()) return
     if (result.created && result.notification) {
-      seenIdsRef.current.add(result.notification.id)
-      setToasts(prev => [result.notification, ...prev].slice(0, 4))
+      pushNotification(result.notification)
     } else if (result.reason) {
       setDemoNotice(result.reason)
     }
