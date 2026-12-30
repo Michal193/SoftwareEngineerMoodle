@@ -7,6 +7,7 @@ import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
 import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
+import QuizzesSection from './features/courses/QuizzesSection.jsx'
 import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import CourseMaterialsList from './features/courses/course-materials/CourseMaterialsList.jsx'
@@ -190,6 +191,7 @@ export default function App() {
         <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session && <button onClick={() => navigate('quizzes')}>בחנים</button>}{' '}
       {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('submissions')}>צפייה בהגשות</button>}{' '}
@@ -243,6 +245,8 @@ export default function App() {
       <main><AssignmentSubmissionsSection accessToken={session.access_token} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection session={session} /></main> :
+      screen === 'quizzes' && session ?
+      <main><QuizzesSection session={session} /></main> :
       screen === 'course-analytics' && session?.user.role === 'lecturer' ?
       <CourseAnalyticsDashboard token={session.access_token} /> :
       screen === 'student-tasks' && session?.user.role === 'student' ?

@@ -20,6 +20,8 @@ existing learning materials under course topics.
   `submissionFiles.js` loads the next two files in advance, straight from Supabase Storage, and keeps only the
   nearby files in memory. Other file types can only be downloaded.
 - Every request sends the access token of the current login.
+- `QuizzesSection.jsx` (US 59) is the quizzes screen. `CreateQuizForm.jsx` writes a multiple-choice quiz (its checks are
+  in `quizDraft.js`), and `StaffQuizzes.jsx` lists the saved quizzes and opens them again. `quizzesApi.js` calls the server.
 - The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
 - All members see topics with their assigned materials. Material links open
@@ -46,6 +48,7 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions`
 - `GET /api/courses/submissions/{submission_id}/download` (also renews an expired link in the viewer)
 - `POST /api/courses/{course_id}/topics`
+- `GET` and `POST /api/courses/{course_id}/quizzes`, `GET /api/courses/{course_id}/quizzes/{quiz_id}`
 - `PATCH /api/courses/materials/{material_id}/topic`
 - `POST /api/courses/{course_id}/assignments/{assignment_id}/submissions`
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me`
