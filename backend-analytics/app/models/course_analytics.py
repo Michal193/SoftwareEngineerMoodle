@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic import BaseModel
 
 
@@ -13,6 +14,6 @@ class CourseAnalytics(BaseModel):
 
 class DashboardData(BaseModel):
     course_id: str
-    analytics: CourseAnalytics
+    analytics: Optional[CourseAnalytics] = None
     open_tasks_count: int
     completed_tasks_count: int

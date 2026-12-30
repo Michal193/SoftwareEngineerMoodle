@@ -204,17 +204,20 @@ def get_dashboard_data(
     authenticated_student_id: str,
     user_token: Optional[str] = None,
 ) -> DashboardData:
-    analytics = get_course_analytics(course_id, user_token=user_token)
     tasks = list_tasks(
         authenticated_student_id=authenticated_student_id,
         course_id=course_id,
         user_token=user_token,
     )
-    open_tasks_count = sum(1 for t in tasks if t.status != TaskStatus.completed)
-    completed_tasks_count = sum(1 for t in tasks if t.status == TaskStatus.completed)
+    open_tasks_count = sum(
+        1 for t in tasks if str(getattr(t, "status", "")).lower() != "completed"
+    )
+    completed_tasks_count = sum(
+        1 for t in tasks if str(getattr(t, "status", "")).lower() == "completed"
+    )
     return DashboardData(
         course_id=course_id,
-        analytics=analytics,
+        analytics=None,
         open_tasks_count=open_tasks_count,
         completed_tasks_count=completed_tasks_count,
     )
