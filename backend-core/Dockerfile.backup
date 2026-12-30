@@ -1,0 +1,11 @@
+FROM postgres:17-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /worker
+COPY requirements-backup.txt ./
+RUN python3 -m venv /worker/venv && /worker/venv/bin/pip install --no-cache-dir -r requirements-backup.txt
+COPY app ./app
+RUN useradd --uid 10001 --user-group --no-create-home moodle-backup
+USER moodle-backup
+ENV PATH="/worker/venv/bin:$PATH"
+ENTRYPOINT ["python", "-m", "app.full_backup_scheduler"]
