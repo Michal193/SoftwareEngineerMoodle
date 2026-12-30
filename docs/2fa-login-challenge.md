@@ -1,0 +1,2 @@
+# AB#243 — email OTP login challenge
+Password login for an enrolled account returns a challenge rather than the provider token. Shared OTP persistence, HMAC, expiration, attempt/cooldown mechanics, and the TLS SMTP adapter are introduced here. Pending sessions are encrypted. This is an intermediate branch: do not set either rollout switch or enroll accounts. OTP verification, resend API, and enforcement arrive in AB#252; enrollment in AB#253 and the login screen in AB#260. No cloud SMTP or Auth integration has been run.
