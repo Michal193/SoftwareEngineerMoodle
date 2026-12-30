@@ -118,7 +118,13 @@ export default function AIPractice({ session, onSessionExpired }) {
 
   function submit() {
     request(`/attempts/${encodeURIComponent(attempt.id)}/submit`, { answers },
-      setResult, 'לא ניתן לבדוק את התשובות כרגע. אפשר להגיש שוב.')
+      data => {
+        if (!Number.isFinite(data?.correct) || !Number.isFinite(data?.total) ||
+          !Number.isFinite(data?.percentage) || !Array.isArray(data?.wrongAnswers)) {
+          throw new Error('Practice results unavailable')
+        }
+        setResult(data)
+      }, 'לא ניתן לבדוק את התשובות כרגע. אפשר להגיש שוב.')
   }
 
   function reset() {
