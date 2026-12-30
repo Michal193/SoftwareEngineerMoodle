@@ -40,6 +40,14 @@ class InvalidAssignment(Exception):
     pass
 
 
+class InvalidQuiz(ValueError):
+    pass
+
+
+class QuizNotFound(Exception):
+    pass
+
+
 class NotCourseMember(Exception):
     pass
 
@@ -480,6 +488,111 @@ def create_assignment(
         "created_by": lecturer.lecturer_id,
     }
     return supabase_client.create_assignment(row, lecturer.access_token)
+
+
+def _validated_quiz_content(quiz: dict) -> tuple[str, list[dict]]:
+    title = quiz.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise InvalidQuiz("title must not be blank")
+
+    questions = quiz.get("questions")
+    if not isinstance(questions, list) or not questions:
+        raise InvalidQuiz("questions must contain at least one question")
+
+    clean_questions = []
+    for question_index, question in enumerate(questions):
+        if not isinstance(question, dict):
+            raise InvalidQuiz(f"questions[{question_index}] must be an object")
+        question_text = question.get("question_text")
+        if not isinstance(question_text, str) or not question_text.strip():
+            raise InvalidQuiz(f"questions[{question_index}].question_text must not be blank")
+
+        options = question.get("options")
+        if not isinstance(options, list) or len(options) < 2:
+            raise InvalidQuiz(f"questions[{question_index}] needs at least two options")
+
+        clean_options = []
+        correct_count = 0
+        for option_index, option in enumerate(options):
+            if not isinstance(option, dict):
+                raise InvalidQuiz(
+                    f"questions[{question_index}].options[{option_index}] must be an object"
+                )
+            option_text = option.get("option_text")
+            if not isinstance(option_text, str) or not option_text.strip():
+                raise InvalidQuiz(
+                    f"questions[{question_index}].options[{option_index}].option_text "
+                    "must not be blank"
+                )
+            is_correct = option.get("is_correct", False)
+            if not isinstance(is_correct, bool):
+                raise InvalidQuiz(
+                    f"questions[{question_index}].options[{option_index}].is_correct "
+                    "must be a boolean"
+                )
+            correct_count += is_correct
+            clean_options.append({
+                "option_text": option_text.strip(),
+                "is_correct": is_correct,
+            })
+
+        if correct_count != 1:
+            raise InvalidQuiz(
+                f"questions[{question_index}] needs exactly one correct option"
+            )
+        clean_questions.append({
+            "question_text": question_text.strip(),
+            "options": clean_options,
+        })
+
+    return title.strip(), clean_questions
+
+
+def create_quiz(
+    course_id: str,
+    quiz: dict,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> dict:
+    if not isinstance(course_id, str) or not course_id.strip():
+        raise InvalidQuiz("course_id must not be blank")
+    course_id = course_id.strip()
+    _require_lecturer_course_access(course_id, lecturer)
+    title, questions = _validated_quiz_content(quiz)
+    return supabase_client.create_quiz(
+        course_id,
+        title,
+        questions,
+        lecturer.access_token,
+    )
+
+
+def list_quizzes(
+    course_id: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> list[dict]:
+    if not isinstance(course_id, str) or not course_id.strip():
+        raise InvalidQuiz("course_id must not be blank")
+    course_id = course_id.strip()
+    _require_lecturer_course_access(course_id, lecturer)
+    return supabase_client.list_quizzes(course_id, lecturer.access_token)
+
+
+def get_quiz(
+    course_id: str,
+    quiz_id: str,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> dict:
+    if not isinstance(course_id, str) or not course_id.strip():
+        raise InvalidQuiz("course_id must not be blank")
+    if not isinstance(quiz_id, str) or not quiz_id.strip():
+        raise InvalidQuiz("quiz_id must not be blank")
+    course_id = course_id.strip()
+    quiz_id = quiz_id.strip()
+    _require_lecturer_course_access(course_id, lecturer)
+    quiz = supabase_client.get_quiz(quiz_id, course_id, lecturer.access_token)
+    if quiz is None:
+        raise QuizNotFound
+    return quiz
 
 
 def list_assignments(course_id: str, user: authorization_service.UserPrincipal) -> list[dict]:

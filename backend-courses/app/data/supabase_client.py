@@ -195,6 +195,98 @@ def create_assignment(row: dict, access_token: str) -> dict:
     return rows[0]
 
 
+def _validate_quiz_response(quiz: object) -> dict:
+    quiz_fields = {"id", "course_id", "title", "created_by", "created_at", "questions"}
+    question_fields = {"id", "quiz_id", "question_text", "position", "created_at", "options"}
+    option_fields = {"id", "question_id", "option_text", "is_correct", "position", "created_at"}
+    if not isinstance(quiz, dict) or not quiz_fields.issubset(quiz):
+        raise SupabaseResponseError("Supabase returned an invalid quiz response")
+    if not isinstance(quiz["questions"], list):
+        raise SupabaseResponseError("Supabase returned an invalid quiz response")
+    for question in quiz["questions"]:
+        if not isinstance(question, dict) or not question_fields.issubset(question):
+            raise SupabaseResponseError("Supabase returned an invalid quiz response")
+        if not isinstance(question["options"], list):
+            raise SupabaseResponseError("Supabase returned an invalid quiz response")
+        for option in question["options"]:
+            if not isinstance(option, dict) or not option_fields.issubset(option):
+                raise SupabaseResponseError("Supabase returned an invalid quiz response")
+            if not isinstance(option["is_correct"], bool):
+                raise SupabaseResponseError("Supabase returned an invalid quiz response")
+    return quiz
+
+
+def create_quiz(course_id: str, title: str, questions: list[dict], access_token: str) -> dict:
+    url, key = _config()
+    response = httpx.post(
+        f"{url}/rest/v1/rpc/create_course_quiz",
+        json={
+            "p_course_id": course_id,
+            "p_title": title,
+            "p_questions": questions,
+        },
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid quiz response") from exc
+    return _validate_quiz_response(payload)
+
+
+def list_quizzes(course_id: str, access_token: str) -> list[dict]:
+    rows = select_as_user(
+        "quizzes",
+        access_token,
+        {
+            "select": "id,course_id,title,created_by,created_at",
+            "course_id": f"eq.{course_id}",
+            "order": "created_at.asc,id.asc",
+        },
+    )
+    required_fields = {"id", "course_id", "title", "created_by", "created_at"}
+    if any(
+        not required_fields.issubset(row) or row["course_id"] != course_id
+        for row in rows
+    ):
+        raise SupabaseResponseError("Supabase returned an invalid quiz list")
+    return rows
+
+
+def get_quiz(quiz_id: str, course_id: str, access_token: str) -> dict | None:
+    try:
+        rows = select_as_user(
+            "quizzes",
+            access_token,
+            {
+                "select": (
+                    "id,course_id,title,created_by,created_at,"
+                    "quiz_questions(id,quiz_id,question_text,position,created_at,"
+                    "quiz_options(id,question_id,option_text,is_correct,position,created_at))"
+                ),
+                "id": f"eq.{quiz_id}",
+                "course_id": f"eq.{course_id}",
+                "quiz_questions.order": "position.asc",
+                "quiz_questions.quiz_options.order": "position.asc",
+                "limit": "1",
+            },
+        )
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid quiz response") from exc
+    if not rows:
+        return None
+    quiz = _validate_quiz_response(rows[0])
+    if quiz["id"] != quiz_id or quiz["course_id"] != course_id:
+        raise SupabaseResponseError("Supabase returned a quiz outside the requested course")
+    return quiz
+
+
 def get_material(
     material_id: str,
     course_id: str,
