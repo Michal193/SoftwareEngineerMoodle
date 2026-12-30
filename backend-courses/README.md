@@ -407,3 +407,19 @@ material records follow the contract above. Assignment requests use the
 The course list and the user's role in each course come from
 `GET /api/courses/mine`. Course memberships are added by the project
 administrator in the `course_memberships` table.
+
+## Answering quizzes and quiz grades (US #67, US #68)
+
+Run after `supabase/202612300004_team1_quiz_publish.sql`, in this order:
+`supabase/202612300005_team1_quiz_taking.sql` and `supabase/202612300006_team1_quiz_grades.sql`.
+Their tests are in `supabase/tests/team1_quiz_taking_test.sql` and `team1_quiz_grades_test.sql`.
+
+| Request, under `/api/courses/{course_id}/quizzes/{quiz_id}` | Who | What |
+|---|---|---|
+| `GET /take` | enrolled student, while the quiz is open | questions without the correct answers, and the saved draft |
+| `PUT /answers` | the same | saves `{"answers": {"question id": "option id"}}` |
+| `POST /submit` | the same | saves the last answers and locks the quiz (409 the second time) |
+| `GET /grade` | a student who submitted | her own grade, only after the results were published |
+| `PATCH /results/publish` | course staff, after the quiz closed | lets the students see their grades |
+
+A question gives one point unless `quiz_questions.points` says otherwise; there is no screen for it yet.

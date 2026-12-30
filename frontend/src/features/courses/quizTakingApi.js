@@ -35,3 +35,22 @@ export async function submitQuiz(courseId, quizId, answers, accessToken) {
   if (!receipt?.submitted_at) throw new ServiceError(NOT_CONFIRMED)
   return receipt
 }
+
+// The student's own grade, or only { results_published: false } before the results are published.
+export async function getMyGrade(courseId, quizId, accessToken) {
+  const grade = await requestJson(url(courseId, quizId, 'grade'), { headers: auth(accessToken) })
+  const hasScore = Number.isFinite(grade?.score) && Number.isFinite(grade?.max_score)
+  if (typeof grade?.results_published !== 'boolean' || (grade.results_published && !hasScore)) {
+    throw new ServiceError(UNAVAILABLE)
+  }
+  return grade
+}
+
+// Only for the course staff, after the quiz closed.
+export async function publishResults(courseId, quizId, accessToken) {
+  const results = await requestJson(url(courseId, quizId, 'results/publish'), {
+    method: 'PATCH', headers: auth(accessToken),
+  })
+  if (!results?.results_published) throw new ServiceError(NOT_CONFIRMED)
+  return results
+}
