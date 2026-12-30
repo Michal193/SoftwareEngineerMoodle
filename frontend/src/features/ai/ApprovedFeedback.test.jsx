@@ -60,7 +60,7 @@ it('shows an error when the server fails', async () => {
   stubFetch(fail(502))
   render(<ApprovedFeedback accessToken="test-token" />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('הפעולה נכשלה')
+  expect(await screen.findByRole('alert')).toHaveTextContent('הפעולה לא זמינה כרגע')
   expect(screen.queryByText('עדיין אין משוב מאושר להצגה.')).not.toBeInTheDocument()
 })
 

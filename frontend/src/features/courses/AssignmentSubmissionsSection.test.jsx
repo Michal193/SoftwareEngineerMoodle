@@ -105,4 +105,20 @@ describe('AssignmentSubmissionsSection', () => {
     expect(await screen.findByText('עדיין לא פורסמו מטלות בקורס זה.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'הצגת הגשות' })).toBeDisabled()
   })
+
+  it('opens the viewer on the chosen submission, and closes it when another assignment is chosen', async () => {
+    fetchAssignmentSubmissions.mockResolvedValue([
+      { ...submission, file_name: 'a.docx' },
+      { ...submission, id: 'submission-2', student_name: 'מאיה כהן', file_name: 'b.docx' },
+    ])
+    await chooseAssignment()
+    fireEvent.click(screen.getByRole('button', { name: 'הצגת הגשות' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'צפייה בהגשה של מאיה כהן' }))
+    expect(await screen.findByText(/הגשה 2 מתוך 2/)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'הורדת b.docx' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('מטלה:'), { target: { value: '' } })
+    expect(screen.queryByText(/הגשה 2 מתוך 2/)).not.toBeInTheDocument()
+  })
 })

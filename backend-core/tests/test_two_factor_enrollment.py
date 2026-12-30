@@ -48,7 +48,7 @@ def enrollment(monkeypatch):
     sessions = Mock()
     sessions.set_enabled.side_effect = lambda tx, user, value: settings.update({user: value})
     sessions.is_verified.return_value = True
-    service = TwoFactorService(otp, sessions)
+    service = TwoFactorService(otp, sessions, identity)
     monkeypatch.setitem(app.dependency_overrides, get_identity_repository, lambda: identity)
     monkeypatch.setitem(app.dependency_overrides, get_two_factor_factory, lambda: lambda: service)
     with TestClient(app) as client:

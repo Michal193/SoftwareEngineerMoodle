@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getAssignments } from './assignmentsApi.js'
 import { STAFF } from './courseRoles.js'
 import { getMyCourses } from './coursesApi.js'
+import SubmissionViewer from './SubmissionViewer.jsx'
 import { fetchAssignmentSubmissions } from './submissionsApi.js'
 
 function safeHttpsUrl(value) {
@@ -29,6 +30,7 @@ export default function AssignmentSubmissionsSection({ accessToken }) {
   const [assignments, setAssignments] = useState(null)
   const [assignmentId, setAssignmentId] = useState('')
   const [submissions, setSubmissions] = useState(null)
+  const [viewedIndex, setViewedIndex] = useState(null) // the submission shown in the viewer
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const latestRequest = useRef(0) // an answer to a selection that was replaced is ignored
@@ -60,6 +62,7 @@ export default function AssignmentSubmissionsSection({ accessToken }) {
     setAssignments(null)
     setAssignmentId('')
     setSubmissions(null)
+    setViewedIndex(null)
     if (id) return load(() => getAssignments(id, accessToken), setAssignments)
     latestRequest.current += 1
     setLoading(false)
@@ -72,11 +75,13 @@ export default function AssignmentSubmissionsSection({ accessToken }) {
     setError('')
     setAssignmentId(id)
     setSubmissions(null)
+    setViewedIndex(null)
   }
 
   function loadSubmissions(event) {
     event.preventDefault()
     setSubmissions(null)
+    setViewedIndex(null)
     return load(
       () => fetchAssignmentSubmissions({ courseId, assignmentId, accessToken }),
       setSubmissions,
@@ -133,10 +138,11 @@ export default function AssignmentSubmissionsSection({ accessToken }) {
               <th scope="col">שם הסטודנטית</th>
               <th scope="col">מועד הגשה</th>
               <th scope="col">קובץ</th>
+              <th scope="col">צפייה</th>
             </tr>
           </thead>
           <tbody>
-            {submissions.map(submission => {
+            {submissions.map((submission, index) => {
               const fileUrl = safeHttpsUrl(submission?.file_url)
               return (
                 <tr key={submission.id}>
@@ -151,11 +157,30 @@ export default function AssignmentSubmissionsSection({ accessToken }) {
                       <span>{submission?.file_url ? 'קישור לקובץ אינו תקין' : 'אין קובץ מצורף'}</span>
                     )}
                   </td>
+                  <td>
+                    <button
+                      type="button"
+                      aria-label={`צפייה בהגשה של ${submission.student_name}`}
+                      onClick={() => setViewedIndex(index)}
+                    >
+                      צפייה
+                    </button>
+                  </td>
                 </tr>
               )
             })}
           </tbody>
         </table>
+      )}
+
+      {viewedIndex !== null && submissions && (
+        <SubmissionViewer
+          submissions={submissions}
+          index={viewedIndex}
+          onIndexChange={setViewedIndex}
+          accessToken={accessToken}
+          onClose={() => setViewedIndex(null)}
+        />
       )}
     </section>
   )

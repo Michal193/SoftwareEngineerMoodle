@@ -316,6 +316,9 @@ way to attach a file from the app yet.
 an active lecturer or teaching assistant with membership in the course. Each
 result includes the student name, submission time, file name, and a
 300-second signed `file_url` when a storage path is available.
+All the links are signed in one request to Supabase (US 116), so the time does not
+grow with every student. A file that is missing from the storage gets `null` instead
+of failing the whole list.
 
 ### Download a submission for AI processing
 
