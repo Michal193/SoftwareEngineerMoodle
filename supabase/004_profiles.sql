@@ -43,19 +43,38 @@ create trigger profiles_updated_at before update on public.profiles
 
 -- Runs within the Auth insert transaction. Untrusted metadata supplies only
 -- personal fields; role/status/id/email are determined by the database.
-create or replace function public.create_signup_profile()
-returns trigger language plpgsql security definer set search_path = '' as $$
+-- Keep the newer Core import trigger installed by 202612280101_core_admin.sql
+-- when this older migration is re-run. The import logic has one owner.
+do $migration$
 begin
-  insert into public.profiles (id, first_name, last_name, national_id, email, role, status)
-  values (new.id, btrim(new.raw_user_meta_data ->> 'first_name'),
-    btrim(new.raw_user_meta_data ->> 'last_name'),
-    new.raw_user_meta_data ->> 'national_id', lower(btrim(new.email)), 'student', 'active');
-  return new;
+  if not exists (
+    select 1 from pg_proc p
+    where p.oid = to_regprocedure('public.create_signup_profile()')
+      and position('core-import-v1' in p.prosrc) > 0
+  ) then
+    create or replace function public.create_signup_profile()
+    returns trigger language plpgsql security definer set search_path = '' as $
+    begin
+      -- Trusted machine-account metadata only; a signup user cannot set it.
+      if new.raw_app_meta_data ->> 'storage_role' = 'course_materials_uploader' then
+        return new;
+      end if;
+      insert into public.profiles (id, first_name, last_name, national_id, email, role, status)
+      values (new.id, btrim(new.raw_user_meta_data ->> 'first_name'),
+        btrim(new.raw_user_meta_data ->> 'last_name'),
+        new.raw_user_meta_data ->> 'national_id', lower(btrim(new.email)), 'student', 'active');
+      return new;
+    end;
+    $;
+  end if;
 end;
-$$;
+$migration$;
 revoke all on function public.create_signup_profile() from public, anon, authenticated;
+-- Preserve Team 1's availability monitor exception (AB#280).
 drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile after insert on auth.users
-  for each row execute function public.create_signup_profile();
+  for each row
+  when ((new.raw_app_meta_data ->> 'machine_role') is distinct from 'availability_monitor')
+  execute function public.create_signup_profile();
 
 commit;
