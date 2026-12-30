@@ -80,7 +80,7 @@ it('does not show the feedback as published when the approval fails', async () =
   click('אישור')
   click('כן, לאשר')
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('הפעולה נכשלה')
+  expect(await screen.findByRole('alert')).toHaveTextContent('הפעולה לא זמינה כרגע')
   expect(screen.queryByText('המשוב אושר.')).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: /ממתין לאישור/ })).toBeInTheDocument()
 })

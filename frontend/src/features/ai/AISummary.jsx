@@ -137,7 +137,7 @@ export default function AISummary({ session, onSessionExpired, onSaveSessionExpi
     } catch (exception) {
       setError(exception.name === 'TimeoutError'
         ? 'יצירת הסיכום ארכה זמן רב מדי. ניתן לנסות שוב.'
-        : 'אירעה שגיאה ביצירת הסיכום. ניתן לנסות שוב.')
+        : 'הפעולה לא זמינה כרגע. אפשר לנסות שוב מאוחר יותר.')
     } finally {
       setLoading(false)
     }

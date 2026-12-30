@@ -53,7 +53,7 @@ it.each([
   [404, /לא נמצאו/],
   [415, /אינו נתמך/],
   [422, /ריק/],
-  [502, /הבדיקה נכשלה/],
+  [502, /הפעולה לא זמינה כרגע/],
 ])('shows a clear message for status %i', async (status, message) => {
   stubFetch(fail(status))
   start('demo-1')
@@ -84,5 +84,5 @@ it('does not report success for an unexpected answer', async () => {
   stubFetch(ok({}))
   start('demo-1')
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('הבדיקה נכשלה')
+  expect(await screen.findByRole('alert')).toHaveTextContent('הפעולה לא זמינה כרגע')
 })
