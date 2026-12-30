@@ -11,7 +11,8 @@ async function responseBody(response) {
 function dateBound(value, endOfDay = false) {
   if (!value) return ''
   const time = endOfDay ? '23:59:59.999' : '00:00:00.000'
-  return new Date(`${value}T${time}Z`).toISOString()
+  const date = new Date(`${value}T${time}Z`)
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString()
 }
 
 export async function getCourseEngagement(
@@ -20,10 +21,14 @@ export async function getCourseEngagement(
 ) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {}
   const query = new URLSearchParams()
-  if (filters.dateFrom) query.set('date_from', dateBound(filters.dateFrom))
-  if (filters.dateTo) query.set('date_to', dateBound(filters.dateTo, true))
-  if (filters.materialType) query.set('material_type', filters.materialType.trim())
-  if (filters.studentId) query.set('student_id', filters.studentId.trim())
+  const dateFrom = dateBound(filters.dateFrom)
+  const dateTo = dateBound(filters.dateTo, true)
+  const materialType = filters.materialType?.trim()
+  const studentId = filters.studentId?.trim()
+  if (dateFrom) query.set('date_from', dateFrom)
+  if (dateTo) query.set('date_to', dateTo)
+  if (materialType) query.set('material_type', materialType)
+  if (studentId) query.set('student_id', studentId)
   query.set('sort_by', filters.sortBy || 'material')
   query.set('sort_order', filters.sortOrder || 'asc')
 

@@ -44,6 +44,9 @@ function errorMessage(error) {
   if (error.status === 401 || error.status === 403) {
     return 'אין הרשאה לצפות בנתוני המעורבות של קורס זה.'
   }
+  if (error.status === 422) {
+    return 'המסננים או טווח התאריכים אינם תקינים. בדקו את הערכים ונסו שוב.'
+  }
   if (error.status === 503) {
     return 'לא ניתן לאמת הרשאות לקורס כרגע. נסו שוב מאוחר יותר.'
   }
@@ -69,10 +72,10 @@ export default function EngagementMetricsWidget({ courseId = '', token = '' }) {
   const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS)
 
   const hasAppliedFilters = Boolean(
-    appliedFilters.dateFrom
-      || appliedFilters.dateTo
-      || appliedFilters.materialType
-      || appliedFilters.studentId,
+    appliedFilters.dateFrom?.trim()
+      || appliedFilters.dateTo?.trim()
+      || appliedFilters.materialType?.trim()
+      || appliedFilters.studentId?.trim(),
   )
 
   useEffect(() => {
