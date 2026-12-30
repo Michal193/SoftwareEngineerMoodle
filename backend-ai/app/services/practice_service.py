@@ -40,6 +40,8 @@ class GeneratedQuestions(BaseModel):
 async def generate_questions(
     material: str, count: int, detail_level: str = "standard"
 ) -> list[GeneratedQuestion]:
+    if not material or not material.strip():
+        raise ValueError("Study material is required")
     guidance = DETAIL_LEVEL_GUIDANCE.get(detail_level, DETAIL_LEVEL_GUIDANCE["standard"])
     instruction = (
         f"Generate exactly {count} distinct multiple-choice questions in Hebrew based on the "

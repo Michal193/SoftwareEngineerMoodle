@@ -292,3 +292,122 @@ def test_practice_rejects_invalid_detail_level(provider, invalid_level):
             assert provider == []
 
     asyncio.run(scenario())
+
+@pytest.mark.parametrize(("body", "expected_status"), [
+    ({"course_id": "software", "mode": "practice"}, 422),
+    ({"course_id": "software", "topic_id": "   ", "mode": "practice"}, 422),
+    ({"course_id": "   ", "topic_id": "requirements", "mode": "practice"}, 422),
+    ({"course_id": "unknown-course", "topic_id": "requirements", "mode": "practice"}, 404),
+    ({"course_id": "software", "topic_id": "unknown-topic", "mode": "practice"}, 404),
+])
+def test_practice_validates_course_and_topic_before_calling_ai(provider, body, expected_status):
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=body)
+            assert response.status_code == expected_status
+            assert provider == []
+
+    asyncio.run(scenario())
+
+
+def test_practice_gemini_integration_sends_prompt_schema_and_retries_503(monkeypatch):
+    calls = []
+
+    async def authenticate(token):
+        return STUDENT if token == "student" else None
+
+    async def create(owner, course_id, topic_id, mode, source, items):
+        assert len(items) == 5
+        return uuid4()
+
+    def handle_gemini(request):
+        calls.append(request)
+        assert request.headers["x-goog-api-key"] == "test-gemini-key"
+        assert request.url.path.endswith(":generateContent")
+        payload = json.loads(request.content)
+        instruction = payload["systemInstruction"]["parts"][0]["text"]
+        assert "exactly 5 distinct multiple-choice questions in Hebrew" in instruction
+        assert "דרישות ובדיקות" in payload["contents"][0]["parts"][0]["text"]
+        assert payload["generationConfig"]["responseMimeType"] == "application/json"
+        assert "responseJsonSchema" in payload["generationConfig"]
+        if len(calls) == 1:
+            return httpx.Response(503, json={"error": "temporarily unavailable"})
+        body = json.dumps({"questions": questions(5)}, ensure_ascii=False)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": body}]}}]})
+
+    client_class = httpx.AsyncClient
+    monkeypatch.setenv("GOOGLE_AI_KEY", "test-gemini-key")
+    monkeypatch.setattr(practice_routes, "rate_limiter", practice_service.PracticeRateLimiter())
+    monkeypatch.setattr(supabase_client, "verified_user_id", authenticate)
+    monkeypatch.setattr(practice_repository, "create_attempt", create)
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: client_class(**kw) if "transport" in kw else client_class(
+            transport=httpx.MockTransport(handle_gemini), **kw,
+        ),
+    )
+
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=PRACTICE)
+            assert response.status_code == 201, response.text
+            data = response.json()
+            assert len(data["questions"]) == 5
+            assert all(set(item) == {"id", "question", "options"} for item in data["questions"])
+            assert len(calls) == 2
+
+    asyncio.run(scenario())
+
+
+def test_practice_returns_502_when_gemini_key_is_missing(monkeypatch):
+    async def authenticate(token):
+        return STUDENT if token == "student" else None
+
+    monkeypatch.delenv("GOOGLE_AI_KEY", raising=False)
+    monkeypatch.setattr(practice_routes, "rate_limiter", practice_service.PracticeRateLimiter())
+    monkeypatch.setattr(supabase_client, "verified_user_id", authenticate)
+
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=PRACTICE)
+            assert response.status_code == 502
+
+    asyncio.run(scenario())
+
+
+def test_practice_returns_504_on_gemini_timeout(monkeypatch):
+    async def authenticate(token):
+        return STUDENT if token == "student" else None
+
+    async def slow_generate(*args, **kwargs):
+        raise httpx.TimeoutException("timed out")
+
+    monkeypatch.setattr(practice_routes, "rate_limiter", practice_service.PracticeRateLimiter())
+    monkeypatch.setattr(supabase_client, "verified_user_id", authenticate)
+    monkeypatch.setattr(practice_service.ai_service, "generate_text", slow_generate)
+
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=PRACTICE)
+            assert response.status_code == 504
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("bad_questions", [
+    questions(4),
+    [{**questions(5)[0], "question": "שאלה זהה"} for _ in range(5)],
+])
+def test_practice_rejects_wrong_count_or_duplicate_questions_from_ai(provider, monkeypatch, bad_questions):
+    async def bad_generation(*args, **kwargs):
+        return json.dumps({"questions": bad_questions}, ensure_ascii=False)
+
+    monkeypatch.setattr(practice_service.ai_service, "generate_text", bad_generation)
+
+    async def scenario():
+        async with http_client() as client:
+            response = await client.post(f"{PATH}/attempts", headers=AUTH, json=PRACTICE)
+            assert response.status_code == 502
+
+    asyncio.run(scenario())

@@ -4,7 +4,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.student_content import Token
 from app.data import practice_repository, supabase_client
@@ -28,12 +28,13 @@ async def require_principal(token: Token) -> UUID:
 
 
 Principal = Annotated[UUID, Depends(require_principal)]
+NonEmptyId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class StartPractice(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    course_id: str = Field(min_length=1, max_length=100)
-    topic_id: str | None = Field(default=None, min_length=1, max_length=100)
+    course_id: NonEmptyId
+    topic_id: NonEmptyId | None = None
     mode: Literal["practice", "exam"]
     source: Literal["demo", "course"] = "demo"
     detail_level: Literal["basic", "standard", "detailed"] = "standard"
