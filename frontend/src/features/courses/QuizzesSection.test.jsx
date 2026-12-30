@@ -26,6 +26,8 @@ beforeEach(() => {
     'GET /course-1/quizzes': [200, []],
     'POST /course-1/quizzes': [201, saved],
     'GET /course-1/quizzes/quiz-1': [200, { ...saved, questions }],
+    'GET /course-1/quizzes/published': [200, []],
+    'GET /course-2/quizzes/published': [200, []],
   }
   vi.stubGlobal('fetch', vi.fn(async (url, options) => {
     const reply = server[`${options?.method ?? 'GET'} ${url.split('/api/courses')[1]}`]

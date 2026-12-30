@@ -28,3 +28,19 @@ export async function createQuiz(courseId, quiz, accessToken) {
   if (!saved?.id) throw new ServiceError(NOT_CONFIRMED) // only an answer with an ID confirms the save
   return saved
 }
+
+// Publishes the quiz, or changes the window of a published one. The times are ISO strings in UTC.
+export async function publishQuiz(courseId, quizId, { opensAt, closesAt }, accessToken) {
+  const quiz = await requestJson(`${quizUrl(courseId, quizId)}/publish`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...auth(accessToken) },
+    body: JSON.stringify({ opens_at: opensAt, closes_at: closesAt }),
+  })
+  if (!quiz?.is_published) throw new ServiceError(NOT_CONFIRMED)
+  return quiz
+}
+
+// The published quizzes, for every member of the course. `status` follows the clock of the server.
+export function getPublishedQuizzes(courseId, accessToken) {
+  return requestArray(`${quizzesPath(courseId)}/published`, accessToken)
+}

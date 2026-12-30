@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import CreateQuizForm from './CreateQuizForm.jsx'
+import PublishQuizForm from './PublishQuizForm.jsx'
 import { getQuiz, getQuizzes } from './quizzesApi.js'
+import { formatTime, quizStatus, STATUS_TEXT } from './quizWindow.js'
 
 // What the course staff sees: the form, the saved quizzes, and each quiz with its answers.
 export default function StaffQuizzes({ courseId, accessToken }) {
@@ -16,6 +18,10 @@ export default function StaffQuizzes({ courseId, accessToken }) {
       .catch(requestError => active && setError(requestError.message))
     return () => { active = false }
   }, [courseId, accessToken, reload])
+
+  function showPublished(published) {
+    setQuizzes(current => current.map(quiz => (quiz.id === published.id ? { ...quiz, ...published } : quiz)))
+  }
 
   return (
     <>
@@ -38,7 +44,17 @@ export default function StaffQuizzes({ courseId, accessToken }) {
           {quizzes.map(quiz => (
             <li key={quiz.id}>
               <h4>{quiz.title}</h4>
+              <p>
+                מצב: {STATUS_TEXT[quizStatus(quiz)]}
+                {quiz.is_published && `. פתיחה: ${formatTime(quiz.opens_at)}, סגירה: ${formatTime(quiz.closes_at)}`}
+              </p>
               <QuizContent courseId={courseId} quiz={quiz} accessToken={accessToken} />
+              <PublishQuizForm
+                courseId={courseId}
+                quiz={quiz}
+                accessToken={accessToken}
+                onPublished={showPublished}
+              />
             </li>
           ))}
         </ul>

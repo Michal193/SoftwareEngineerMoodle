@@ -19,6 +19,8 @@ existing learning materials under course topics.
 - Every request sends the access token of the current login.
 - `QuizzesSection.jsx` (US 59) is the quizzes screen. `CreateQuizForm.jsx` writes a multiple-choice quiz (its checks are
   in `quizDraft.js`), and `StaffQuizzes.jsx` lists the saved quizzes and opens them again. `quizzesApi.js` calls the server.
+- `PublishQuizForm.jsx` (US 66) sets when a quiz opens and closes, and publishes it. `StudentQuizzes.jsx` lists the published
+  quizzes, and its start button works only while the server says that the quiz is open. Times are sent in UTC.
 - The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
 - All members see topics with their assigned materials. Material links open
@@ -46,6 +48,7 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/submissions/{submission_id}/download`
 - `POST /api/courses/{course_id}/topics`
 - `GET` and `POST /api/courses/{course_id}/quizzes`, `GET /api/courses/{course_id}/quizzes/{quiz_id}`
+- `PATCH /api/courses/{course_id}/quizzes/{quiz_id}/publish`, `GET /api/courses/{course_id}/quizzes/published`
 - `PATCH /api/courses/materials/{material_id}/topic`
 - `POST /api/courses/{course_id}/assignments/{assignment_id}/submissions`
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me`
