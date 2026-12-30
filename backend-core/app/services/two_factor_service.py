@@ -1,4 +1,4 @@
-"""Core email 2FA workflow for verified profile enrollment."""
+"""Core email 2FA workflow. An actual provider session is released only after OTP."""
 import base64
 import json
 import time
@@ -6,6 +6,9 @@ from uuid import UUID
 
 from app.services.auth_service import AuthenticationUnavailable
 from app.services.email_otp import OTPError
+
+ROLES = {'student', 'lecturer', 'teaching_assistant', 'admin'}
+
 
 def session_claims(token, user_id):
     """Decode claims ONLY from a provider-issued or provider-validated token."""
@@ -26,8 +29,20 @@ def session_claims(token, user_id):
 
 
 class TwoFactorService:
-    def __init__(self, otp, sessions):
-        self.otp, self.sessions = otp, sessions
+    def __init__(self, otp, sessions, identity):
+        self.otp, self.sessions, self.identity = otp, sessions, identity
+
+    def start_login(self, session):
+        token, user_id = session['access_token'], session['user']['id']
+        sid, expiry = session_claims(token, user_id)
+        def before(tx):
+            self.sessions.require_rollout(tx)
+            if tx.profile['is_2fa_enabled'] is not True:
+                raise AuthenticationUnavailable()
+        def persist(tx, challenge):
+            self.sessions.save_pending(tx, challenge, token, expiry)
+        return self.otp.start(user_id=user_id, purpose='login', binding=sid,
+                              before_create=before, on_created=persist)
 
     def start_enrollment(self, identity):
         sid, _ = session_claims(identity.token, identity.user_id)
