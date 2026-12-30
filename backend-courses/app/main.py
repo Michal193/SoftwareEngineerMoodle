@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes import router
 from app.api.learning_materials import router as learning_materials_router
 from app.api.course_admin import router as course_admin_router
+from app.api.grade_audit_routes import router as grade_audit_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-courses")
 logger = logging.getLogger("uvicorn.error")  # shows up in `docker compose logs`
@@ -23,6 +24,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/courses")
+app.include_router(grade_audit_router, prefix="/api/courses")
 app.include_router(learning_materials_router, prefix="/api/courses")
 app.include_router(course_admin_router, prefix="/api/courses")
 

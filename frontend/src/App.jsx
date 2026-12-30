@@ -7,9 +7,12 @@ import StudentSuggestions from './features/ai/StudentSuggestions.jsx'
 import ApprovedFeedback from './features/ai/ApprovedFeedback.jsx'
 import FeedbackReview from './features/ai/FeedbackReview.jsx'
 import CourseAssignmentsSection from './features/courses/CourseAssignmentsSection.jsx'
+import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
 import CourseManagement from './features/courses/CourseManagement.jsx'
+import CourseMaterialsList from './features/courses/course-materials/CourseMaterialsList.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
+import CourseAnalyticsDashboard from './features/analytics/CourseAnalyticsDashboard.jsx'
 import GradeDashboard from './features/analytics/GradeDashboard.jsx'
 import NotificationSettingsPage from './features/analytics/NotificationSettingsPage.jsx'
 import NotificationToast, { isSafeRelativeUrl } from './features/analytics/NotificationToast.jsx'
@@ -242,10 +245,13 @@ export default function App() {
         <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
       </>}
       {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
+      {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
+      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('submissions')}>צפייה בהגשות</button>}{' '}
       {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
       {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
       {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
+      {session?.user.role === 'student' && <button onClick={() => navigate('course-materials')}>הורדת חומרי קורס</button>}{' '}
       {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
       {session?.user.role === 'admin' && <>
@@ -291,10 +297,16 @@ export default function App() {
       <main><InitialReview key={session.user.id} accessToken={session.access_token} onSessionExpired={expireSession} /></main> :
       screen === 'courses' && session ?
       <main><CoursesWorkspace session={session} /></main> :
+      screen === 'submissions' && ['lecturer', 'teaching_assistant'].includes(session?.user.role) ?
+      <main><AssignmentSubmissionsSection accessToken={session.access_token} /></main> :
       screen === 'assignments' && session ?
       <main><CourseAssignmentsSection session={session} /></main> :
+      screen === 'course-analytics' && session?.user.role === 'lecturer' ?
+      <CourseAnalyticsDashboard token={session.access_token} /> :
       screen === 'student-tasks' && session?.user.role === 'student' ?
       <main><AssignmentDashboard token={session.access_token} /></main> :
+      screen === 'course-materials' && session?.user.role === 'student' ?
+      <main><CourseMaterialsList accessToken={session.access_token} /></main> :
       screen === 'notifications-settings' && session ?
       <main><NotificationSettingsPage session={session} /></main> :
       screen === 'approved-feedback' && session ?
