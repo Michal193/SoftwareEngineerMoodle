@@ -123,6 +123,8 @@ export default function AIPractice({ session, onSessionExpired }) {
 
   function reset() {
     setAttempt(null)
+    setAnswers([])
+    setCurrentQuestion(0)
     setResult(null)
     setError('')
   }
@@ -211,11 +213,12 @@ export default function AIPractice({ session, onSessionExpired }) {
     </>}
     {busy && <p role="status">{attempt ? 'בודק תשובות…' : 'מייצר שאלות…'}</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <>
+    {result && <section aria-label="סיכום תוצאות">
       <h2>תוצאות {labels[mode]}</h2>
       <p>{result.correct} מתוך {result.total} תשובות נכונות · {result.percentage}%</p>
+      <p>התוצאות מוצגות לך בלבד ואינן משפיעות על הציון הרשמי בקורס.</p>
       <PracticeResults results={result} />
-    </>}
+    </section>}
     {attempt && <p><button disabled={busy} onClick={reset}>תרגול חדש</button></p>}
   </main>
 }
