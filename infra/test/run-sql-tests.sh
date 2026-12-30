@@ -21,4 +21,10 @@ psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/audit_log_unauthorized_access
 psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/202612280101_core_admin.sql
 psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/202612280101_core_admin.sql
 psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/core_admin_test.sql
+# AB#265: replay each older migration separately. The enhanced trigger must
+# still provision the requested role and write an audit event after each replay.
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/004_profiles.sql
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/core_admin_test.sql
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/202612140000_storage_uploader_profile.sql
+psql -X -v ON_ERROR_STOP=1 -f /repo/supabase/tests/core_admin_test.sql
 echo 'Synthetic SQL tests passed (this is not a live Supabase Auth test).'
