@@ -12,7 +12,7 @@ from fastapi import (
     status,
 )
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
 from app.data.supabase_client import (
     SupabaseDependencyUnavailable,
@@ -141,6 +141,86 @@ class AssignmentResponse(BaseModel):
     guidelines_file_name: str | None = None
     guidelines_content_type: str | None = None
     guidelines_file_size_bytes: int | None = None
+
+
+class QuizOptionCreate(BaseModel):
+    option_text: str
+    is_correct: StrictBool = False
+
+    @field_validator("option_text")
+    @classmethod
+    def strip_and_require_option_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("option_text must not be blank")
+        return value
+
+
+class QuizQuestionCreate(BaseModel):
+    question_text: str
+    options: list[QuizOptionCreate] = Field(min_length=2)
+
+    @field_validator("question_text")
+    @classmethod
+    def strip_and_require_question_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("question_text must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def require_one_correct_option(self):
+        if sum(option.is_correct for option in self.options) != 1:
+            raise ValueError("each question needs exactly one correct option")
+        return self
+
+
+class QuizCreateRequest(BaseModel):
+    title: str
+    questions: list[QuizQuestionCreate] = Field(min_length=1)
+
+    @field_validator("title")
+    @classmethod
+    def strip_and_require_title(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("title must not be blank")
+        return value
+
+
+class QuizOptionResponse(BaseModel):
+    id: str
+    question_id: str
+    option_text: str
+    is_correct: bool
+    position: int
+    created_at: datetime
+
+
+class QuizQuestionResponse(BaseModel):
+    id: str
+    quiz_id: str
+    question_text: str
+    position: int
+    created_at: datetime
+    options: list[QuizOptionResponse]
+
+
+class QuizResponse(BaseModel):
+    id: str
+    course_id: str
+    title: str
+    created_by: str
+    created_at: datetime
+    questions: list[QuizQuestionResponse]
+
+
+class QuizSummaryResponse(BaseModel):
+    id: str
+    course_id: str
+    title: str
+    created_by: str
+    created_at: datetime
 
 
 class AssignmentGuidelinesDownloadResponse(BaseModel):
@@ -290,6 +370,42 @@ def _create_assignment(
         raise HTTPException(status_code=502, detail="Supabase request failed")
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Cannot reach Supabase")
+
+
+def _create_quiz(
+    course_id: str,
+    quiz: QuizCreateRequest,
+    lecturer: authorization_service.LecturerPrincipal,
+) -> dict:
+    try:
+        return courses_service.create_quiz(course_id, quiz.model_dump(), lecturer)
+    except authorization_service.LecturerNotAuthorized as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course access verification is not configured") from exc
+    except courses_service.InvalidQuiz as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured") from exc
+    except (SupabaseResponseError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Failed to create quiz in Supabase") from exc
+
+
+def _read_quiz(action, *args):
+    try:
+        return action(*args)
+    except authorization_service.LecturerNotAuthorized as exc:
+        raise HTTPException(status_code=403, detail="Lecturer is not authorized for this course") from exc
+    except authorization_service.EnrollmentAuthorizationUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Course access verification is not configured") from exc
+    except courses_service.QuizNotFound as exc:
+        raise HTTPException(status_code=404, detail="Quiz not found") from exc
+    except courses_service.InvalidQuiz as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured") from exc
+    except (SupabaseResponseError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail="Failed to read quiz data from Supabase") from exc
 
 
 def _get_assignment_submissions(
@@ -614,6 +730,74 @@ def create_assignment(
     lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
 ):
     return _create_assignment(course_id, assignment, lecturer)
+
+
+@router.post(
+    "/{course_id}/quizzes",
+    response_model=QuizResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a multiple-choice quiz",
+    responses={
+        400: {"description": "The course ID is blank"},
+        401: {"description": "Lecturer authentication is required"},
+        403: {"description": "The lecturer is not authorized for this course"},
+        422: {"description": "The quiz or one of its questions/options is invalid"},
+        502: {"description": "Supabase could not create the quiz"},
+        503: {"description": "Supabase or lecturer authorization is not configured"},
+    },
+)
+def create_quiz(
+    course_id: str,
+    quiz: QuizCreateRequest,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    return _create_quiz(course_id, quiz, lecturer)
+
+
+@router.get(
+    "/{course_id}/quizzes",
+    response_model=list[QuizSummaryResponse],
+    summary="List quizzes in a course",
+    responses={
+        401: {"description": "Lecturer authentication is required"},
+        403: {"description": "The lecturer is not authorized for this course"},
+        502: {"description": "Supabase could not return the quizzes"},
+        503: {"description": "Supabase or lecturer authorization is not configured"},
+    },
+)
+def list_quizzes(
+    course_id: str,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    return _read_quiz(courses_service.list_quizzes, course_id, lecturer)
+
+
+@router.get(
+    "/{course_id}/quizzes/{quiz_id}",
+    response_model=QuizResponse,
+    summary="Read a quiz for lecturer reopening",
+    responses={
+        401: {"description": "Lecturer authentication is required"},
+        403: {"description": "The lecturer is not authorized for this course"},
+        404: {"description": "The quiz was not found in this course"},
+        502: {"description": "Supabase could not return the quiz"},
+        503: {"description": "Supabase or lecturer authorization is not configured"},
+    },
+)
+def get_quiz(
+    course_id: str,
+    quiz_id: str,
+    lecturer: authorization_service.LecturerPrincipal = Depends(get_current_lecturer),
+):
+    if not course_id.strip():
+        raise HTTPException(status_code=400, detail="Course ID is required")
+    if not quiz_id.strip():
+        raise HTTPException(status_code=400, detail="Quiz ID is required")
+    return _read_quiz(courses_service.get_quiz, course_id, quiz_id, lecturer)
 
 
 @router.post(
