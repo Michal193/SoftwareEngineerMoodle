@@ -167,6 +167,68 @@ describe('the student list', () => {
     await waitFor(() => expect(startButton()).toBeEnabled())
   })
 
+  describe('after submitting', () => {
+    const gradeUrl = 'GET /course-1/quizzes/quiz-1/grade'
+    const viewButton = () => screen.findByRole('button', { name: 'צפייה בהגשה של בוחן 1' })
+    const quiz = {
+      questions: [{ id: 'q-1', question_text: 'שאלה', options: [{ id: 'o-1', option_text: 'תשובה' }] }],
+      answers: { 'q-1': 'o-1' }, opens_at: at(-1), closes_at: at(1),
+    }
+    const submittedQuiz = { ...quiz, status: 'submitted', submitted_at: at(0) }
+
+    it.each(['open', 'closed'])('offers to view the submission while the quiz is %s', async status => {
+      server[listUrl] = [200, [row(status)]]
+      server[gradeUrl] = [200, { results_published: false }]
+      server['GET /course-1/quizzes/quiz-1/take'] = [200, submittedQuiz]
+      render(<QuizzesSection session={student} />)
+
+      const button = await viewButton()
+      expect(screen.queryByRole('button', { name: 'התחלת בוחן 1' })).not.toBeInTheDocument()
+      fireEvent.click(button)
+      expect(await screen.findByText('הבוחן הוגש בהצלחה')).toBeInTheDocument()
+      expect(screen.getByLabelText('תשובה')).toBeDisabled()
+    })
+
+    it('changes the button when the student comes back from submitting', async () => {
+      server[gradeUrl] = [404, { detail: 'No submitted quiz' }]
+      server['GET /course-1/quizzes/quiz-1/take'] = [200, { ...quiz, status: 'draft', submitted_at: null }]
+      server['POST /course-1/quizzes/quiz-1/submit'] = [200, { submitted_at: at(0) }]
+      render(<QuizzesSection session={student} />)
+      await screen.findByText('בוחן 1')
+      fireEvent.click(startButton())
+      fireEvent.click(await screen.findByRole('button', { name: 'הגשת הבוחן' }))
+      fireEvent.click(screen.getByRole('button', { name: 'כן, להגיש' }))
+      await screen.findByText('הבוחן הוגש בהצלחה')
+
+      server[gradeUrl] = [200, { results_published: false }]
+      fireEvent.click(screen.getByRole('button', { name: 'חזרה לרשימת הבחנים' }))
+      expect(await viewButton()).toBeEnabled()
+    })
+
+    it('keeps the start button when the check fails, and checks again on the next refresh', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      server[gradeUrl] = [503, {}]
+      render(<QuizzesSection session={student} />)
+      await screen.findByText('בוחן 1')
+      expect(startButton()).toBeEnabled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      server[gradeUrl] = [200, { results_published: true, score: 1, max_score: 1 }]
+      await act(() => vi.advanceTimersByTimeAsync(30000))
+      expect(await viewButton()).toBeEnabled()
+    })
+
+    it('asks only once about a quiz that was not submitted', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      server[gradeUrl] = [404, { detail: 'No submitted quiz' }]
+      render(<QuizzesSection session={student} />)
+      await screen.findByText('בוחן 1')
+      await act(() => vi.advanceTimersByTimeAsync(60000))
+      expect(startButton()).toBeEnabled()
+      expect(fetch.mock.calls.filter(([url]) => url.endsWith('/grade'))).toHaveLength(1)
+    })
+  })
+
   it('shows an empty list, and an error with a retry', async () => {
     server[listUrl] = [502, {}]
     render(<QuizzesSection session={student} />)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getPublishedQuizzes } from './quizzesApi.js'
+import { getMyGrade } from './quizTakingApi.js'
 import { formatTime, STATUS_TEXT } from './quizWindow.js'
 
 const REFRESH_MS = 30000
@@ -11,7 +12,24 @@ export default function StudentQuizzes({ courseId, accessToken, onStart, onShowG
   const [error, setError] = useState('')
   const [startError, setStartError] = useState('')
   const [starting, setStarting] = useState('')
+  const [submitted, setSubmitted] = useState([]) // IDs of the quizzes that this student submitted
+  const checked = useRef(new Set()) // quizzes that the server already answered about
   const active = useRef(true)
+
+  // The list does not say which quizzes were submitted, but the server has a grade answer only for a
+  // submitted quiz. When the check fails the usual button stays, and the next refresh checks again.
+  async function findSubmitted(list) {
+    const unknown = list.filter(quiz => quiz.status !== 'upcoming' && !checked.current.has(quiz.id))
+    await Promise.all(unknown.map(async ({ id }) => {
+      try {
+        await getMyGrade(courseId, id, accessToken)
+        checked.current.add(id)
+        if (active.current) setSubmitted(current => [...new Set([...current, id])])
+      } catch (requestError) {
+        if (requestError.detail === 'No submitted quiz') checked.current.add(id)
+      }
+    }))
+  }
 
   async function load({ quiet = false } = {}) {
     if (!quiet) setError('')
@@ -20,6 +38,7 @@ export default function StudentQuizzes({ courseId, accessToken, onStart, onShowG
       if (active.current) {
         setQuizzes(result)
         setError('')
+        findSubmitted(result)
       }
       return result
     } catch (requestError) {
@@ -71,14 +90,20 @@ export default function StudentQuizzes({ courseId, accessToken, onStart, onShowG
               <p>
                 {STATUS_TEXT[quiz.status]}. פתיחה: {formatTime(quiz.opens_at)}, סגירה: {formatTime(quiz.closes_at)}
               </p>
-              <button
-                type="button"
-                disabled={quiz.status !== 'open' || Boolean(starting)}
-                aria-label={`התחלת ${quiz.title}`}
-                onClick={() => start(quiz)}
-              >
-                התחלת הבוחן
-              </button>{' '}
+              {submitted.includes(quiz.id) ? (
+                <button type="button" aria-label={`צפייה בהגשה של ${quiz.title}`} onClick={() => onStart(quiz)}>
+                  צפייה בהגשה
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={quiz.status !== 'open' || Boolean(starting)}
+                  aria-label={`התחלת ${quiz.title}`}
+                  onClick={() => start(quiz)}
+                >
+                  התחלת הבוחן
+                </button>
+              )}{' '}
               {quiz.status !== 'upcoming' && (
                 <button type="button" aria-label={`הציון שלי ב${quiz.title}`} onClick={() => onShowGrade(quiz)}>
                   הציון שלי
