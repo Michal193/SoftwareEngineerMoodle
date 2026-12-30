@@ -1,6 +1,5 @@
-"""Data layer for answering quizzes (AB#272) and quiz grades (AB#274).
+"""Data layer for answering quizzes (AB#272): calls the functions of 202612300005_team1_quiz_taking.sql.
 
-Calls the database functions of 202612300005_team1_quiz_taking.sql and 202612300006_team1_quiz_grades.sql.
 They always act for the student whose token is sent.
 """
 import httpx
@@ -12,11 +11,11 @@ from app.data.supabase_client import SupabaseResponseError, _config
 _client = httpx.Client(timeout=10, limits=httpx.Limits(max_connections=50, max_keepalive_connections=20))
 
 
-def _call_function(name: str, params: dict, access_token: str) -> dict:
+def call_quiz_function(name: str, course_id: str, quiz_id: str, access_token: str, **params) -> dict:
     url, key = _config()
     response = _client.post(
         f"{url}/rest/v1/rpc/{name}",
-        json=params,
+        json={"p_course_id": course_id, "p_quiz_id": quiz_id, **params},
         headers={"apikey": key, "Authorization": f"Bearer {access_token}"},
     )
     try:
@@ -33,19 +32,13 @@ def _call_function(name: str, params: dict, access_token: str) -> dict:
     return payload
 
 
-def _quiz(course_id: str, quiz_id: str) -> dict:
-    return {"p_course_id": course_id, "p_quiz_id": quiz_id}
-
-
 def take_quiz(course_id: str, quiz_id: str, access_token: str) -> dict:
-    return _call_function("take_quiz", _quiz(course_id, quiz_id), access_token)
+    return call_quiz_function("take_quiz", course_id, quiz_id, access_token)
 
 
 def save_quiz_answers(course_id: str, quiz_id: str, answers: dict[str, str], access_token: str) -> dict:
-    return _call_function(
-        "save_quiz_answers", {**_quiz(course_id, quiz_id), "p_answers": answers}, access_token
-    )
+    return call_quiz_function("save_quiz_answers", course_id, quiz_id, access_token, p_answers=answers)
 
 
 def submit_quiz(course_id: str, quiz_id: str, answers: dict[str, str], access_token: str) -> dict:
-    return _call_function("submit_quiz", {**_quiz(course_id, quiz_id), "p_answers": answers}, access_token)
+    return call_quiz_function("submit_quiz", course_id, quiz_id, access_token, p_answers=answers)

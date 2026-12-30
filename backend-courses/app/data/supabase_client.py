@@ -196,7 +196,7 @@ def create_assignment(row: dict, access_token: str) -> dict:
 
 
 # Added to the quizzes table by 202612300004_team1_quiz_publish.sql (AB#270).
-QUIZ_PUBLISH_FIELDS = "is_published,opens_at,closes_at,published_at"
+QUIZ_PUBLISH_FIELDS = "is_published,opens_at,closes_at,published_at,results_published"
 
 
 def _validate_quiz_response(quiz: object) -> dict:
