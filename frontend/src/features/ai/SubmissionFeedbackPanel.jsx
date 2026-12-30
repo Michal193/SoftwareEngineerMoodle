@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import "./SubmissionFeedbackPanel.css";
+import { getFeedbackBundle } from "./feedbackApi.js";
 
 function formatFileSize(sizeBytes) {
   if (typeof sizeBytes !== "number" || Number.isNaN(sizeBytes) || sizeBytes < 0) {
@@ -14,40 +15,144 @@ function formatFileSize(sizeBytes) {
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function normalizeBundleEntries(entries, authorType) {
+  if (!Array.isArray(entries)) return [];
+  return entries.map((entry, index) => ({
+    ...entry,
+    id: entry.id ?? `${authorType}-${index}`,
+    author_type: entry.author_type ?? entry.source_type ?? authorType,
+    comment_text:
+      entry.body ?? entry.comment_text ?? entry.commentText ?? entry.feedback_text ?? "",
+  }));
+}
+
+function extractInsightsAndRecommendations(items) {
+  const seen = new Set();
+  const points = [];
+
+  for (const item of items) {
+    const baseKey = String(item?.id ?? item?.submission_id ?? "item");
+    const sources = [
+      {
+        kind: "תובנה",
+        tag: "insight",
+        values: [
+          ...(Array.isArray(item?.insights) ? item.insights : []),
+          ...(Array.isArray(item?.ai_insights?.insights) ? item.ai_insights.insights : []),
+        ],
+      },
+      {
+        kind: "המלצה",
+        tag: "rec",
+        values: [
+          ...(Array.isArray(item?.recommendations) ? item.recommendations : []),
+          ...(Array.isArray(item?.ai_insights?.recommendations)
+            ? item.ai_insights.recommendations
+            : []),
+        ],
+      },
+    ];
+
+    for (const group of sources) {
+      group.values.forEach((value, idx) => {
+        const text = typeof value === "string" ? value : value?.text ?? value?.body ?? "";
+        if (!text) return;
+        const dedupeKey = `${baseKey}:${group.tag}:${text}`;
+        if (seen.has(dedupeKey)) return;
+        seen.add(dedupeKey);
+        points.push({
+          id: `${baseKey}-${group.tag}-${idx}`,
+          kind: group.kind,
+          text,
+        });
+      });
+    }
+  }
+
+  return points;
+}
+
 export default function SubmissionFeedbackPanel({
   assignmentTitle = "מטלה שהוגשה",
+  assignmentId,
+  studentId,
+  submissionId,
+  accessToken,
+  onSessionExpired,
+  bundle: bundleProp,
   feedbackItems = [],
   attachments = [],
   onOpenAttachment,
 }) {
+  const [fetchedBundle, setFetchedBundle] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setFetchedBundle(null);
+    setError("");
+
+    if (bundleProp || !assignmentId || !studentId || !accessToken) {
+      setIsLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setIsLoading(true);
+
+    getFeedbackBundle(assignmentId, studentId, accessToken, {
+      submissionId,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setFetchedBundle(data);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err?.status === 401) {
+          setFetchedBundle(null);
+          onSessionExpired?.();
+          return;
+        }
+        setError(err?.message || "הפעולה נכשלה. נסו שוב מאוחר יותר.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [bundleProp, assignmentId, studentId, submissionId, accessToken, onSessionExpired]);
+
+  const bundle = bundleProp ?? fetchedBundle;
+
+  const bundleLecturerItems = normalizeBundleEntries(bundle?.lecturer_feedback, "lecturer");
+  const bundleAiItems = normalizeBundleEntries(bundle?.ai_feedback, "ai");
+  const bundleAttachments = [
+    ...(bundle?.lecturer_feedback ?? []),
+    ...(bundle?.ai_feedback ?? []),
+  ].flatMap((entry) => (Array.isArray(entry?.attachments) ? entry.attachments : []));
+
   const safeFeedbackItems = Array.isArray(feedbackItems) ? feedbackItems : [];
   const safeAttachments = Array.isArray(attachments) ? attachments : [];
 
-  const lecturerComments = safeFeedbackItems.filter(
-    (item) => item.author_type === "lecturer" || item.authorType === "lecturer"
-  );
-  const aiFeedbackItems = safeFeedbackItems.filter(
-    (item) => item.author_type === "ai" || item.authorType === "ai"
-  );
+  const lecturerComments = [
+    ...bundleLecturerItems,
+    ...safeFeedbackItems.filter(
+      (item) => item.author_type === "lecturer" || item.authorType === "lecturer"
+    ),
+  ];
+  const aiFeedbackItems = [
+    ...bundleAiItems,
+    ...safeFeedbackItems.filter(
+      (item) => item.author_type === "ai" || item.authorType === "ai"
+    ),
+  ];
 
-  const aiInsights = safeFeedbackItems.flatMap((item) => {
-    const raw = item.ai_insights;
-    if (!raw) return [];
-    const insights = Array.isArray(raw.insights) ? raw.insights : [];
-    const recommendations = Array.isArray(raw.recommendations) ? raw.recommendations : [];
-    return [
-      ...insights.map((text, idx) => ({
-        id: `${item.id ?? "ai"}-insight-${idx}`,
-        kind: "תובנה",
-        text,
-      })),
-      ...recommendations.map((text, idx) => ({
-        id: `${item.id ?? "ai"}-rec-${idx}`,
-        kind: "המלצה",
-        text,
-      })),
-    ];
-  });
+  const allItemsForInsights = [...bundleAiItems, ...safeFeedbackItems];
+  const aiInsights = extractInsightsAndRecommendations(allItemsForInsights);
+
+  const mergedAttachments = [...bundleAttachments, ...safeAttachments];
 
   return (
     <section
@@ -66,6 +171,17 @@ export default function SubmissionFeedbackPanel({
         </div>
       </header>
 
+      {isLoading && (
+        <p role="status" className="mb-3 text-sm text-slate-500">
+          טוען משוב…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mb-3 text-sm text-rose-700">
+          {error}
+        </p>
+      )}
+
       <div className="submission-feedback-grid grid grid-cols-1 gap-4 md:grid-cols-2">
         <div
           aria-label="הערות מרצה"
@@ -82,7 +198,7 @@ export default function SubmissionFeedbackPanel({
                   className="rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-800"
                 >
                   <p className="submission-feedback-multiline">
-                    {comment.comment_text ?? comment.commentText}
+                    {comment.comment_text ?? comment.commentText ?? comment.body}
                   </p>
                 </li>
               ))}
@@ -109,7 +225,7 @@ export default function SubmissionFeedbackPanel({
                   className="rounded-md border border-indigo-100 bg-white p-3 text-sm text-slate-800"
                 >
                   <p className="submission-feedback-multiline">
-                    {entry.comment_text ?? entry.commentText}
+                    {entry.comment_text ?? entry.commentText ?? entry.body}
                   </p>
                 </div>
               ))}
@@ -139,11 +255,11 @@ export default function SubmissionFeedbackPanel({
         className="mt-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4"
       >
         <h3 className="mb-3 text-sm font-semibold text-slate-800">קבצי משוב מצורפים</h3>
-        {safeAttachments.length === 0 ? (
+        {mergedAttachments.length === 0 ? (
           <p className="text-sm text-slate-500">לא צורפו קבצי משוב למטלה זו.</p>
         ) : (
           <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
-            {safeAttachments.map((file, index) => {
+            {mergedAttachments.map((file, index) => {
               const sizeLabel = formatFileSize(file.size_bytes ?? file.sizeBytes);
               const fileName = file.file_name ?? file.fileName ?? "קובץ מצורף";
               return (

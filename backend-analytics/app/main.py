@@ -7,26 +7,36 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
-from app.services import at_risk_scanner_service
+from app.services import assignment_reminder_service, at_risk_scanner_service
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-analytics")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scan_task = None
+    background_tasks: list[asyncio.Task] = []
     if at_risk_scanner_service.is_at_risk_scan_enabled():
-        scan_task = asyncio.create_task(
-            at_risk_scanner_service.run_periodic_at_risk_scan(),
-            name="at-risk-scan",
+        background_tasks.append(
+            asyncio.create_task(
+                at_risk_scanner_service.run_periodic_at_risk_scan(),
+                name="at-risk-scan",
+            )
+        )
+    if assignment_reminder_service.is_reminder_job_enabled():
+        background_tasks.append(
+            asyncio.create_task(
+                assignment_reminder_service.run_scheduled_assignment_reminders(),
+                name="assignment-deadline-reminders",
+            )
         )
     try:
         yield
     finally:
-        if scan_task is not None:
-            scan_task.cancel()
+        for task in background_tasks:
+            task.cancel()
+        for task in background_tasks:
             try:
-                await scan_task
+                await task
             except asyncio.CancelledError:
                 pass
 

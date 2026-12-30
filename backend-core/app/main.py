@@ -18,6 +18,7 @@ from app.api.account_guard import active_identity
 from app.api.audit_routes import router as audit_router
 from app.api.security_log_middleware import security_log_middleware
 from app.api.security_log_routes import router as security_log_router
+from app.api.two_factor_routes import router as two_factor_router
 from app.services import backup_scheduler
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-core")
@@ -48,6 +49,7 @@ app.include_router(password_reset_router, prefix="/api/core")
 app.include_router(audit_router, prefix="/api/core")
 app.include_router(security_log_router, prefix="/api/core")
 app.middleware("http")(security_log_middleware)  # #251: log every 401/403 (after the response)
+app.include_router(two_factor_router, prefix="/api/core")
 
 
 @app.middleware("http")

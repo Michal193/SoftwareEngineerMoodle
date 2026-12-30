@@ -1,13 +1,19 @@
 """backend-courses - Course Content & Assignments.
 Layers: api/ (HTTP routes) -> services/ (business logic) -> data/ (Supabase access).
 """
+import logging
 import os
-from fastapi import FastAPI
+
+import httpx
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.api.routes import router
 from app.api.learning_materials import router as learning_materials_router
+from app.api.grade_audit_routes import router as grade_audit_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-courses")
+logger = logging.getLogger("uvicorn.error")  # shows up in `docker compose logs`
 
 app = FastAPI(title="backend-courses", description="Course Content & Assignments")
 app.add_middleware(
@@ -17,7 +23,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router, prefix="/api/courses")
+app.include_router(grade_audit_router, prefix="/api/courses")
 app.include_router(learning_materials_router, prefix="/api/courses")
+
+
+# AB#280: the last safety net, for errors that a route did not handle itself.
+# The details go only to the server log; the client gets a short, clean answer.
+@app.exception_handler(httpx.HTTPError)
+async def dependency_unavailable(request: Request, error: httpx.HTTPError):
+    """Another server (Supabase or a service) is down, too slow or answered with an error."""
+    logger.error("%s %s: dependency failed (%s)", request.method, request.url.path, type(error).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Service temporarily unavailable"})
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, error: Exception):
+    # uvicorn also writes the full traceback to the server log.
+    logger.error("%s %s: unexpected %s", request.method, request.url.path, type(error).__name__)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 @app.get("/health")

@@ -3,7 +3,7 @@ import { publishAssignment } from './assignmentsApi.js'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
-export default function PublishAssignmentForm({ courseId, onPublished }) {
+export default function PublishAssignmentForm({ courseId, accessToken, onPublished }) {
   const [title, setTitle] = useState('')
   const [instructions, setInstructions] = useState('')
   const [dueDate, setDueDate] = useState('')
@@ -31,14 +31,14 @@ export default function PublishAssignmentForm({ courseId, onPublished }) {
 
     setLoading(true)
     try {
-      const result = await publishAssignment(courseId, {
+      const assignment = await publishAssignment(courseId, {
         title: title.trim(),
         instructions: instructions.trim(),
         due_date: new Date(dueDate).toISOString(),
         topic_id: topicId.trim() || null,
-      })
-      onPublished(result.assignment)
-      setNotice(result.notice || 'המטלה פורסמה בהצלחה.')
+      }, accessToken)
+      onPublished(assignment)
+      setNotice('המטלה פורסמה בהצלחה.')
       setTitle('')
       setInstructions('')
       setDueDate('')
