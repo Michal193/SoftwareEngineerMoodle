@@ -91,7 +91,7 @@ async function openAsLecturer(writeAnswer) {
 }
 
 function createTopic() {
-  fireEvent.change(screen.getByPlaceholderText('שם הנושא'), { target: { value: 'נושא חדש' } })
+  fireEvent.change(screen.getByLabelText('שם הנושא'), { target: { value: 'נושא חדש' } })
   fireEvent.click(screen.getByRole('button', { name: 'צור נושא' }))
 }
 
@@ -99,7 +99,7 @@ it('keeps the topic title when the answer to creating it is cut off', async () =
   await openAsLecturer(() => new Response('{', { status: 201 }))
   createTopic()
   expect(await screen.findByRole('alert')).toHaveTextContent('לא התקבל אישור שהפעולה נשמרה')
-  expect(screen.getByPlaceholderText('שם הנושא')).toHaveValue('נושא חדש')
+  expect(screen.getByLabelText('שם הנושא')).toHaveValue('נושא חדש')
 })
 
 it('does not claim that a material was assigned when the answer is cut off', async () => {
