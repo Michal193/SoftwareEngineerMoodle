@@ -1,0 +1,40 @@
+/* AB#110: accessibility and small-screen basics for every screen.
+   :where() keeps these rules weak on purpose: any class or inline style of a screen wins. */
+
+:where(*, *::before, *::after) { box-sizing: border-box; }
+
+body {
+  font-family: 'Segoe UI', Arial, sans-serif;
+  line-height: 1.5;
+  /* Long file names and links wrap instead of pushing the page sideways. */
+  overflow-wrap: anywhere;
+}
+:where(table) { overflow-wrap: break-word; }
+
+/* AB#227: nothing is wider than its container, from 360px to 1920px. */
+:where(img, video, iframe, input, select, textarea, button, fieldset) { max-inline-size: 100%; }
+:where(fieldset) { min-inline-size: 0; }
+:where(ul, ol) { padding-inline-start: 1.5rem; }
+
+/* AB#228: controls that are easy to read and to tap. */
+:where(button, input, select, textarea) { font: inherit; }
+:where(button:not([class]), select, input:not([type='checkbox'], [type='radio'])) { min-block-size: 2.25rem; }
+:where(nav button) { margin-block: 0.125rem; }
+
+/* AB#228: the element that has keyboard focus is always visible.
+   The white ring keeps the blue line readable on dark backgrounds too. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #1a56db;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+/* Text for screen readers only. */
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

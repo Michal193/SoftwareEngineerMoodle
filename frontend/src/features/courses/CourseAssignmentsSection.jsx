@@ -72,7 +72,7 @@ function AssignmentsContent({ session }) {
 
   return (
     <section dir="rtl" style={box}>
-      <h2>מטלות הקורס</h2>
+      <h1>מטלות הקורס</h1>
       {courses?.length > 0 && (
         <p>
           <label>
@@ -107,7 +107,7 @@ function AssignmentsContent({ session }) {
 
       {!loading && !error && course && (
         <section aria-label="מטלות שפורסמו">
-          <h3>מטלות שפורסמו</h3>
+          <h2>מטלות שפורסמו</h2>
           {assignments.length === 0 ? (
             <p>עדיין לא פורסמו מטלות בקורס זה.</p>
           ) : (
@@ -115,7 +115,7 @@ function AssignmentsContent({ session }) {
               {assignments.map(assignment => (
                 <li key={assignment.id}>
                   <article>
-                    <h4>{assignment.title}</h4>
+                    <h3>{assignment.title}</h3>
                     <p>{assignment.instructions}</p>
                     <p>מועד הגשה: {formatDueDate(assignment.due_date)}</p>
                     {assignment.topic_id && <p>מזהה נושא: {assignment.topic_id}</p>}

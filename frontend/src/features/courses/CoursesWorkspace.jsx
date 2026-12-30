@@ -138,7 +138,7 @@ function CourseContent({ session }) {
 
   return (
     <section style={box} dir="rtl">
-      <h2>נושאים וחומרי לימוד</h2>
+      <h1>נושאים וחומרי לימוד</h1>
 
       {courses?.length > 0 && (
         <p>
@@ -155,7 +155,7 @@ function CourseContent({ session }) {
       )}
       {courses?.length === 0 && <p>עדיין אין קורסים שמשויכים אלייך.</p>}
 
-      {loading && <p>טוען נושאים וחומרי לימוד…</p>}
+      {loading && <p role="status">טוען נושאים וחומרי לימוד…</p>}
       {error && <p role="alert" style={{ color: 'crimson' }}>שגיאה: {error}</p>}
       {error && !loading && (
         <button type="button" onClick={() => (course ? loadCourseContent() : loadCourses())}>
@@ -166,12 +166,13 @@ function CourseContent({ session }) {
       {!loading && !error && canManage && (
         <>
           <section style={{ ...box, marginTop: 16 }}>
-            <h3>יצירת נושא חדש</h3>
+            <h2>יצירת נושא חדש</h2>
             <form onSubmit={handleCreateTopic}>
+              <label htmlFor="new-topic-title">שם הנושא</label>{' '}
               <input
+                id="new-topic-title"
                 value={topicTitle}
                 onChange={event => setTopicTitle(event.target.value)}
-                placeholder="שם הנושא"
               />{' '}
               <button type="submit">צור נושא</button>
             </form>
@@ -185,7 +186,7 @@ function CourseContent({ session }) {
           />
 
           <section style={{ ...box, marginTop: 16 }}>
-            <h3>שיוך חומר לנושא</h3>
+            <h2>שיוך חומר לנושא</h2>
             {safeMaterials.length === 0 ? (
               <p>אין חומרים בקורס.</p>
             ) : (
@@ -211,6 +212,7 @@ function CourseContent({ session }) {
                             : 'לא משויך לנושא'}
                       </p>
                       <select
+                        aria-label={`נושא עבור ${material.title}`}
                         value={
                           assignmentDrafts[material.id] ??
                           material.topic_id ??
@@ -267,7 +269,7 @@ function CourseContent({ session }) {
 
               return (
                 <section key={topic.id} style={box}>
-                  <h3>{topic.title}</h3>
+                  <h2>{topic.title}</h2>
                   {assignedMaterials.length === 0 ? (
                     <p>אין חומרים משויכים לנושא זה.</p>
                   ) : (
@@ -282,6 +284,7 @@ function CourseContent({ session }) {
                               style={{ direction: 'ltr' }}
                             >
                               {material.title} — {material.file_name}
+                              <span className="sr-only"> (נפתח בלשונית חדשה)</span>
                             </a>
                           ) : (
                             <span>
