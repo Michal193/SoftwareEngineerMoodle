@@ -6,6 +6,7 @@ import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
 import SubmitAssignmentForm from './SubmitAssignmentForm.jsx'
+import './courses.css'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -71,7 +72,7 @@ function AssignmentsContent({ session }) {
   }
 
   return (
-    <section dir="rtl" style={box}>
+    <section className="course-screen" dir="rtl" style={box}>
       <h1>מטלות הקורס</h1>
       {courses?.length > 0 && (
         <p>

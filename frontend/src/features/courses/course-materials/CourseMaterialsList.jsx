@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getMaterials, getMyCourses, getTopics } from '../coursesApi.js'
 import { downloadFile } from '../fileDownload.js'
 import { ServiceError } from '../serviceErrors.js'
+import '../courses.css'
 
 function formatDate(isoDate) {
   const date = new Date(isoDate)
@@ -108,7 +109,7 @@ export default function CourseMaterialsList({ accessToken }) {
   const unassigned = materials.filter(item => !topicIds.has(item.topic_id))
 
   return (
-    <section dir="rtl" aria-label="חומרי לימוד לפי נושאים">
+    <section className="course-screen" dir="rtl" aria-label="חומרי לימוד לפי נושאים">
       <h1>הורדת חומרי קורס</h1>
       {courses?.length === 0 && <p>עדיין אין קורסים שמשויכים אלייך.</p>}
       {courses?.length > 0 && (

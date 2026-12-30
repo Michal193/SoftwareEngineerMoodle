@@ -9,6 +9,7 @@ import {
 import { ROLE_NAMES, STAFF } from './courseRoles.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import UploadMaterialForm from './UploadMaterialForm.jsx'
+import './courses.css'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -137,7 +138,7 @@ function CourseContent({ session }) {
   }
 
   return (
-    <section style={box} dir="rtl">
+    <section className="course-screen" style={box} dir="rtl">
       <h1>נושאים וחומרי לימוד</h1>
 
       {courses?.length > 0 && (
