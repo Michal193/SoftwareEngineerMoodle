@@ -164,7 +164,10 @@ export default function App() {
   async function handleDemoGradeNotification() {
     if (!session?.user?.id || !isActiveSession()) return
     setDemoNotice('')
-    const result = await triggerSampleGradeNotification({ userId: session.user.id })
+    const result = await triggerSampleGradeNotification({
+      userId: session.user.id,
+      accessToken: session.access_token,
+    })
     if (!isActiveSession()) return
     if (result.created && result.notification) {
       pushNotification(result.notification)
