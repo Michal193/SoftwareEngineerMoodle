@@ -37,12 +37,12 @@
 1. נוספו 3 שורות ל-`infra_checks` ב-QA, ונלקח גיבוי: `backup_2026-12-29T20-29-51.json` הועלה ל-bucket `backups` בפרויקט moodle-backups.
 2. העותק המקומי נמחק, והקובץ **הורד מ-Storage של moodle-backups** (Download בדשבורד), כמו באסון שבו השרת אבד.
 3. "קריסה": `drop table public.infra_checks;` ב-QA.
-4. מבנה: הורץ `supabase/001_infra_checks.sql` (כולל ה-`grant` ל-anon).
+4. מבנה: הורץ `supabase/001_infra_checks.sql` **בגרסה של PR #103**, כלומר כולל השורה `grant select, insert on public.infra_checks to anon, authenticated;`. עד ש-#103 ימוזג ל-main, צריך להריץ את השורה הזו ידנית מיד אחרי 001.
 5. `python -m app.restore_cli` יצר את קובץ השחזור, והוא הורץ ב-SQL Editor. 3 השורות חזרו זהות.
 
 **לקחים:**
-- **קודם מבנה, אחר כך נתונים.** קובץ השחזור לא יוצר טבלאות. בתרגיל דילגנו בטעות על שלב 3 וקיבלנו `relation "public.infra_checks" does not exist`.
-- **בפרויקט Supabase חדש צריך `grant` מפורש ל-anon.** בלי זה הגיבוי נכשל ב-`401 permission denied` (תוקן ב-001, AB#313).
+- **קודם מבנה, אחר כך נתונים.** קובץ השחזור לא יוצר טבלאות. בתרגיל דילגנו בטעות על שלב 4 (המבנה) וקיבלנו `relation "public.infra_checks" does not exist`.
+- **בפרויקט Supabase חדש צריך `grant` מפורש ל-anon.** בלי זה הגיבוי נכשל ב-`401 permission denied` (השורה נוספת ל-001 ב-PR #103, AB#313. עד שהוא ימוזג, מריצים אותה ידנית).
 - לפני הרצת השחזור, לוודא שבלשונית של ה-SQL Editor נמצא **קובץ השחזור** (מתחיל ב-`-- Restore script`), ולא קובץ אחר.
 
 ## ⏳ פתוח
