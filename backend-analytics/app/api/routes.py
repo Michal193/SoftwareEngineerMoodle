@@ -2,7 +2,8 @@ import hmac
 import logging
 import os
 from dataclasses import dataclass
-from typing import Optional
+from datetime import datetime
+from typing import Literal, Optional
 from uuid import UUID
 
 import httpx
@@ -343,12 +344,30 @@ def create_activity_log(
 )
 def get_course_engagement(
     course_id: str,
+    date_from: Optional[datetime] = Query(default=None),
+    date_to: Optional[datetime] = Query(default=None),
+    material_type: Optional[str] = Query(default=None, min_length=1, max_length=100),
+    student_id: Optional[str] = Query(default=None, min_length=1, max_length=255),
+    sort_by: Literal[
+        "material",
+        "date",
+        "total_views",
+        "unique_viewers",
+        "average_dwell_seconds",
+    ] = Query(default="material"),
+    sort_order: Literal["asc", "desc"] = Query(default="asc"),
     lecturer: AuthenticatedUser = Depends(require_lecturer_course_access),
 ):
     try:
         return activity_service.get_material_engagement_metrics(
             course_id,
             user_token=lecturer.token,
+            date_from=date_from,
+            date_to=date_to,
+            material_type=material_type,
+            student_id=student_id,
+            sort_by=sort_by,
+            sort_order=sort_order,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -8,10 +8,32 @@ async function responseBody(response) {
   }
 }
 
-export async function getCourseEngagement(courseId, { token = '', signal } = {}) {
+function dateBound(value, endOfDay = false) {
+  if (!value) return ''
+  const time = endOfDay ? '23:59:59.999' : '00:00:00.000'
+  const date = new Date(`${value}T${time}Z`)
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString()
+}
+
+export async function getCourseEngagement(
+  courseId,
+  { token = '', signal, filters = {} } = {},
+) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {}
+  const query = new URLSearchParams()
+  const dateFrom = dateBound(filters.dateFrom)
+  const dateTo = dateBound(filters.dateTo, true)
+  const materialType = filters.materialType?.trim()
+  const studentId = filters.studentId?.trim()
+  if (dateFrom) query.set('date_from', dateFrom)
+  if (dateTo) query.set('date_to', dateTo)
+  if (materialType) query.set('material_type', materialType)
+  if (studentId) query.set('student_id', studentId)
+  query.set('sort_by', filters.sortBy || 'material')
+  query.set('sort_order', filters.sortOrder || 'asc')
+
   const response = await fetch(
-    `${SERVICES.analytics}/api/analytics/courses/${encodeURIComponent(courseId)}/engagement`,
+    `${SERVICES.analytics}/api/analytics/courses/${encodeURIComponent(courseId)}/engagement?${query}`,
     { headers, signal },
   )
   const body = await responseBody(response)
