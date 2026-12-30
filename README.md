@@ -223,6 +223,10 @@ Each backend service and the frontend includes unit testing frameworks (e.g., Py
 * **Requirement:** Minimum **80% code coverage** per service.
 * Tests validate business logic, token validation, permission checks, and AI response sanitization.
 
+### Core Login Load Test
+
+The [isolated login benchmark](docs/login-load-test.md) runs 1,000 concurrent logins with synthetic accounts and a local Auth stub.
+
 ### System & Integration Testing (E2E)
 The project mandates at least **10 automated End-to-End integration tests** built using **Playwright** or **Selenium**, verifying cross-module system journeys:
 
