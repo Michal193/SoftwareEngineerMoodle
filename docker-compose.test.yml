@@ -1,0 +1,36 @@
+# Standalone, synthetic-only database. No shared .env, secret or host port.
+name: moodle-sprint2-test
+services:
+  test-db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: moodle_sprint2_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: synthetic-test-only
+    volumes:
+      - ./infra/test/bootstrap.sql:/docker-entrypoint-initdb.d/bootstrap.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d moodle_sprint2_test']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [test]
+  sql-tests:
+    image: postgres:17-bookworm
+    entrypoint: [sh, /repo/infra/test/run-sql-tests.sh]
+    environment:
+      PGHOST: test-db
+      PGDATABASE: moodle_sprint2_test
+      PGUSER: postgres
+      PGPASSWORD: synthetic-test-only
+    volumes:
+      - .:/repo:ro
+    depends_on:
+      test-db:
+        condition: service_healthy
+    networks: [test]
+networks:
+  test:
+    internal: true
