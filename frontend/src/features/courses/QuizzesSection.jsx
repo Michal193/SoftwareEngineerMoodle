@@ -4,6 +4,7 @@ import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import StaffQuizzes from './StaffQuizzes.jsx'
 import StudentQuizzes from './StudentQuizzes.jsx'
+import TakeQuiz from './TakeQuiz.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -65,12 +66,7 @@ function QuizzesContent({ session }) {
         <StudentQuizzes key={courseId} courseId={courseId} accessToken={accessToken} onStart={setStartedQuiz} />
       )}
       {course && !isStaff && startedQuiz && (
-        // The questions screen of US 67 (AB#273) replaces this message.
-        <>
-          <h3>{startedQuiz.title}</h3>
-          <p role="status">הבוחן פתוח, אבל מסך המענה על השאלות עדיין לא זמין.</p>
-          <button type="button" onClick={() => setStartedQuiz(null)}>חזרה לרשימת הבחנים</button>
-        </>
+        <TakeQuiz session={session} courseId={courseId} quiz={startedQuiz} onBack={() => setStartedQuiz(null)} />
       )}
     </section>
   )
