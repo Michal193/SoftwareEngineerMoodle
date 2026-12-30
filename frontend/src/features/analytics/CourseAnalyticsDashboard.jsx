@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import EngagementMetricsWidget from './EngagementMetricsWidget.jsx'
 import { getCourseAnalytics } from './courseAnalyticsApi.js'
+import GradeDistributionChart from './GradeDistributionChart.jsx'
 
 function resolveAuthToken(explicitToken) {
   if (explicitToken) return explicitToken
@@ -247,6 +248,7 @@ export default function CourseAnalyticsDashboard({ courseId = '', token = '' }) 
               detail="שיעור הגשה בקורס"
             />
           </section>
+          <GradeDistributionChart analytics={summary} />
           <EngagementMetricsWidget courseId={selectedCourseId} token={authToken} />
         </>
       )}
