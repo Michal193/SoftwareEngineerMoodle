@@ -1,5 +1,6 @@
 // Calls the feedback review API of backend-ai (task 157). See docs/ai-feedback-api.md.
 import { SERVICES } from '../../api.js'
+import { withTimeLimit } from './timeLimit.js'
 
 const ERRORS = {
   401: 'יש להתחבר מחדש למערכת.',
@@ -7,17 +8,21 @@ const ERRORS = {
   404: 'המשוב לא נמצא. רעננו את הרשימה.',
   409: 'המשוב כבר אושר ולא ניתן לשנות אותו. רעננו את הרשימה.',
 }
-const GENERIC_ERROR = 'הפעולה נכשלה. נסו שוב מאוחר יותר.'
+const GENERIC_ERROR = 'הפעולה לא זמינה כרגע. אפשר לנסות שוב מאוחר יותר.'
+// AB#281: longer than the server's own limits, so only a service that hangs is stopped.
+const TIMEOUT_MS = 30000
 
 async function call(path, accessToken, { method = 'GET', body, signal } = {}) {
   let response
+  let data
   try {
     response = await fetch(`${SERVICES.ai}/api/ai/feedback${path}`, {
       method,
-      signal,
+      signal: withTimeLimit(signal, TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
       body: body && JSON.stringify(body),
     })
+    if (response.ok) data = await response.json()
   } catch (e) {
     if (e.name === 'AbortError') throw e
     throw new Error(GENERIC_ERROR)
@@ -26,7 +31,7 @@ async function call(path, accessToken, { method = 'GET', body, signal } = {}) {
     // The status lets a screen react to an expired session (task 159).
     throw Object.assign(new Error(ERRORS[response.status] || GENERIC_ERROR), { status: response.status })
   }
-  return response.json()
+  return data
 }
 
 export const listFeedback = (status, accessToken, signal) =>

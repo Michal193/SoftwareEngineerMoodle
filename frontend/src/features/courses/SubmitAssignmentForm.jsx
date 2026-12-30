@@ -157,12 +157,13 @@ export default function SubmitAssignmentForm({ courseId, assignment, accessToken
             id={`submission-file-${assignment.id}`}
             type="file"
             accept={ACCEPTED_TYPES}
+            aria-describedby={`submission-help-${assignment.id}`}
             onChange={event => {
               setFile(event.target.files?.[0] || null)
               setError('')
             }}
           />
-          <p>פורמטים מותרים: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV. עד 5 MiB.</p>
+          <p id={`submission-help-${assignment.id}`}>פורמטים מותרים: PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, CSV. עד 5 MiB.</p>
           <button type="submit" disabled={Boolean(pending)}>
             {pending === 'submit' ? 'שולחת…' : 'שליחת המטלה'}
           </button>
