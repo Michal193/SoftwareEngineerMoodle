@@ -366,6 +366,48 @@ def create_signed_submission_url(
     return normalized_url
 
 
+def create_signed_submission_urls(
+    storage_paths: list[str],
+    expires_in: int,
+    access_token: str,
+) -> dict[str, str]:
+    """Sign many files in one request (US 116). A file that cannot be signed is left out."""
+    if not storage_paths:
+        return {}
+    url, key = _config()
+    encoded_paths = {path: _encode_storage_path(path, "submissions") for path in storage_paths}
+    headers = _headers(key)
+    headers["Authorization"] = f"Bearer {access_token}"
+    response = httpx.post(
+        f"{url}/storage/v1/object/sign/submissions",
+        json={"expiresIn": expires_in, "paths": list(encoded_paths)},
+        headers=headers,
+        timeout=10,
+    )
+    response.raise_for_status()
+
+    try:
+        items = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signing response") from exc
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise SupabaseResponseError("Supabase returned an invalid signing response")
+
+    signed_urls = {}
+    for item in items:
+        path, signed_url = item.get("path"), item.get("signedURL")
+        if item.get("error") or not isinstance(signed_url, str) or path not in encoded_paths:
+            continue
+        # Only the token is taken from the answer: the address is always our own project's.
+        token = urlsplit(signed_url).query
+        if not token:
+            raise SupabaseResponseError("Supabase returned an unexpected submission signed URL")
+        signed_urls[path] = _normalize_submission_signed_url(
+            f"/object/sign/submissions/{encoded_paths[path]}?{token}", url
+        )
+    return signed_urls
+
+
 def get_assignment(
     assignment_id: str,
     course_id: str,

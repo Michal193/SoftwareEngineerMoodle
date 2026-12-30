@@ -58,10 +58,10 @@ def test_lecturer_retrieves_assignment_submissions_with_signed_file_link(
     )
     monkeypatch.setattr(
         supabase_client,
-        "create_signed_submission_url",
-        lambda storage_path, expires_in, access_token: (
-            calls.append(("sign", storage_path, expires_in, access_token))
-            or "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed"
+        "create_signed_submission_urls",
+        lambda storage_paths, expires_in, access_token: (
+            calls.append(("sign", storage_paths, expires_in, access_token))
+            or {storage_paths[0]: "https://example.supabase.co/storage/v1/object/sign/submissions/file?token=signed"}
         ),
     )
 
@@ -83,7 +83,7 @@ def test_lecturer_retrieves_assignment_submissions_with_signed_file_link(
     assert calls == [
         ("access", "lecturer-1", "course-1"),
         ("query", "course-1", "assignment-1", "lecturer-token"),
-        ("sign", "course-1/assignment-1/work.pdf", 300, "lecturer-token"),
+        ("sign", ["course-1/assignment-1/work.pdf"], 300, "lecturer-token"),
     ]
 
 
@@ -293,7 +293,7 @@ def test_unsafe_submission_storage_path_is_rejected(
     )
     monkeypatch.setattr(
         supabase_client,
-        "create_signed_submission_url",
+        "create_signed_submission_urls",
         lambda *_: pytest.fail("must not sign a URL for an unsafe storage path"),
     )
 
@@ -583,3 +583,78 @@ def test_non_parseable_submission_timestamp_returns_gateway_error(
     )
 
     assert response.status_code == 502
+
+
+def sign_many(monkeypatch, answer, status=200):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+    requests = []
+
+    def fake_post(url, **kwargs):
+        requests.append((url, kwargs))
+        return httpx.Response(status, json=answer, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    return requests
+
+
+def test_large_class_is_signed_in_one_request_and_a_missing_file_does_not_fail_the_list(
+    authorized_client, monkeypatch
+):
+    paths = [f"course-1/assignment-1/student-{number}/file.pdf" for number in range(100)]
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_submissions",
+        lambda *_: [
+            submission_record(id=f"submission-{number}", storage_path=path)
+            for number, path in enumerate(paths)
+        ],
+    )
+    answer = [
+        {"path": path, "error": None, "signedURL": f"/object/sign/submissions/{path}?token=t{number}"}
+        for number, path in enumerate(paths)
+    ]
+    answer[1] = {"path": paths[1], "error": "Either the object does not exist", "signedURL": None}
+    requests = sign_many(monkeypatch, answer)
+
+    response = authorized_client.get("/api/courses/course-1/assignments/assignment-1/submissions")
+
+    assert response.status_code == 200
+    urls = [row["file_url"] for row in response.json()]
+    assert urls[0] == f"https://example.supabase.co/storage/v1/object/sign/submissions/{paths[0]}?token=t0"
+    assert urls[1] is None
+    assert urls[99].endswith("student-99/file.pdf?token=t99")
+    assert len(requests) == 1
+    assert requests[0][0] == "https://example.supabase.co/storage/v1/object/sign/submissions"
+    assert requests[0][1]["json"] == {"expiresIn": 300, "paths": paths}
+    assert requests[0][1]["headers"]["Authorization"] == "Bearer lecturer-token"
+
+
+def test_signing_many_files_keeps_our_own_address_and_encodes_the_path(monkeypatch):
+    path = "course-1/קובץ 1.pdf"
+    sign_many(monkeypatch, [
+        {"path": path, "error": None, "signedURL": "https://other.example/x?token=t"},
+        {"path": "course-2/not-requested.pdf", "error": None, "signedURL": "/x?token=t"},
+    ])
+
+    assert supabase_client.create_signed_submission_urls([path], 300, "lecturer-token") == {
+        path: "https://example.supabase.co/storage/v1/object/sign/submissions/"
+        "course-1/%D7%A7%D7%95%D7%91%D7%A5%201.pdf?token=t"
+    }
+
+
+def test_signing_no_files_sends_no_request(monkeypatch):
+    requests = sign_many(monkeypatch, [])
+    assert supabase_client.create_signed_submission_urls([], 300, "lecturer-token") == {}
+    assert requests == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"signedURL": "/x?token=t"}, ["text"], [{"path": "course-1/a.pdf", "signedURL": "/no-token"}]],
+)
+def test_invalid_answer_when_signing_many_files_is_rejected(monkeypatch, answer):
+    sign_many(monkeypatch, answer)
+    with pytest.raises(supabase_client.SupabaseResponseError):
+        supabase_client.create_signed_submission_urls(["course-1/a.pdf"], 300, "lecturer-token")
