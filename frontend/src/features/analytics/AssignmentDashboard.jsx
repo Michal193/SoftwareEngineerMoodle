@@ -54,7 +54,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to load assignments (${response.status})`);
+        throw new Error(data.detail || "לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
       }
 
       setTasks(Array.isArray(data) ? data : []);
@@ -107,7 +107,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to create assignment (${response.status})`);
+        throw new Error(data.detail || "לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
       }
 
       if (data && data.status !== "completed") {
@@ -148,7 +148,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || `Failed to complete assignment (${response.status})`);
+        throw new Error(data.detail || "לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
       }
 
       setTasks((prev) => prev.filter((task) => task.id !== taskId));
