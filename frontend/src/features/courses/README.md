@@ -52,6 +52,8 @@ The frontend depends on the courses service endpoints documented in
 - `POST /api/courses/{course_id}/topics`
 - `GET` and `POST /api/courses/{course_id}/quizzes`, `GET /api/courses/{course_id}/quizzes/{quiz_id}`
 - `PATCH /api/courses/{course_id}/quizzes/{quiz_id}/publish`, `GET /api/courses/{course_id}/quizzes/published`
+- `GET /api/courses/{course_id}/quizzes/{quiz_id}/take`, `PUT .../answers`, `POST .../submit`
+- `GET /api/courses/{course_id}/quizzes/{quiz_id}/grade`, `PATCH .../results/publish`
 - `PATCH /api/courses/materials/{material_id}/topic`
 - `POST /api/courses/{course_id}/assignments/{assignment_id}/submissions`
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions/me`

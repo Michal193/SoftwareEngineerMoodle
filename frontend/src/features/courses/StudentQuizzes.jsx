@@ -6,7 +6,7 @@ const REFRESH_MS = 30000
 
 // US 66: the published quizzes of the course. A quiz can be started only while the server says that it
 // is open. The list refreshes itself, so the button follows the window also without reloading the page.
-export default function StudentQuizzes({ courseId, accessToken, onStart }) {
+export default function StudentQuizzes({ courseId, accessToken, onStart, onShowGrade }) {
   const [quizzes, setQuizzes] = useState(null) // null until the list arrives
   const [error, setError] = useState('')
   const [startError, setStartError] = useState('')
@@ -78,7 +78,12 @@ export default function StudentQuizzes({ courseId, accessToken, onStart }) {
                 onClick={() => start(quiz)}
               >
                 התחלת הבוחן
-              </button>
+              </button>{' '}
+              {quiz.status !== 'upcoming' && (
+                <button type="button" aria-label={`הציון שלי ב${quiz.title}`} onClick={() => onShowGrade(quiz)}>
+                  הציון שלי
+                </button>
+              )}
             </li>
           ))}
         </ul>

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { ROLE_NAMES, STAFF } from './courseRoles.js'
 import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
+import QuizGrade from './QuizGrade.jsx'
 import StaffQuizzes from './StaffQuizzes.jsx'
 import StudentQuizzes from './StudentQuizzes.jsx'
+import TakeQuiz from './TakeQuiz.jsx'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -17,10 +19,16 @@ function QuizzesContent({ session }) {
   const [courses, setCourses] = useState(null) // null until the list arrives
   const [courseId, setCourseId] = useState('')
   const [startedQuiz, setStartedQuiz] = useState(null)
+  const [gradedQuiz, setGradedQuiz] = useState(null)
   const [error, setError] = useState('')
   const course = courses?.find(item => item.id === courseId)
   // Only decides what to display. backend-courses and the database check every action again.
   const isStaff = STAFF.includes(course?.role) && STAFF.includes(session?.user?.role)
+
+  function showList() {
+    setStartedQuiz(null)
+    setGradedQuiz(null)
+  }
 
   async function loadCourses() {
     setError('')
@@ -52,7 +60,7 @@ function QuizzesContent({ session }) {
         <p>
           <label>
             קורס:{' '}
-            <select value={courseId} onChange={event => { setCourseId(event.target.value); setStartedQuiz(null) }}>
+            <select value={courseId} onChange={event => { setCourseId(event.target.value); showList() }}>
               {courses.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
           </label>{' '}
@@ -61,16 +69,20 @@ function QuizzesContent({ session }) {
       )}
       {/* key: every course starts with an empty form and its own list */}
       {course && isStaff && <StaffQuizzes key={courseId} courseId={courseId} accessToken={accessToken} />}
-      {course && !isStaff && !startedQuiz && (
-        <StudentQuizzes key={courseId} courseId={courseId} accessToken={accessToken} onStart={setStartedQuiz} />
+      {course && !isStaff && !startedQuiz && !gradedQuiz && (
+        <StudentQuizzes
+          key={courseId}
+          courseId={courseId}
+          accessToken={accessToken}
+          onStart={setStartedQuiz}
+          onShowGrade={setGradedQuiz}
+        />
       )}
       {course && !isStaff && startedQuiz && (
-        // The questions screen of US 67 (AB#273) replaces this message.
-        <>
-          <h3>{startedQuiz.title}</h3>
-          <p role="status">הבוחן פתוח, אבל מסך המענה על השאלות עדיין לא זמין.</p>
-          <button type="button" onClick={() => setStartedQuiz(null)}>חזרה לרשימת הבחנים</button>
-        </>
+        <TakeQuiz session={session} courseId={courseId} quiz={startedQuiz} onBack={showList} />
+      )}
+      {course && !isStaff && gradedQuiz && (
+        <QuizGrade session={session} courseId={courseId} quiz={gradedQuiz} onBack={showList} />
       )}
     </section>
   )

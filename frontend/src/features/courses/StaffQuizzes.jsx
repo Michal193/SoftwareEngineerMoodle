@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import CreateQuizForm from './CreateQuizForm.jsx'
 import PublishQuizForm from './PublishQuizForm.jsx'
+import PublishResultsButton from './PublishResultsButton.jsx'
 import { getQuiz, getQuizzes } from './quizzesApi.js'
 import { formatTime, quizStatus, STATUS_TEXT } from './quizWindow.js'
 
@@ -50,6 +51,12 @@ export default function StaffQuizzes({ courseId, accessToken }) {
               </p>
               <QuizContent courseId={courseId} quiz={quiz} accessToken={accessToken} />
               <PublishQuizForm
+                courseId={courseId}
+                quiz={quiz}
+                accessToken={accessToken}
+                onPublished={showPublished}
+              />
+              <PublishResultsButton
                 courseId={courseId}
                 quiz={quiz}
                 accessToken={accessToken}

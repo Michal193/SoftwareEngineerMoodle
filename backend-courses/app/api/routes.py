@@ -212,6 +212,7 @@ class QuizPublishState(BaseModel):
     opens_at: datetime | None = None
     closes_at: datetime | None = None
     published_at: datetime | None = None
+    results_published: bool = False  # AB#274
 
 
 class QuizResponse(QuizPublishState):
