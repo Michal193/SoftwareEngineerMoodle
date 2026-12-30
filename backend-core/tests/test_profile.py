@@ -3,6 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.api.profile_routes import get_identity_repository, get_profile_repository
+from app.data import identity_repository
 from app.data.identity_repository import InvalidSession, IdentityUnavailable, SupabaseIdentityRepository
 
 client = TestClient(app)
@@ -91,5 +92,6 @@ def test_identity_validated_with_provider(monkeypatch):
         assert url.endswith('/auth/v1/user')
         assert kwargs['headers']['Authorization'] == 'Bearer test-only-token'
         return httpx.Response(200, json={'id': 'caller-id', 'user_metadata': {'role': 'admin'}})
-    monkeypatch.setattr(httpx, 'get', get)
+    # The token check now goes through the shared client (#258), so patch that call.
+    monkeypatch.setattr(identity_repository.http_client, 'get', get)
     assert SupabaseIdentityRepository().current_user('test-only-token') == {'id': 'caller-id'}

@@ -3,7 +3,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
-from app.data import identity_repository, role_repository
+from app.data import http_client, identity_repository, role_repository
 from app.data.role_repository import InvalidAccessToken
 from app.services import role_service
 
@@ -96,7 +96,7 @@ def test_repository_uses_user_token_and_profiles_table(monkeypatch):
         return httpx.Response(200, json=[{"role": "student", "status": "active"}],
                               request=httpx.Request("GET", url))
 
-    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(http_client, "get", fake_get)
     rows = role_repository.fetch_profile_rows("user-token-123", UID)
     assert rows == [{"role": "student", "status": "active"}]
     assert seen["url"].startswith("https://example.supabase.co/rest/v1/profiles?")
@@ -116,7 +116,7 @@ def test_repository_rejects_a_malformed_user_id(monkeypatch):
 def test_repository_maps_401_to_invalid_token(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setenv("SUPABASE_KEY", "anon-key")
-    monkeypatch.setattr(httpx, "get", lambda url, headers, timeout: httpx.Response(
+    monkeypatch.setattr(http_client, "get", lambda url, headers, timeout: httpx.Response(
         401, json={"message": "JWT expired"}, request=httpx.Request("GET", url)))
     with pytest.raises(InvalidAccessToken):
         role_repository.fetch_profile_rows("expired", UID)

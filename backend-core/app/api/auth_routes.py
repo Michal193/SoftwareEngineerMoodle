@@ -7,6 +7,7 @@ from app.services import registration_service
 from pydantic import BaseModel, Field, SecretStr
 from app.data.auth_repository import SupabaseAuthRepository
 from app.services import auth_service
+from app.data import token_age
 
 router = APIRouter()
 
@@ -39,9 +40,12 @@ def login(body: LoginRequest, repository=Depends(get_auth_repository)):
     try:
         session = auth_service.login(body.username, body.password.get_secret_value(), repository)
         try:
-            return LoginResponse.model_validate(session)
+            response = LoginResponse.model_validate(session)
         except ValidationError:
             raise auth_service.AuthenticationUnavailable() from None
+        # #248: the session the browser is told about never outlasts the 15-minute server policy
+        response.expires_in = min(response.expires_in, token_age.max_age_seconds())
+        return response
     except auth_service.InvalidCredentials:
         raise HTTPException(status_code=401, detail="שם משתמש או סיסמה שגויים") from None
     except auth_service.AuthenticationUnavailable:

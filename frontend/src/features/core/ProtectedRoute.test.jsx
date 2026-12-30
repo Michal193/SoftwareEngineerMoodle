@@ -43,6 +43,18 @@ describe('ProtectedRoute (#249)', () => {
     expect(screen.getByText('secret content')).toBeInTheDocument()
   })
 
+  it('lets only an admin open the security log (#259)', () => {
+    expect(SCREEN_ROLES['security-log']).toEqual(['admin'])
+    show('admin', 'security-log')
+    expect(screen.getByText('secret content')).toBeInTheDocument()
+  })
+
+  it.each(['student', 'lecturer', 'teaching_assistant'])('blocks %s from the security log (#259)', role => {
+    show(role, 'security-log')
+    expect(screen.getByRole('alert')).toHaveTextContent('אין לך הרשאה')
+    expect(screen.queryByText('secret content')).not.toBeInTheDocument()
+  })
+
   it.each(['lecturer', 'teaching_assistant', 'admin'])('blocks %s from student-tasks', role => {
     show(role, 'student-tasks')
     expect(screen.getByRole('alert')).toHaveTextContent('אין לך הרשאה')

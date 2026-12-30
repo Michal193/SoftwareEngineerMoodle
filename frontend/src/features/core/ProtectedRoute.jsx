@@ -13,6 +13,7 @@ export const SCREEN_ROLES = {
   suggestions: ['student'],
   'student-tasks': ['student'],
   'initial-review': ['lecturer', 'teaching_assistant'],
+  'security-log': ['admin'],
 }
 
 export function Forbidden403({ onHome }) {

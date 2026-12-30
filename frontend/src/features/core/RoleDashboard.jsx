@@ -28,7 +28,7 @@ export const ROLE_DASHBOARDS = {
   },
   admin: {
     title: 'לוח בקרה – אדמין',
-    items: [['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
+    items: [['courses', 'נושאים וחומרי לימוד'], ['security-log', 'יומן אבטחה'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
   },
 }
 
