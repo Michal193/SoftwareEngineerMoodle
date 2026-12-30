@@ -93,3 +93,41 @@ def test_identity_validated_with_provider(monkeypatch):
         return httpx.Response(200, json={'id': 'caller-id', 'user_metadata': {'role': 'admin'}})
     monkeypatch.setattr(httpx, 'get', get)
     assert SupabaseIdentityRepository().current_user('test-only-token') == {'id': 'caller-id'}
+
+
+def test_profile_available_while_database_rollout_disabled(profile_dependencies, monkeypatch):
+    from contextlib import contextmanager
+    from app.data import two_factor_sessions
+
+    class DisabledRollout:
+        def execute(self, query):
+            assert "core_email_2fa_rollout" in query
+            return self
+        def fetchone(self):
+            return {"enabled": False}
+
+    @contextmanager
+    def connection():
+        yield DisabledRollout()
+
+    monkeypatch.setenv("CORE_EMAIL_2FA_ENABLED", "true")
+    monkeypatch.setattr(two_factor_sessions, "login_connection", connection)
+    response = client.get("/api/core/profile", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json() == PROFILE  # unknown 2FA state is omitted, not false
+    assert profile_dependencies == [("get", "caller-id")]
+
+
+def test_profile_does_not_swallow_otp_access_denial(profile_dependencies, monkeypatch):
+    from app.data import two_factor_sessions
+    from app.services.email_otp import OTPError
+
+    class Denied:
+        def status(self, identity):
+            raise OTPError("OTP_REQUIRED")
+
+    monkeypatch.setenv("CORE_EMAIL_2FA_ENABLED", "true")
+    monkeypatch.setattr(two_factor_sessions, "create_two_factor_service", Denied)
+    response = client.get("/api/core/profile", headers=AUTH)
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "OTP_REQUIRED"
