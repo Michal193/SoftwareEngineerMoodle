@@ -1,5 +1,5 @@
 """Data layer for course management (AB#246, AB#255): calls the database functions of
-migration 202612280002 with the admin's own token. The functions check that she is an
+migration 202612300002 with the admin's own token. The functions check that she is an
 active admin and that the lecturer is active. No service_role key is used."""
 import httpx
 

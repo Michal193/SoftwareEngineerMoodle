@@ -1,4 +1,4 @@
--- Test for 202612280001_profile_inactive_status.sql (AB#247).
+-- Test for 202612300001_profile_inactive_status.sql (AB#247).
 -- Run in Supabase -> SQL Editor AFTER the migration. Everything is rolled back at the end.
 --   * "Success. No rows returned"  -> every check passed.
 --   * a red error starting with "FAIL n" -> check n failed.

@@ -32,9 +32,9 @@
 - החלפת מרצה מסירה את הקודם מהקורס. קורס עם כמה מרצים (שובצו ידנית) לא נערך מהמסך, כדי לא להסיר מישהו בטעות.
 
 ## הפעלה
-להריץ ב-Supabase SQL Editor את `supabase/202612280001_profile_inactive_status.sql` **לפני** שמעלים את הקוד, ואחר כך את `supabase/tests/profile_inactive_status_test.sql`. בלי המיגרציה, סימון "לא פעיל" יחזיר 503.
+להריץ ב-Supabase SQL Editor את `supabase/202612300001_profile_inactive_status.sql` **לפני** שמעלים את הקוד, ואחר כך את `supabase/tests/profile_inactive_status_test.sql`. בלי המיגרציה, סימון "לא פעיל" יחזיר 503.
 
-לניהול קורסים: `supabase/202612280002_admin_courses.sql`, ואחריו `supabase/tests/admin_courses_test.sql`. בלי המיגרציה המסך יציג "שירות הקורסים אינו זמין".
+לניהול קורסים: `supabase/202612300002_admin_courses.sql`, ואחריו `supabase/tests/admin_courses_test.sql`. בלי המיגרציה המסך יציג "שירות הקורסים אינו זמין".
 
 ## פתוח
 - ליצירת קורס עדיין אין סיפור ב-Backlog. צריך לפתוח אותו עם תמר (צוות 1).
