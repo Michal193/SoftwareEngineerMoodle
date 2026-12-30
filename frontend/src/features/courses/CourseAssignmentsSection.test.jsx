@@ -7,13 +7,14 @@ afterEach(() => vi.unstubAllGlobals())
 
 const course = (id, role) => ({ id, title: `קורס ${id}`, role })
 const saved = id => ({
-  id: `saved-${id}`, course_id: id, title: `מטלה ${id}`, instructions: 'לקרוא', due_date: '2027-01-10T10:00:00Z',
+  id: `saved-${id}`, course_id: id, title: `מטלה ${id}`, instructions: 'לקרוא', due_date: '2999-01-10T10:00:00Z',
 })
 
 function open(role, courses, answer = () => undefined) {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     const custom = await answer(url, options)
     if (custom) return custom
+    if (url.endsWith('/submissions/me')) return Response.json({ detail: 'x' }, { status: 404 })
     if (url.endsWith('/mine')) return Response.json(courses)
     const id = url.split('/').at(-2)
     if (options.method === 'POST') {
@@ -120,4 +121,22 @@ it('can retry after a failure, and does not claim that there are no assignments'
   down = false
   fireEvent.click(screen.getByRole('button', { name: 'ניסיון חוזר' }))
   expect(await screen.findByRole('heading', { name: 'מטלה a' })).toBeVisible()
+})
+
+it.each([
+  ['student', true],
+  ['lecturer', false],
+])('course role %s: can submit = %s', async (role, visible) => {
+  open(role, [course('a', role)])
+  await screen.findByRole('heading', { name: 'מטלה a' })
+  expect(Boolean(screen.queryByRole('button', { name: 'שליחת המטלה' }))).toBe(visible)
+})
+
+it('offers the guidelines file only for an assignment that has one', async () => {
+  open('student', [course('a', 'student')], url => url.endsWith('/assignments') && Response.json([
+    { ...saved('a'), guidelines_file_name: 'guidelines.pdf' },
+    { ...saved('a'), id: 'without', title: 'בלי קובץ', guidelines_file_name: null },
+  ]))
+  await screen.findByRole('heading', { name: 'בלי קובץ' })
+  expect(screen.getAllByRole('button', { name: 'הורדת הנחיות' })).toHaveLength(1)
 })

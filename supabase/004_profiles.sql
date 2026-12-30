@@ -53,7 +53,7 @@ begin
       and position('core-import-v1' in p.prosrc) > 0
   ) then
     create or replace function public.create_signup_profile()
-    returns trigger language plpgsql security definer set search_path = '' as $
+    returns trigger language plpgsql security definer set search_path = '' as $$
     begin
       -- Trusted machine-account metadata only; a signup user cannot set it.
       if new.raw_app_meta_data ->> 'storage_role' = 'course_materials_uploader' then
@@ -65,7 +65,7 @@ begin
         new.raw_user_meta_data ->> 'national_id', lower(btrim(new.email)), 'student', 'active');
       return new;
     end;
-    $;
+    $$;
   end if;
 end;
 $migration$;

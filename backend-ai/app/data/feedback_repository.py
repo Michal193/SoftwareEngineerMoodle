@@ -31,3 +31,19 @@ def insert_feedback(token: str, row: dict) -> list:
 
 def update_feedback(token: str, feedback_id: int, changes: dict) -> list:
     return _request("patch", "ai_feedback", token, params={"id": f"eq.{feedback_id}"}, json=changes)
+
+def list_submission_feedback(token: str, filters: dict) -> list:
+    params = {"select": "*", "order": "created_at.desc,id.desc", **filters}
+    return _request("get", "submission_feedback", token, params=params)
+
+
+def list_feedback_attachments(token: str, feedback_ids: list[int]) -> list:
+    if not feedback_ids:
+        return []
+    ids_csv = ",".join(str(int(fid)) for fid in feedback_ids)
+    params = {
+        "select": "*",
+        "feedback_id": f"in.({ids_csv})",
+        "order": "created_at.asc,id.asc",
+    }
+    return _request("get", "feedback_attachments", token, params=params)
