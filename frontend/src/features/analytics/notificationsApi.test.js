@@ -94,42 +94,63 @@ describe('notificationsApi', () => {
     expect(afterPoll.notifications).toEqual([])
   })
 
-  it('triggerSampleGradeNotification respects grade preferences and never calls POST /notifications/grades', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+  it('triggerSampleGradeNotification respects grade preferences from API and never calls POST /notifications/grades', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({
+          user_id: USER_ID,
+          preferences: [
+            {
+              notification_type: 'grades',
+              email_enabled: true,
+              in_app_enabled: false,
+              frequency: 'immediate',
+              updated_at: '2026-12-29T10:00:00+00:00',
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({
+          user_id: USER_ID,
+          preferences: [
+            {
+              notification_type: 'grades',
+              email_enabled: true,
+              in_app_enabled: true,
+              frequency: 'immediate',
+              updated_at: '2026-12-29T10:05:00+00:00',
+            },
+          ],
+        }),
+      })
 
-    window.localStorage.setItem(
-      `moodle_notification_preferences_${USER_ID}`,
-      JSON.stringify([
-        {
-          notification_type: 'grades',
-          email_enabled: true,
-          in_app_enabled: false,
-          frequency: 'immediate',
-        },
-      ]),
-    )
-
-    const skipped = await triggerSampleGradeNotification({ userId: USER_ID })
+    const skipped = await triggerSampleGradeNotification({
+      userId: USER_ID,
+      accessToken: 'jwt-token',
+    })
     expect(skipped.created).toBe(false)
     expect(skipped.skipped).toBe(true)
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls[0][0]).toContain('/api/analytics/notification-preferences')
+    expect(fetchSpy.mock.calls[0][1].headers.Authorization).toBe('Bearer jwt-token')
 
-    window.localStorage.setItem(
-      `moodle_notification_preferences_${USER_ID}`,
-      JSON.stringify([
-        {
-          notification_type: 'grades',
-          email_enabled: true,
-          in_app_enabled: true,
-          frequency: 'immediate',
-        },
-      ]),
-    )
-
-    const created = await triggerSampleGradeNotification({ userId: USER_ID, grade: 99 })
+    const created = await triggerSampleGradeNotification({
+      userId: USER_ID,
+      accessToken: 'jwt-token',
+      grade: 99,
+    })
     expect(created.created).toBe(true)
     expect(created.notification.isDemo).toBe(true)
     expect(created.notification.grade).toBe('99')
-    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(
+      fetchSpy.mock.calls.every(([url]) => !String(url).includes('/notifications/grades')),
+    ).toBe(true)
   })
 })

@@ -280,6 +280,28 @@
   font-size: 0.95rem;
 }
 
+.notif-error-panel {
+  padding: 32px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.notif-error-text {
+  margin: 0;
+  color: #991b1b;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.notif-unsaved-hint {
+  font-size: 0.82rem;
+  color: #b45309;
+  font-weight: 500;
+}
+
 @media (max-width: 720px) {
   .notif-list-header {
     display: none;

@@ -7,7 +7,7 @@ import { INACTIVE, INVALID_CREDENTIALS, UNAVAILABLE } from './login.js'
 const session = { access_token: 'test-session', token_type: 'bearer', expires_in: 3600,
   user: { id: 'test-user', username: 'test@example.invalid', role: 'lecturer' } }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
-const inactive = () => json({ detail: { code: 'ACCOUNT_INACTIVE', message: 'server text' } }, 403)
+const inactive = () => json({ detail: { code: 'ACCOUNT_INACTIVE' } }, 403)
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())

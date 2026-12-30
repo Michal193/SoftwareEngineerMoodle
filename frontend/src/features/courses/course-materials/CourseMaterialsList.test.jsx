@@ -29,7 +29,7 @@ function mockApi({ materials = [], download, file, courses } = {}) {
 
 const openAndDownload = async () => {
   render(<CourseMaterialsList accessToken="my-token" />)
-  fireEvent.click(await screen.findByRole('button', { name: 'הורדה' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^הורדה/ }))
 }
 
 beforeEach(() => {
@@ -80,7 +80,7 @@ describe('CourseMaterialsList', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'הורדה' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^הורדה/ })).toBeEnabled()
   })
 
   it('says when there are no courses', async () => {

@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 import pytest
 from app.main import app
 from app.api.auth_routes import get_auth_repository
+from app.api.two_factor_routes import get_two_factor_factory
 from app.services.auth_service import AccountInactive, InvalidCredentials
 
 client = TestClient(app)
@@ -41,6 +42,45 @@ def test_login_success_has_validated_session_and_no_refresh_token():
         assert 'refresh_token' not in response.json()
     finally:
         app.dependency_overrides.pop(get_auth_repository, None)
+
+
+def test_verified_inactive_login_returns_403_without_starting_otp():
+    class InactiveRepository:
+        def authenticate_with_lockout(self, *args, **kwargs):
+            raise AccountInactive()
+
+    def start_otp():
+        pytest.fail("Inactive login reached OTP generation")
+
+    app.dependency_overrides[get_auth_repository] = InactiveRepository
+    app.dependency_overrides[get_two_factor_factory] = lambda: start_otp
+    try:
+        response = client.post("/api/core/auth/login", json={"username": "test", "password": "test"})
+        assert response.status_code == 403
+        assert response.json() == {"detail": {"code": "ACCOUNT_INACTIVE"}}
+    finally:
+        app.dependency_overrides.pop(get_auth_repository, None)
+        app.dependency_overrides.pop(get_two_factor_factory, None)
+
+
+def test_enrolled_login_returns_only_the_challenge(monkeypatch):
+    class EnrolledRepository:
+        def authenticate_with_lockout(self, *args, **kwargs):
+            return {"requires_2fa": True, "access_token": "first-factor-token"}
+
+    class TwoFactor:
+        def start_login(self, session):
+            assert session["access_token"] == "first-factor-token"
+            return {"status": "PENDING_2FA", "challenge_id": "a" * 43, "retry_after_seconds": 30}
+
+    monkeypatch.setitem(app.dependency_overrides, get_auth_repository, EnrolledRepository)
+    monkeypatch.setitem(app.dependency_overrides, get_two_factor_factory, lambda: TwoFactor)
+    response = client.post("/api/core/auth/login", json={"username": "test", "password": "test"})
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "PENDING_2FA", "challenge_id": "a" * 43, "retry_after_seconds": 30,
+    }
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_malformed_session_never_counts_as_success():
@@ -98,9 +138,7 @@ def test_inactive_account_gets_403_with_code_and_no_token():
     try:
         response = client.post('/api/core/auth/login', json={'username': 'test', 'password': 'test'})
         assert response.status_code == 403
-        assert set(response.json()) == {'detail'}
-        assert response.json()['detail']['code'] == 'ACCOUNT_INACTIVE'
-        assert 'הושבת' in response.json()['detail']['message']
+        assert response.json() == {'detail': {'code': 'ACCOUNT_INACTIVE'}}
         assert 'token' not in response.text
     finally:
         app.dependency_overrides.pop(get_auth_repository, None)

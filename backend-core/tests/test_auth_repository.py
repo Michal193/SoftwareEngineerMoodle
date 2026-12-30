@@ -116,6 +116,22 @@ def test_inactive_account_with_wrong_password_does_not_reveal_status(setup):
     assert provider.calls == 3
 
 
+def test_blocked_profile_with_wrong_password_returns_generic_rejection(setup):
+    connection, provider = setup
+    connection.profile['status'] = 'blocked'
+    provider.error = InvalidCredentials()
+    with pytest.raises(InvalidCredentials): login()
+    assert connection.saved.failed_attempts == 1
+
+
+def test_blocked_profile_with_verified_password_cannot_receive_session(setup):
+    connection, provider = setup
+    connection.profile.update(status='blocked', is_2fa_enabled=True)
+    with pytest.raises(AccountInactive): login()
+    assert provider.calls == 1
+    assert connection.commits == 0
+
+
 def test_outage_rolls_back_instead_of_counting_password_failure(setup):
     connection, provider = setup
     provider.error = AuthenticationUnavailable()

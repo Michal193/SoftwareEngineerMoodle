@@ -26,7 +26,7 @@ function isValidNotification(item) {
   const hasValidId =
     item.id !== null &&
     item.id !== undefined &&
-    (typeof item.id === 'number' || (typeof item.id === 'string' && item.id.trim().length > 0))
+    (Number.isFinite(item.id) || (typeof item.id === 'string' && item.id.trim().length > 0))
   const hasTitle = typeof item.title === 'string' && item.title.trim().length > 0
   const hasMessage = typeof item.message === 'string' && item.message.trim().length > 0
   return hasValidId && hasTitle && hasMessage
@@ -52,10 +52,23 @@ function writeDemoNotifications(userId, items) {
   }
 }
 
-export async function isInAppEnabledForType(notificationType, userId) {
-  if (typeof userId !== 'string' || !userId.trim()) return false
+export async function isInAppEnabledForType(notificationType, userIdOrOptions, options = {}) {
+  const isObj = Boolean(userIdOrOptions && typeof userIdOrOptions === 'object')
+  const rawUserId = isObj ? userIdOrOptions.userId : userIdOrOptions
+  const rawToken = isObj ? userIdOrOptions.accessToken : options?.accessToken
+  const signal = isObj ? userIdOrOptions.signal : options?.signal
+
+  const safeUserId = typeof rawUserId === 'string' && rawUserId.trim() ? rawUserId.trim() : null
+  if (!safeUserId) return false
+
+  const safeToken = typeof rawToken === 'string' && rawToken.trim() ? rawToken.trim() : null
+  if (!safeToken) return true
+
   try {
-    const { preferences } = await fetchNotificationPreferences(userId)
+    const { preferences } = await fetchNotificationPreferences({
+      accessToken: safeToken,
+      signal,
+    })
     const pref = preferences.find(item => item.notification_type === notificationType)
     if (!pref) return true
     return Boolean(pref.in_app_enabled) && pref.frequency !== 'none'
@@ -70,18 +83,23 @@ export async function fetchUnreadNotifications({
   limit = 20,
   signal,
 } = {}) {
+  if (signal?.aborted) {
+    return { notifications: [], sessionExpired: false }
+  }
+
   const safeUserId = typeof userId === 'string' && userId.trim() ? userId.trim() : null
   if (!safeUserId) {
     return { notifications: [], sessionExpired: false }
   }
 
+  const safeLimit = Number.isInteger(limit) && limit > 0 ? limit : 20
   const localUnread = readDemoNotifications(safeUserId).filter(item => !item.is_read)
 
   if (typeof accessToken !== 'string' || !accessToken.trim()) {
-    return { notifications: localUnread.slice(0, limit), sessionExpired: false }
+    return { notifications: localUnread.slice(0, safeLimit), sessionExpired: false }
   }
 
-  const url = `${SERVICES.analytics}/api/analytics/notifications?unread_only=true&limit=${encodeURIComponent(limit)}`
+  const url = `${SERVICES.analytics}/api/analytics/notifications?unread_only=true&limit=${encodeURIComponent(safeLimit)}`
   try {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${accessToken.trim()}` },
@@ -89,23 +107,33 @@ export async function fetchUnreadNotifications({
       signal: buildRequestSignal(signal),
     })
 
+    if (signal?.aborted) {
+      return { notifications: [], sessionExpired: false }
+    }
+
     if (response.status === 401) {
       return { notifications: [], sessionExpired: true }
     }
     if (response.status === 403 || !response.ok) {
-      return { notifications: localUnread.slice(0, limit), sessionExpired: false }
+      return { notifications: localUnread.slice(0, safeLimit), sessionExpired: false }
     }
 
     const data = await response.json()
+    if (signal?.aborted) {
+      return { notifications: [], sessionExpired: false }
+    }
     const remoteItems = Array.isArray(data) ? data.filter(isValidNotification) : []
 
     // Merge local demo items without duplicating server IDs
     const remoteIds = new Set(remoteItems.map(item => item.id))
     const merged = [...remoteItems, ...localUnread.filter(item => !remoteIds.has(item.id))]
-    return { notifications: merged.slice(0, limit), sessionExpired: false }
+    return { notifications: merged.slice(0, safeLimit), sessionExpired: false }
   } catch {
-    // Keep polling silent if backend-analytics is temporarily unreachable or aborted
-    return { notifications: localUnread.slice(0, limit), sessionExpired: false }
+    if (signal?.aborted) {
+      return { notifications: [], sessionExpired: false }
+    }
+    // Keep polling silent if backend-analytics is temporarily unreachable
+    return { notifications: localUnread.slice(0, safeLimit), sessionExpired: false }
   }
 }
 
@@ -143,6 +171,10 @@ export async function markNotificationRead(
     return updatedItem
   }
 
+  if (signal?.aborted) {
+    return null
+  }
+
   if (typeof accessToken !== 'string' || !accessToken.trim()) {
     return null
   }
@@ -155,11 +187,14 @@ export async function markNotificationRead(
       cache: 'no-store',
       signal: buildRequestSignal(signal),
     })
+    if (signal?.aborted) return null
     if (response.status === 401 || response.status === 403 || !response.ok) {
       return null
     }
-    return await response.json()
+    const data = await response.json()
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null
   } catch {
+    if (signal?.aborted) return null
     // Ignore network errors so UI stays responsive
     return null
   }
@@ -167,7 +202,12 @@ export async function markNotificationRead(
 
 // TODO: temporary local UI demo helper until backend-courses triggers
 // POST /api/analytics/notifications/grades internally (using X-Internal-Service-Key).
-export async function triggerSampleGradeNotification({ userId, ...overrides } = {}) {
+export async function triggerSampleGradeNotification({
+  userId,
+  accessToken,
+  signal,
+  ...overrides
+} = {}) {
   const safeUserId =
     (typeof userId === 'string' && userId.trim()) ||
     (typeof overrides.user_id === 'string' && overrides.user_id.trim()) ||
@@ -182,7 +222,11 @@ export async function triggerSampleGradeNotification({ userId, ...overrides } = 
     }
   }
 
-  const allowed = await isInAppEnabledForType('grades', safeUserId)
+  const allowed = await isInAppEnabledForType('grades', {
+    userId: safeUserId,
+    accessToken,
+    signal,
+  })
   if (!allowed) {
     return {
       created: false,

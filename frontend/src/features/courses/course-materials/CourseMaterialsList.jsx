@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getMaterials, getMyCourses, getTopics } from '../coursesApi.js'
 import { downloadFile } from '../fileDownload.js'
 import { ServiceError } from '../serviceErrors.js'
+import '../courses.css'
 
 function formatDate(isoDate) {
   const date = new Date(isoDate)
@@ -95,6 +96,8 @@ export default function CourseMaterialsList({ accessToken }) {
             <div>תאריך העלאה: {formatDate(item.created_at)}</div>
             <button type="button" onClick={() => handleDownload(item)} disabled={downloadingId !== null}>
               {downloadingId === item.id ? 'מוריד...' : 'הורדה'}
+              {/* Tells a screen reader which file each of the identical buttons downloads. */}
+              <span className="sr-only"> של {item.title}</span>
             </button>
           </li>
         ))}
@@ -106,7 +109,7 @@ export default function CourseMaterialsList({ accessToken }) {
   const unassigned = materials.filter(item => !topicIds.has(item.topic_id))
 
   return (
-    <section dir="rtl" aria-label="חומרי לימוד לפי נושאים">
+    <section className="course-screen" dir="rtl" aria-label="חומרי לימוד לפי נושאים">
       <h1>הורדת חומרי קורס</h1>
       {courses?.length === 0 && <p>עדיין אין קורסים שמשויכים אלייך.</p>}
       {courses?.length > 0 && (
@@ -141,7 +144,7 @@ export default function CourseMaterialsList({ accessToken }) {
         const topicMaterials = materials.filter(item => item.topic_id === topic.id)
         return (
           <div key={topic.id}>
-            <h3>{topic.title}</h3>
+            <h2>{topic.title}</h2>
             {topicMaterials.length === 0
               ? <p>אין חומרי לימוד בנושא זה.</p>
               : renderMaterials(topicMaterials)}
@@ -150,7 +153,7 @@ export default function CourseMaterialsList({ accessToken }) {
       })}
       {unassigned.length > 0 && (
         <div>
-          <h3>חומרי לימוד ללא נושא</h3>
+          <h2>חומרי לימוד ללא נושא</h2>
           {renderMaterials(unassigned)}
         </div>
       )}
