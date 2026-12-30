@@ -1,11 +1,19 @@
-// Tests for InitialReview + initialReviewApi (task 144). Run with: npm test (inside frontend/)
+// Tests for InitialReview + initialReviewApi (tasks 144, 286). Run with: npm test (inside frontend/)
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import InitialReview from './InitialReview.jsx'
+import { getAssignments } from '../courses/assignmentsApi.js'
+import { getMyCourses } from '../courses/coursesApi.js'
+import { fetchAssignmentSubmissions } from '../courses/submissionsApi.js'
 
-const ready = { submissionId: 'demo-1', fileName: 'answer.txt', characters: 44, status: 'ready' }
-const ok = data => ({ ok: true, status: 200, json: async () => data })
+vi.mock('../courses/coursesApi.js', () => ({ getMyCourses: vi.fn() }))
+vi.mock('../courses/assignmentsApi.js', () => ({ getAssignments: vi.fn() }))
+vi.mock('../courses/submissionsApi.js', () => ({ fetchAssignmentSubmissions: vi.fn() }))
+
+const draft = { status: 'pending', feedbackText: 'good work', suggestedScore: 80 }
+const ok = data => ({ ok: true, status: 201, json: async () => data })
 const fail = status => ({ ok: false, status, json: async () => ({}) })
+const button = () => screen.getByRole('button', { name: 'הפעלת בדיקה ראשונית' })
 
 function stubFetch(response) {
   const fetchMock = vi.fn().mockResolvedValue(response)
@@ -13,36 +21,38 @@ function stubFetch(response) {
   return fetchMock
 }
 
-const button = () => screen.getByRole('button', { name: 'הפעלת בדיקה ראשונית' })
-
-function start(id, props = {}) {
+async function start(props = {}) {
+  getMyCourses.mockResolvedValue([{ id: 'c1', title: 'Course', role: 'lecturer' }])
+  getAssignments.mockResolvedValue([{ id: 'a1', title: 'Task' }])
+  fetchAssignmentSubmissions.mockResolvedValue([{ id: 'sub-1', student_name: 'Student' }])
   render(<InitialReview accessToken="test-token" {...props} />)
-  fireEvent.change(screen.getByLabelText('מזהה הגשה'), { target: { value: id } })
+  for (const [label, name, value] of [['קורס', 'Course', 'c1'], ['מטלה', 'Task', 'a1'], ['הגשה', 'Student', 'sub-1']]) {
+    await screen.findByRole('option', { name })
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
   fireEvent.click(button())
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('calls the prepare endpoint with the user token and shows the result', async () => {
-  const fetchMock = stubFetch(ok(ready))
-  start('demo-1')
+it('sends the choice to the analyze endpoint and shows the draft', async () => {
+  const fetchMock = stubFetch(ok(draft))
+  await start()
 
-  expect(await screen.findByText(/נקרא בהצלחה/)).toBeInTheDocument()
+  expect(await screen.findByText('good work')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('דורשת בדיקה ואישור')
   const [url, options] = fetchMock.mock.calls[0]
-  expect(url).toMatch(/\/api\/ai\/submissions\/demo-1\/prepare$/)
-  expect(options.method).toBe('POST')
+  expect(url).toMatch(/\/api\/ai\/submissions\/sub-1\/analyze$/)
   expect(options.headers.Authorization).toBe('Bearer test-token')
+  expect(JSON.parse(options.body)).toEqual({ course_id: 'c1', assignment_id: 'a1' })
 })
 
-it('shows a processing indicator and blocks a second start', () => {
+it('shows a processing indicator and blocks a second start', async () => {
   const fetchMock = vi.fn(() => new Promise(() => {}))
   vi.stubGlobal('fetch', fetchMock)
-  start('demo-1')
+  await start()
 
   expect(screen.getByRole('progressbar')).toBeInTheDocument()
-  // Only the file is prepared for now: the message must not claim an AI analysis.
-  expect(screen.getByRole('status')).toHaveTextContent('מכינים את קובץ ההגשה')
-  expect(screen.getByRole('status')).not.toHaveTextContent('מנתחים')
   expect(button()).toBeDisabled()
   fireEvent.submit(button().closest('form'))
   expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -50,39 +60,29 @@ it('shows a processing indicator and blocks a second start', () => {
 
 it.each([
   [403, /אין לך הרשאה/],
-  [404, /לא נמצאו/],
+  [409, /כבר קיימת/],
   [415, /אינו נתמך/],
-  [422, /ריק/],
   [502, /הפעולה לא זמינה כרגע/],
 ])('shows a clear message for status %i', async (status, message) => {
   stubFetch(fail(status))
-  start('demo-1')
+  await start()
 
   expect(await screen.findByRole('alert')).toHaveTextContent(message)
-  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   expect(button()).toBeEnabled()
 })
 
 it('tells the app when the session expired', async () => {
   stubFetch(fail(401))
   const onSessionExpired = vi.fn()
-  start('demo-1', { onSessionExpired })
+  await start({ onSessionExpired })
 
   await screen.findByRole('alert')
   expect(onSessionExpired).toHaveBeenCalledTimes(1)
 })
 
-it('rejects an invalid ID without calling the server', () => {
-  const fetchMock = stubFetch(ok(ready))
-  start('../secret')
-
-  expect(screen.getByRole('alert')).toHaveTextContent('מזהה ההגשה')
-  expect(fetchMock).not.toHaveBeenCalled()
-})
-
 it('does not report success for an unexpected answer', async () => {
   stubFetch(ok({}))
-  start('demo-1')
+  await start()
 
   expect(await screen.findByRole('alert')).toHaveTextContent('הפעולה לא זמינה כרגע')
 })

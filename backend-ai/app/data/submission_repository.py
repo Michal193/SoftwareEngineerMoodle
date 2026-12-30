@@ -63,6 +63,73 @@ def get_submission_file(submission_id: str, token: str) -> tuple[str, bytes]:
     return file_name, _download(download_url)
 
 
+def get_review_context(course_id: str, assignment_id: str, submission_id: str, token: str) -> dict:
+    """What the review needs to know about a submission (task 286), from backend-courses.
+
+    The submission must appear in this assignment's list, so a caller cannot pair it
+    with the instructions of another assignment.
+    """
+    assignment_path = f"{quote(course_id, safe='')}/assignments/{quote(assignment_id, safe='')}"
+    rows = _get_courses(f"{assignment_path}/submissions", token)
+    if not isinstance(rows, list):
+        raise InvalidCoursesResponse()
+    row = next((r for r in rows if isinstance(r, dict) and r.get("id") == submission_id), None)
+    if row is None:
+        raise SubmissionNotFound(submission_id)
+
+    assignment = _get_courses(assignment_path, token)
+    try:
+        context = {
+            "student_id": row["student_id"],
+            "student_name": row["student_name"],
+            "instructions": assignment["instructions"],
+        }
+        has_criteria = bool(assignment.get("guidelines_file_name"))
+    except (KeyError, TypeError, AttributeError):
+        raise InvalidCoursesResponse() from None
+    # Without the name we cannot remove it from the text, so we do not continue.
+    if not all(isinstance(value, str) and value.strip() for value in context.values()):
+        raise InvalidCoursesResponse()
+
+    context["criteria_file"] = None
+    if has_criteria:
+        data = _get_courses(f"{assignment_path}/guidelines/download", token)
+        try:
+            file_name, download_url = data["file_name"], data["download_url"]
+        except (KeyError, TypeError):
+            raise InvalidCoursesResponse() from None
+        if not isinstance(file_name, str) or not isinstance(download_url, str):
+            raise InvalidCoursesResponse()
+        context["criteria_file"] = (file_name, _download(download_url))
+    return context
+
+
+def _get_courses(path: str, token: str):
+    base = os.getenv("COURSES_SERVICE_URL", "http://backend-courses:8001").rstrip("/")
+    response = httpx.get(
+        f"{base}/api/courses/{path}",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=15,
+    )
+    _check_courses_status(response, path)
+    try:
+        return response.json()
+    except ValueError:
+        raise InvalidCoursesResponse() from None
+
+
+def _check_courses_status(response: httpx.Response, what: str) -> None:
+    if response.status_code == 401:
+        raise SubmissionNotAuthenticated()
+    if response.status_code == 403:
+        raise SubmissionForbidden(what)
+    if response.status_code == 404:
+        raise SubmissionNotFound(what)
+    if response.status_code == 503:
+        raise CoursesUnavailable()
+    response.raise_for_status()
+
+
 def _get_download_link(submission_id: str, token: str) -> tuple[str, str]:
     base = os.getenv("COURSES_SERVICE_URL", "http://backend-courses:8001").rstrip("/")
     response = httpx.get(
@@ -70,15 +137,7 @@ def _get_download_link(submission_id: str, token: str) -> tuple[str, str]:
         headers={"Authorization": f"Bearer {token}"},
         timeout=15,
     )
-    if response.status_code == 401:
-        raise SubmissionNotAuthenticated()
-    if response.status_code == 403:
-        raise SubmissionForbidden(submission_id)
-    if response.status_code == 404:
-        raise SubmissionNotFound(submission_id)
-    if response.status_code == 503:
-        raise CoursesUnavailable()
-    response.raise_for_status()
+    _check_courses_status(response, submission_id)
 
     try:
         data = response.json()

@@ -26,11 +26,8 @@ function openSummary() {
   fireEvent.click(screen.getByRole('button', { name: 'יצירת סיכום' }))
 }
 
-function openInitialReview() {
-  render(<InitialReview accessToken="token" />)
-  fireEvent.change(screen.getByLabelText('מזהה הגשה'), { target: { value: 'demo-1' } })
-  fireEvent.click(screen.getByRole('button', { name: 'הפעלת בדיקה ראשונית' }))
-}
+// The course list is the first thing this screen asks for, so the outage shows right away.
+const openInitialReview = () => render(<InitialReview accessToken="token" />)
 
 const openApproved = () => render(<ApprovedFeedback accessToken="token" />)
 const openReview = () => render(<FeedbackReview accessToken="token" />)
