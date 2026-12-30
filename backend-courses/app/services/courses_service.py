@@ -126,6 +126,7 @@ def get_assignment_submissions(
 
     rows = supabase_client.get_submissions(course_id, assignment_id, lecturer.access_token)
     submissions = []
+    storage_paths = {}  # submission id -> its file in the storage
     for row in rows:
         if row.get("course_id") != course_id or row.get("assignment_id") != assignment_id:
             raise supabase_client.SupabaseResponseError(
@@ -164,14 +165,9 @@ def get_assignment_submissions(
             )
 
         storage_path = row.get("storage_path")
-        file_url = None
         if storage_path:
             storage_path = _validate_submission_storage_path(storage_path)
-            file_url = supabase_client.create_signed_submission_url(
-                storage_path,
-                SUBMISSION_FILE_URL_TTL_SECONDS,
-                lecturer.access_token,
-            )
+            storage_paths[submission_id] = storage_path
         elif row.get("file_url"):
             raise supabase_client.SupabaseResponseError(
                 "Submission is missing a storage path for a fresh signed URL"
@@ -198,9 +194,18 @@ def get_assignment_submissions(
                 "student_name": student_name,
                 "file_name": file_name,
                 "submitted_at": submitted_at_value,
-                "file_url": file_url,
+                "file_url": None,
             }
         )
+
+    # One request signs all the files, so a large class does not wait for one request per student.
+    file_urls = supabase_client.create_signed_submission_urls(
+        list(storage_paths.values()),
+        SUBMISSION_FILE_URL_TTL_SECONDS,
+        lecturer.access_token,
+    )
+    for submission in submissions:
+        submission["file_url"] = file_urls.get(storage_paths.get(submission["id"]))
     return submissions
 
 

@@ -16,6 +16,9 @@ existing learning materials under course topics.
 - `AssignmentGuidelines.jsx` downloads the guidelines file of an assignment, when it has one.
 - `AssignmentSubmissionsSection.jsx` lets a lecturer or teaching assistant pick a course and an
   assignment, and lists the student, submission time and a short-lived file link of each submission.
+- `SubmissionViewer.jsx` (US 116) shows a PDF or text submission inside the page, with next and previous buttons.
+  `submissionFiles.js` loads the next two files in advance, straight from Supabase Storage, and keeps only the
+  nearby files in memory. Other file types can only be downloaded.
 - Every request sends the access token of the current login.
 - The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
@@ -41,7 +44,7 @@ The frontend depends on the courses service endpoints documented in
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/guidelines/download`
 - `POST /api/courses/{course_id}/assignments`
 - `GET /api/courses/{course_id}/assignments/{assignment_id}/submissions`
-- `GET /api/courses/submissions/{submission_id}/download`
+- `GET /api/courses/submissions/{submission_id}/download` (also renews an expired link in the viewer)
 - `POST /api/courses/{course_id}/topics`
 - `PATCH /api/courses/materials/{material_id}/topic`
 - `POST /api/courses/{course_id}/assignments/{assignment_id}/submissions`
