@@ -23,9 +23,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(router, prefix="/api/courses")
-# Before any other quiz routes: /quizzes/published must not be read as a quiz id.
+# Before the main router: /quizzes/published must not be read as a quiz id.
 app.include_router(quiz_publish_router, prefix="/api/courses")
+app.include_router(router, prefix="/api/courses")
 app.include_router(grade_audit_router, prefix="/api/courses")
 app.include_router(learning_materials_router, prefix="/api/courses")
 

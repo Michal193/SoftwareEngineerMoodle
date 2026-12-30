@@ -45,7 +45,7 @@ def _answer(action, *args):
         raise HTTPException(403, "Lecturer is not authorized for this course") from None
     except courses_service.NotCourseMember:
         raise HTTPException(403, "User is not a member of this course") from None
-    except quiz_publish_service.QuizNotFound:
+    except courses_service.QuizNotFound:
         raise HTTPException(404, "Quiz not found") from None
     except quiz_publish_service.InvalidQuizPublication as error:
         raise HTTPException(422, str(error)) from None

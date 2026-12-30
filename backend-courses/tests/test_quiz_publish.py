@@ -192,3 +192,23 @@ def test_quiz_cannot_start_without_enrollment(supabase):
     with pytest.raises(courses_service.StudentNotEnrolled):
         quiz_publish_service.require_open_quiz("course-1", "quiz-1", STUDENT)
     assert supabase["calls"] == []
+
+
+def test_published_is_not_read_as_a_quiz_id(client, supabase, monkeypatch):
+    """GET /quizzes/{quiz_id} (AB#267) would also match this address."""
+    monkeypatch.setattr(courses_service, "get_quiz", lambda *_: pytest.fail("read as a quiz id"))
+    supabase["reply"] = httpx.Response(200, json=[])
+
+    response = client.get(LIST_URL)
+
+    assert (response.status_code, response.json()) == (200, [])
+
+
+def test_staff_list_shows_the_publishing_state(client, monkeypatch):
+    monkeypatch.setattr(authorization_service, "verify_lecturer_course_access", lambda *_: True)
+    row = {**QUIZ, "created_at": "2026-12-30T08:00:00+00:00"}
+    monkeypatch.setattr(supabase_client, "select_as_user", lambda *_: [row])
+
+    quiz = client.get("/api/courses/course-1/quizzes").json()[0]
+
+    assert (quiz["is_published"], quiz["opens_at"]) == (True, WINDOW["opens_at"])

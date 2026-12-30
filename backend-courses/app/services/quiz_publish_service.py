@@ -6,10 +6,6 @@ from app.data.quiz_publish_repository import QuizRequestRefused
 from app.services import authorization_service, courses_service
 
 
-class QuizNotFound(Exception):
-    pass
-
-
 class InvalidQuizPublication(Exception):
     """The dates or the questions do not allow publishing. The text is shown to the lecturer."""
 
@@ -30,7 +26,7 @@ INVALID_QUESTIONS = "לא ניתן לפרסם בוחן ללא שאלות תקי�
 # with its own clock and in the same transaction as the save.
 _REFUSALS = {
     "Only course staff can publish a quiz": authorization_service.LecturerNotAuthorized,
-    "Quiz not found": QuizNotFound,
+    "Quiz not found": courses_service.QuizNotFound,
     "Quiz must close after it opens": lambda: InvalidQuizPublication(WINDOW_ORDER),
     "Quiz closing time has passed": lambda: InvalidQuizPublication(WINDOW_PASSED),
     "Quiz has no valid questions": lambda: InvalidQuizPublication(INVALID_QUESTIONS),
