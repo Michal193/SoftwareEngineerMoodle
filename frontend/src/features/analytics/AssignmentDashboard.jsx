@@ -54,12 +54,12 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
+        throw new Error("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
       }
 
       setTasks(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Unable to load open assignments.");
+      setError("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
     } finally {
       setLoading(false);
     }
@@ -75,7 +75,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
     const trimmedCourseId = (newCourseId || courseId).trim();
 
     if (!trimmedTitle || !trimmedCourseId) {
-      setError("Title and course ID are required to add a task.");
+      setError("יש להזין כותרת ומזהה קורס.");
       return;
     }
 
@@ -107,7 +107,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
+        throw new Error("לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
       }
 
       if (data && data.status !== "completed") {
@@ -120,7 +120,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       }
       setDueDate("");
     } catch (err) {
-      setError(err.message || "Unable to create assignment.");
+      setError("לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
     } finally {
       setCreating(false);
     }
@@ -148,12 +148,12 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
+        throw new Error("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
       }
 
       setTasks((prev) => prev.filter((task) => task.id !== taskId));
     } catch (err) {
-      setError(err.message || "Unable to complete assignment.");
+      setError("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
     } finally {
       setCompletingIds((prev) => prev.filter((id) => id !== taskId));
     }
