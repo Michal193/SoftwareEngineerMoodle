@@ -109,6 +109,9 @@ export default function AIPractice({ session, onSessionExpired }) {
       ...(detailLevel !== 'standard' && { detail_level: detailLevel }),
     },
       data => {
+        if (!Array.isArray(data?.questions) || data.questions.length === 0) {
+          throw new Error('Practice questions unavailable')
+        }
         setAttempt(data)
         setAnswers(Array(data.questions.length).fill(null))
         setCurrentQuestion(0)
@@ -208,7 +211,7 @@ export default function AIPractice({ session, onSessionExpired }) {
         onClick={() => setCurrentQuestion(currentQuestion + 1)}>שאלה הבאה</button>{' '}
       <button disabled={busy} onClick={submit}>הגשת תשובות</button>
     </>}
-    {busy && <p role="status">{attempt ? 'בודק תשובות…' : 'מייצר שאלות…'}</p>}
+    {busy && <p role="status" aria-live="polite" aria-busy="true">{attempt ? 'בודק תשובות…' : 'מייצר שאלות…'}</p>}
     {error && <p role="alert">{error}</p>}
     {result && <>
       <h2>תוצאות {labels[mode]}</h2>
