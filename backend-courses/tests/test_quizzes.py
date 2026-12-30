@@ -518,6 +518,21 @@ def test_detail_adapter_filters_by_both_ids_and_uses_caller_token(monkeypatch):
     assert captured["params"]["id"] == f"eq.{QUIZ_ID}"
     assert captured["params"]["course_id"] == f"eq.{COURSE_ID}"
     assert "is_correct" in captured["params"]["select"]
+    # Supabase answers with the table names unless the query renames them (AB#268).
+    assert "questions:quiz_questions(" in captured["params"]["select"]
+    assert "options:quiz_options(" in captured["params"]["select"]
+    assert captured["params"]["questions.order"] == "position.asc"
+    assert captured["params"]["questions.options.order"] == "position.asc"
+
+
+def test_quiz_list_adapter_asks_for_the_newest_first(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        supabase_client, "select_as_user", lambda table, token, params: captured.update(params) or []
+    )
+
+    assert supabase_client.list_quizzes(COURSE_ID, TOKEN) == []
+    assert captured["order"].startswith("created_at.desc")
 
 
 def test_detail_adapter_returns_and_validates_nested_quiz(monkeypatch):

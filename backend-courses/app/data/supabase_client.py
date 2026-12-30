@@ -247,7 +247,7 @@ def list_quizzes(course_id: str, access_token: str) -> list[dict]:
         {
             "select": "id,course_id,title,created_by,created_at",
             "course_id": f"eq.{course_id}",
-            "order": "created_at.asc,id.asc",
+            "order": "created_at.desc,id.asc",
         },
     )
     required_fields = {"id", "course_id", "title", "created_by", "created_at"}
@@ -265,15 +265,16 @@ def get_quiz(quiz_id: str, course_id: str, access_token: str) -> dict | None:
             "quizzes",
             access_token,
             {
+                # "questions:" and "options:" rename the nested tables in the answer.
                 "select": (
                     "id,course_id,title,created_by,created_at,"
-                    "quiz_questions(id,quiz_id,question_text,position,created_at,"
-                    "quiz_options(id,question_id,option_text,is_correct,position,created_at))"
+                    "questions:quiz_questions(id,quiz_id,question_text,position,created_at,"
+                    "options:quiz_options(id,question_id,option_text,is_correct,position,created_at))"
                 ),
                 "id": f"eq.{quiz_id}",
                 "course_id": f"eq.{course_id}",
-                "quiz_questions.order": "position.asc",
-                "quiz_questions.quiz_options.order": "position.asc",
+                "questions.order": "position.asc",
+                "questions.options.order": "position.asc",
                 "limit": "1",
             },
         )
