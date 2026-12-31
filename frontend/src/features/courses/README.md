@@ -24,6 +24,7 @@ existing learning materials under course topics.
   in `quizDraft.js`), and `StaffQuizzes.jsx` lists the saved quizzes and opens them again. `quizzesApi.js` calls the server.
 - `PublishQuizForm.jsx` (US 66) sets when a quiz opens and closes, and publishes it. `StudentQuizzes.jsx` lists the published
   quizzes, and its start button works only while the server says that the quiz is open. Times are sent in UTC.
+  After the student submitted, the button opens the submission instead (known from the grade request).
 - The lecturer view supports topic creation and assigning an existing material to a
   topic. It also shows the current assignment status.
 - All members see topics with their assigned materials. Material links open
