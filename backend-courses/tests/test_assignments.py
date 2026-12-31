@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes import get_current_lecturer
+from app.api.routes import get_current_lecturer, get_current_user
 from app.data import supabase_client
 from app.main import app
 from app.services import authorization_service
@@ -242,3 +242,170 @@ def test_supabase_failures_map_to_gateway_statuses(
     )
 
     assert response.status_code == expected_status
+
+
+@pytest.fixture
+def member_client():
+    app.dependency_overrides.clear()
+    user = authorization_service.UserPrincipal("user-1", "user-token")
+    app.dependency_overrides[get_current_user] = lambda: user
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def stored_assignment(**overrides):
+    assignment = {
+        "id": "assignment-1",
+        "course_id": "course-1",
+        "topic_id": "topic-1",
+        "title": "Assignment 1",
+        "instructions": "Complete the exercises",
+        "due_date": "2026-12-20T12:00:00+00:00",
+        "created_by": "lecturer-1",
+        "created_at": "2026-12-15T10:00:00+00:00",
+        "guidelines_storage_path": "assignment-1/guidelines.pdf",
+        "guidelines_file_name": "guidelines.pdf",
+        "guidelines_content_type": "application/pdf",
+        "guidelines_file_size_bytes": 128,
+    }
+    assignment.update(overrides)
+    return assignment
+
+
+def set_membership(monkeypatch, is_member=True):
+    checks = []
+    monkeypatch.setattr(
+        authorization_service,
+        "verify_course_membership",
+        lambda user, course_id: checks.append((user.user_id, course_id)) or is_member,
+    )
+    return checks
+
+
+def test_assignment_detail_is_scoped_to_course_and_requires_membership(
+    member_client, monkeypatch
+):
+    checks = set_membership(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "get_assignment",
+        lambda assignment_id, course_id, access_token: calls.append(
+            (assignment_id, course_id, access_token)
+        )
+        or stored_assignment(),
+    )
+
+    response = member_client.get(
+        "/api/courses/course-1/assignments/assignment-1",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["instructions"] == "Complete the exercises"
+    assert calls == [("assignment-1", "course-1", "user-token")]
+    assert checks == [("user-1", "course-1")]
+
+
+def test_missing_assignment_returns_404(member_client, monkeypatch):
+    set_membership(monkeypatch)
+    monkeypatch.setattr(supabase_client, "get_assignment", lambda *_: None)
+
+    response = member_client.get(
+        "/api/courses/course-1/assignments/missing",
+    )
+
+    assert response.status_code == 404
+
+
+def test_missing_guidelines_returns_404_without_signing(
+    member_client, monkeypatch
+):
+    set_membership(monkeypatch)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_assignment",
+        lambda *_: stored_assignment(
+            guidelines_storage_path=None,
+            guidelines_file_name=None,
+        ),
+    )
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_material_url",
+        lambda *args: pytest.fail("must not sign a URL when no guidelines are attached"),
+    )
+
+    response = member_client.get(
+        "/api/courses/course-1/assignments/assignment-1/guidelines/download",
+    )
+
+    assert response.status_code == 404
+
+
+def test_guidelines_download_returns_five_minute_signed_url(
+    member_client, monkeypatch
+):
+    set_membership(monkeypatch)
+    monkeypatch.setattr(supabase_client, "get_assignment", lambda *_: stored_assignment())
+    calls = []
+    monkeypatch.setattr(
+        supabase_client,
+        "create_signed_material_url",
+        lambda path, ttl, token: calls.append((path, ttl, token)) or "https://example.test/signed",
+    )
+
+    response = member_client.get(
+        "/api/courses/course-1/assignments/assignment-1/guidelines/download",
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "download_url": "https://example.test/signed",
+        "file_name": "guidelines.pdf",
+        "expires_in": 300,
+    }
+    assert calls == [("assignment-1/guidelines.pdf", 300, "user-token")]
+
+
+@pytest.mark.parametrize(
+    ("membership", "expected_status"),
+    [
+        (False, 403),
+        (
+            authorization_service.EnrollmentAuthorizationUnavailable,
+            503,
+        ),
+    ],
+)
+def test_guidelines_download_fails_closed_when_membership_is_not_verified(
+    member_client,
+    monkeypatch,
+    membership,
+    expected_status,
+):
+    if membership is authorization_service.EnrollmentAuthorizationUnavailable:
+        def verify_membership(*_):
+            raise authorization_service.EnrollmentAuthorizationUnavailable
+    else:
+        verify_membership = lambda *_: membership
+    monkeypatch.setattr(authorization_service, "verify_course_membership", verify_membership)
+    monkeypatch.setattr(
+        supabase_client,
+        "get_assignment",
+        lambda *_: pytest.fail("must not look up guidelines before membership verification"),
+    )
+
+    response = member_client.get(
+        "/api/courses/course-1/assignments/assignment-1/guidelines/download",
+    )
+
+    assert response.status_code == expected_status
+
+
+def test_assignment_endpoints_require_authentication():
+    app.dependency_overrides.clear()
+
+    response = TestClient(app).get("/api/courses/course-1/assignments/assignment-1")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"

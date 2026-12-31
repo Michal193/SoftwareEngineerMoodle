@@ -9,7 +9,7 @@ const ERRORS = {
   415: 'סוג הקובץ אינו נתמך. אפשר לבדוק קובצי txt, docx או pdf.',
   422: 'הקובץ ריק או שלא ניתן לקרוא אותו.',
 }
-export const GENERIC_ERROR = 'הבדיקה נכשלה. ההגשה לא שונתה. נסו שוב מאוחר יותר.'
+export const GENERIC_ERROR = 'הפעולה לא זמינה כרגע. אפשר לנסות שוב מאוחר יותר. ההגשה לא שונתה.'
 
 export async function prepareSubmission(submissionId, accessToken, signal) {
   let response

@@ -6,7 +6,7 @@ from threading import Lock
 
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
-from app.services.auth_service import AuthenticationUnavailable, InvalidCredentials
+from app.services.auth_service import AccountInactive, AuthenticationUnavailable, InvalidCredentials
 from app.services.login_attempts import LoginState
 
 LOGIN_DATABASE_SECRET = Path('/run/secrets/login_database_url')
@@ -57,7 +57,7 @@ def login_connection():
         # The pool commits or rolls back before another login receives the connection.
         with _login_pool(dsn).connection() as connection:
             yield connection
-    except (InvalidCredentials, AuthenticationUnavailable):
+    except (AccountInactive, InvalidCredentials, AuthenticationUnavailable):
         raise
     except Exception:
         raise AuthenticationUnavailable() from None

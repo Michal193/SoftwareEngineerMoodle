@@ -43,9 +43,18 @@ create trigger profiles_updated_at before update on public.profiles
 
 -- Runs within the Auth insert transaction. Untrusted metadata supplies only
 -- personal fields; role/status/id/email are determined by the database.
+-- Machine accounts get no profile. They are recognised only by app_metadata, which only an
+-- administrator can set (a user cannot change it at sign-up):
+--   * the Storage uploader (AB#51): the same check as 202612140000_storage_uploader_profile.sql,
+--     kept here too so that running this file again does not remove it (review: Esther, #77)
+--   * the availability monitor (AB#280): the condition on the trigger below
 create or replace function public.create_signup_profile()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  if new.raw_app_meta_data ->> 'storage_role' = 'course_materials_uploader' then
+    return new;
+  end if;
+
   insert into public.profiles (id, first_name, last_name, national_id, email, role, status)
   values (new.id, btrim(new.raw_user_meta_data ->> 'first_name'),
     btrim(new.raw_user_meta_data ->> 'last_name'),
@@ -54,8 +63,14 @@ begin
 end;
 $$;
 revoke all on function public.create_signup_profile() from public, anon, authenticated;
+-- The availability monitor's Auth user (AB#280) is a machine, not a student: no profile for it.
+-- app_metadata is set only by an administrator; a user cannot change it at sign-up, so nobody
+-- can use this to sign up without a profile. Same condition as 202612270004 (Team 1), so running
+-- this file again no longer removes it.
 drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile after insert on auth.users
-  for each row execute function public.create_signup_profile();
+  for each row
+  when ((new.raw_app_meta_data ->> 'machine_role') is distinct from 'availability_monitor')
+  execute function public.create_signup_profile();
 
 commit;

@@ -10,3 +10,5 @@ drop policy if exists "infra_checks read" on public.infra_checks;
 drop policy if exists "infra_checks insert" on public.infra_checks;
 create policy "infra_checks read" on public.infra_checks for select using (true);
 create policy "infra_checks insert" on public.infra_checks for insert with check (true);
+-- New Supabase projects do not grant tables to anon automatically (found in task #313).
+grant select, insert on public.infra_checks to anon, authenticated;

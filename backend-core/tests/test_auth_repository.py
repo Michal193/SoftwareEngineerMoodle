@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 import pytest
 from app.data import auth_repository as module
-from app.services.auth_service import InvalidCredentials, AuthenticationUnavailable
+from app.services.auth_service import AccountInactive, InvalidCredentials, AuthenticationUnavailable
 from app.services.login_attempts import LoginState
 
 
@@ -81,13 +81,27 @@ def test_rejected_attempts_commit_and_lockout_skips_provider(setup):
     assert provider.calls == 3
 
 
-@pytest.mark.parametrize('blocked', [False, True])
-def test_unknown_or_blocked_profile_rejects_before_provider(setup, blocked):
+def test_unknown_profile_rejects_before_provider(setup):
     connection, provider = setup
-    if blocked: connection.profile['status'] = 'blocked'
-    else: connection.profile = None
+    connection.profile = None
     with pytest.raises(InvalidCredentials): login()
     assert provider.calls == 0
+
+
+def test_blocked_profile_with_wrong_password_returns_generic_rejection(setup):
+    connection, provider = setup
+    connection.profile['status'] = 'blocked'
+    provider.error = InvalidCredentials()
+    with pytest.raises(InvalidCredentials): login()
+    assert connection.saved.failed_attempts == 1
+
+
+def test_blocked_profile_with_verified_password_cannot_receive_session(setup):
+    connection, provider = setup
+    connection.profile.update(status='blocked', is_2fa_enabled=True)
+    with pytest.raises(AccountInactive): login()
+    assert provider.calls == 1
+    assert connection.commits == 0
 
 
 def test_outage_rolls_back_instead_of_counting_password_failure(setup):
@@ -126,7 +140,7 @@ def test_profile_blocked_during_provider_call_cannot_receive_session(setup, monk
         connection.profile['status'] = 'blocked'
         return session
     monkeypatch.setattr(provider, 'authenticate', authenticate)
-    with pytest.raises(InvalidCredentials): login()
+    with pytest.raises(AccountInactive): login()
     assert provider.calls == 1
     assert connection.saved == LoginState(failed_attempts=2)
     assert connection.commits == 0

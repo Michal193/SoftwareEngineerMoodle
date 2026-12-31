@@ -1,4 +1,14 @@
 import React from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 const SAMPLE_COURSES = [
   { id: "CS101", name: "Intro to Computer Science", average: 92 },
@@ -16,6 +26,12 @@ export default function GradeDashboard({
 }) {
   const hasAverage = typeof overallAverage === "number" && !Number.isNaN(overallAverage);
   const formattedAverage = hasAverage ? overallAverage.toFixed(1) : "—";
+
+  const chartData = courseGrades.map((course) => ({
+    id: course.id,
+    name: course.name,
+    average: Math.max(0, Math.min(100, Number(course.average) || 0)),
+  }));
 
   return (
     <section
@@ -173,7 +189,7 @@ export default function GradeDashboard({
             <p role="status" style={{ color: "#6b7280", margin: "auto 0" }}>
               Loading chart...
             </p>
-          ) : courseGrades.length === 0 ? (
+          ) : chartData.length === 0 ? (
             <p style={{ color: "#6b7280", margin: "auto 0" }}>
               No course grade data available for chart.
             </p>
@@ -181,52 +197,33 @@ export default function GradeDashboard({
             <div
               role="img"
               aria-label="Course grade averages bar chart"
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-              }}
+              style={{ width: "100%", height: "220px" }}
             >
-              {courseGrades.map((course) => {
-                const score = Math.max(0, Math.min(100, Number(course.average) || 0));
-                return (
-                  <div key={course.id}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "0.82rem",
-                        marginBottom: "4px",
-                        color: "#374151",
-                      }}
-                    >
-                      <span>
-                        <strong>{course.id}</strong> — {course.name}
-                      </span>
-                      <span style={{ fontWeight: 600 }}>{score}%</span>
-                    </div>
-                    <div
-                      style={{
-                        width: "100%",
-                        height: "10px",
-                        borderRadius: "999px",
-                        backgroundColor: "#e5e7eb",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${score}%`,
-                          height: "100%",
-                          borderRadius: "999px",
-                          backgroundColor: score >= 85 ? "#2563eb" : "#60a5fa",
-                          transition: "width 0.3s ease",
-                        }}
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={chartData}
+                  margin={{ top: 8, right: 12, left: -16, bottom: 4 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                  <XAxis dataKey="id" tick={{ fontSize: 12, fill: "#374151" }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: "#6b7280" }} />
+                  <Tooltip
+                    formatter={(value) => [`${value}%`, "Average"]}
+                    labelFormatter={(_, payload) => {
+                      const row = payload?.[0]?.payload;
+                      return row ? `${row.id} — ${row.name}` : "";
+                    }}
+                  />
+                  <Bar dataKey="average" radius={[6, 6, 0, 0]}>
+                    {chartData.map((entry) => (
+                      <Cell
+                        key={entry.id}
+                        fill={entry.average >= 85 ? "#2563eb" : "#60a5fa"}
                       />
-                    </div>
-                  </div>
-                );
-              })}
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           )}
         </div>

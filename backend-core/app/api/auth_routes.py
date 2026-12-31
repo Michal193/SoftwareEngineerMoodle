@@ -7,6 +7,7 @@ from app.services import registration_service
 from pydantic import BaseModel, Field, SecretStr
 from app.data.auth_repository import SupabaseAuthRepository
 from app.services import auth_service
+from app.api.two_factor_routes import get_two_factor_factory, perform
 
 router = APIRouter()
 
@@ -34,16 +35,26 @@ class LoginResponse(BaseModel):
     user: SessionUser
 
 
-@router.post("/auth/login", response_model=LoginResponse)
-def login(body: LoginRequest, repository=Depends(get_auth_repository)):
+class PendingLogin(BaseModel):
+    status: Literal["PENDING_2FA"]
+    challenge_id: str
+    retry_after_seconds: int
+
+
+@router.post("/auth/login", response_model=LoginResponse | PendingLogin)
+def login(body: LoginRequest, repository=Depends(get_auth_repository), otp_factory=Depends(get_two_factor_factory)):
     try:
         session = auth_service.login(body.username, body.password.get_secret_value(), repository)
         try:
+            if session.get("requires_2fa") is True:
+                return PendingLogin.model_validate(perform(otp_factory, lambda service: service.start_login(session)))
             return LoginResponse.model_validate(session)
         except ValidationError:
             raise auth_service.AuthenticationUnavailable() from None
     except auth_service.InvalidCredentials:
         raise HTTPException(status_code=401, detail="שם משתמש או סיסמה שגויים") from None
+    except auth_service.AccountInactive:
+        raise HTTPException(status_code=403, detail={"code": "ACCOUNT_INACTIVE"}) from None
     except auth_service.AuthenticationUnavailable:
         raise HTTPException(status_code=503, detail="Authentication service unavailable") from None
 
