@@ -1,8 +1,13 @@
-// Tests for AssignmentList & AssignmentDashboard (task 120). Run with: npm test (inside frontend/)
+// Tests for AssignmentList & AssignmentDashboard (task 120, task 318, task 319). Run with: npm test (inside frontend/)
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import AssignmentDashboard from './AssignmentDashboard.jsx'
 import AssignmentList from './AssignmentList.jsx'
+
+const HEBREW_LOAD_ERROR = 'לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.'
+const HEBREW_CREATE_ERROR = 'לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.'
+const HEBREW_COMPLETE_ERROR = 'לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.'
+const HEBREW_SCOPE_ERROR = 'מזהה הקורס אינו תקין או חורג מהתחום המורשה.'
 
 const sampleTasks = [
   {
@@ -28,7 +33,7 @@ const sampleTasks = [
   },
 ]
 
-describe('AssignmentList dynamic sorting', () => {
+describe('AssignmentList dynamic sorting & error sanitization', () => {
   it('filters out completed tasks and sorts open tasks by due date ascending by default', () => {
     render(<AssignmentList tasks={sampleTasks} onComplete={vi.fn()} />)
 
@@ -63,9 +68,43 @@ describe('AssignmentList dynamic sorting', () => {
     const ordered = Array.from(document.querySelectorAll('li strong')).map((el) => el.textContent)
     expect(ordered).toEqual(['Essay Draft', 'Lab 3: Sorting'])
   })
+
+  it('replaces non-Hebrew or object error props with the Hebrew fallback message', () => {
+    const { rerender } = render(
+      <AssignmentList tasks={[]} onComplete={vi.fn()} error="Internal Server Error" />,
+    )
+
+    let alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_LOAD_ERROR)
+    expect(alert.textContent).not.toMatch(/Internal Server Error/i)
+
+    rerender(
+      <AssignmentList
+        tasks={[]}
+        onComplete={vi.fn()}
+        error={{ detail: 'Database stack trace' }}
+      />,
+    )
+
+    alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_LOAD_ERROR)
+    expect(alert.textContent).not.toMatch(/stack trace/i)
+  })
+
+  it('handles missing task.status safely without throwing', () => {
+    render(
+      <AssignmentList
+        tasks={[{ id: 10, title: 'Untitled Status Task', course_id: 'CS301' }]}
+        onComplete={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('Untitled Status Task')).toBeInTheDocument()
+    expect(screen.getByText('pending')).toBeInTheDocument()
+  })
 })
 
-describe('AssignmentDashboard API integration', () => {
+describe('AssignmentDashboard API integration & scope checks', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
   })
@@ -119,6 +158,56 @@ describe('AssignmentDashboard API integration', () => {
     await waitFor(() => {
       expect(screen.queryByText('Essay Draft')).not.toBeInTheDocument()
     })
+  })
+
+  it('enforces scoped course_id on fetch and filters out out-of-scope tasks', async () => {
+    globalThis.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [sampleTasks[0], sampleTasks[1]],
+    })
+
+    render(<AssignmentDashboard token="test-jwt-token" courseId=" CS301 " />)
+
+    expect(await screen.findByText('Lab 3: Sorting')).toBeInTheDocument()
+    expect(screen.queryByText('Essay Draft')).not.toBeInTheDocument()
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/analytics/tasks?open_only=true&course_id=CS301'),
+      expect.any(Object),
+    )
+
+    const courseInput = screen.getByLabelText(/course/i)
+    expect(courseInput).toHaveAttribute('readonly')
+  })
+
+  it('rejects malformed courseId without calling fetch', async () => {
+    render(<AssignmentDashboard token="test-jwt-token" courseId="CS301; DROP TABLE" />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_SCOPE_ERROR)
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('blocks creating a task for a course outside the active scope', async () => {
+    globalThis.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [],
+    })
+
+    render(<AssignmentDashboard token="test-jwt-token" courseId="CS301" />)
+    await screen.findByText(/no open assignments/i)
+
+    const courseInput = screen.getByLabelText(/course/i)
+    courseInput.removeAttribute('readonly')
+    fireEvent.change(courseInput, { target: { value: 'CS101' } })
+    fireEvent.change(screen.getByLabelText(/title/i), {
+      target: { value: 'Out of Scope Lab' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /add task/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_SCOPE_ERROR)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
   it('creates a new task via POST and displays it in the list', async () => {
@@ -179,46 +268,96 @@ describe('AssignmentDashboard API integration', () => {
 
     render(<AssignmentDashboard token="bad-token" />)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    expect(await screen.findByRole('alert')).toHaveTextContent(HEBREW_LOAD_ERROR)
   })
 
-  it("shows only Hebrew error when server returns detail", async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+  it('shows only Hebrew error when server returns detail', async () => {
+    globalThis.fetch.mockResolvedValueOnce({
       ok: false,
       status: 500,
-      json: async () => ({ detail: "Supabase request failed" }),
+      json: async () => ({ detail: 'Supabase request failed' }),
     })
 
     render(<AssignmentDashboard token="test-jwt-token" />)
 
-    const alert = await screen.findByRole("alert")
-    expect(alert).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_LOAD_ERROR)
     expect(alert.textContent).not.toMatch(/Supabase|Failed/i)
   })
 
-  it("shows only Hebrew error on network failure", async () => {
-    global.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+  it('shows only Hebrew error on network failure', async () => {
+    globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
 
     render(<AssignmentDashboard token="test-jwt-token" />)
 
-    const alert = await screen.findByRole("alert")
-    expect(alert).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_LOAD_ERROR)
     expect(alert.textContent).not.toMatch(/Failed to fetch/i)
   })
 
-  it("shows only Hebrew error on non-JSON response", async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+  it('shows only Hebrew error on non-JSON response', async () => {
+    globalThis.fetch.mockResolvedValueOnce({
       ok: false,
       status: 502,
       json: async () => {
-        throw new SyntaxError("Unexpected token < in JSON")
+        throw new SyntaxError('Unexpected token < in JSON')
       },
     })
 
     render(<AssignmentDashboard token="test-jwt-token" />)
 
-    const alert = await screen.findByRole("alert")
-    expect(alert).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_LOAD_ERROR)
     expect(alert.textContent).not.toMatch(/Unexpected token|JSON/i)
+  })
+
+  it('shows only Hebrew error when creating a task fails', async () => {
+    globalThis.fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({ detail: 'Postgres constraint violation' }),
+      })
+
+    render(<AssignmentDashboard token="test-jwt-token" />)
+    await screen.findByText(/no open assignments/i)
+
+    fireEvent.change(screen.getByLabelText(/title/i), {
+      target: { value: 'Lab 5: DP' },
+    })
+    fireEvent.change(screen.getByLabelText(/course/i), {
+      target: { value: 'CS301' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /add task/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_CREATE_ERROR)
+    expect(alert.textContent).not.toMatch(/Postgres|constraint/i)
+  })
+
+  it('shows only Hebrew error when completing a task fails', async () => {
+    globalThis.fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [sampleTasks[0]],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({ detail: 'PATCH failed' }),
+      })
+
+    render(<AssignmentDashboard token="test-jwt-token" />)
+    await screen.findByText('Lab 3: Sorting')
+
+    fireEvent.click(screen.getByRole('button', { name: /mark done/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(HEBREW_COMPLETE_ERROR)
+    expect(alert.textContent).not.toMatch(/PATCH/i)
   })
 })
