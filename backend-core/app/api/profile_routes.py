@@ -69,7 +69,14 @@ def get_profile(identity: Identity = Depends(current_identity), repository=Depen
     from app.data.two_factor_sessions import rollout_requested, create_two_factor_service
     if rollout_requested():
         from app.api.two_factor_routes import perform
-        profile["is_2fa_enabled"] = perform(create_two_factor_service, lambda service: service.status(identity))
+        try:
+            profile["is_2fa_enabled"] = perform(create_two_factor_service, lambda service: service.status(identity))
+        except HTTPException as error:
+            # Rollout/configuration can temporarily make the optional settings unavailable.
+            # Identity assurance and profile access have already been checked above.
+            # Never report "disabled" when the state is unknown, or swallow a denial.
+            if error.status_code != 503:
+                raise
     return profile
 
 

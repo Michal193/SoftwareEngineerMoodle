@@ -1,6 +1,6 @@
 # Email 2FA — Sprint 2 implementation and rollout
 
-Work items AB#244, AB#253, AB#243, AB#252 and AB#260. Status: local implementation, not activated in any cloud project. Original combined PR #69 was retained as a reference. The split stack is AB#244 → AB#243 → AB#252 → AB#253 → AB#260; all are draft candidates. Prior test results below were on the original combined branch, not a rerun on the new split base. Uncommitted changes in the main working directory also contain unrelated project/UI work; do not stage them together.
+Work items AB#244, AB#253, AB#243, AB#252 and AB#260. The split review stack is [#88](https://github.com/Michal193/SoftwareEngineerMoodle/pull/88) → [#89](https://github.com/Michal193/SoftwareEngineerMoodle/pull/89) → [#90](https://github.com/Michal193/SoftwareEngineerMoodle/pull/90) → [#91](https://github.com/Michal193/SoftwareEngineerMoodle/pull/91) → [#92](https://github.com/Michal193/SoftwareEngineerMoodle/pull/92). Keep the rollout disabled until the live QA checks below pass.
 
 ## Implemented
 
@@ -37,8 +37,6 @@ The compose project has no host ports, an internal network, disposable database,
 4. Test an approved synthetic student and administrator: password-only token cannot read or mutate data via Core, Courses, AI, Analytics, direct PostgREST, all protected RPCs, Storage or Realtime; OTP-verified token works with role-specific permissions; wrong/reused/expired code, resend cooldown, attempt exhaustion, different-user/session and blocked account are rejected. Assert no token in pending responses or logs. Confirm provider email and SMTP delivery with controlled mailboxes. Test credential recovery and account status changes.
 5. Only after these checks and approval may an authorized DB owner enable the rollout row in QA. Do not enable production yet. Never disable the enforcement switch while accounts remain enrolled; a controlled rollout rollback requires disabling enrollment and resolving all enrolled profiles/session markers in an approved environment. Set a bounded cleanup schedule for expired encrypted pending records and verified-session markers.
 
-## Remaining acceptance nuance
+## Inactive accounts
 
-The existing password flow deliberately returns a generic invalid-credentials error for an initially blocked account and does not call the password provider on that account; this prevents unauthenticated probing. The OTP workflow returns ACCOUNT_INACTIVE if an account is blocked after an issued challenge. Agree with team owners on whether the initial blocked-account behavior should change under AB#243 and update the corresponding tests; no change to the existing policy was made.
-
-Do not close AB#244/253/243/252/260 until provider, mail and cross-service integration checks pass (isolated SQL passed). The candidate implementation is not yet pushed or merged.
+An incorrect password or a locked account receives the generic credentials error. Once Core verifies the password, it checks the current account status before starting an OTP challenge. An inactive account receives `403 ACCOUNT_INACTIVE` without a session. If the account becomes inactive after the challenge is issued, the OTP workflow checks the current status again and rejects it.
