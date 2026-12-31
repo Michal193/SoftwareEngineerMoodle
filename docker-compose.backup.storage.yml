@@ -1,0 +1,10 @@
+# Opt-in read-only mount of an approved, completed Storage export.
+services:
+  backup:
+    environment:
+      BACKUP_STORAGE_EXPORT_DIR: /source-storage-export
+    volumes:
+      - type: bind
+        source: ${BACKUP_STORAGE_EXPORT_DIR:?Provide the completed Storage export directory}
+        target: /source-storage-export
+        read_only: true
