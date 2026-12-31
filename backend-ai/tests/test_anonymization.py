@@ -84,3 +84,16 @@ def test_ai_request_is_encrypted_and_key_is_not_in_url(monkeypatch):
     assert sent["url"].startswith("https://generativelanguage.googleapis.com/")
     assert "test-key" not in sent["url"]
     assert sent["headers"]["x-goog-api-key"] == "test-key"
+
+
+@pytest.mark.parametrize("written", [
+    "12345678-1abc-4def-8123-052123456789",
+    "12345678-1ABC-4DEF-8123-052123456789",
+    "123456781abc4def8123052123456789",
+    "file_12345678-1abc-4def-8123-052123456789.txt",
+])
+def test_removes_the_whole_student_uuid(written):
+    # Digits inside a UUID can look like an ID number, so the UUID is removed as one piece.
+    result = anonymize(written, ["12345678-1abc-4def-8123-052123456789"])
+
+    assert result == ("file_[STUDENT].txt" if written.startswith("file_") else "[STUDENT]")

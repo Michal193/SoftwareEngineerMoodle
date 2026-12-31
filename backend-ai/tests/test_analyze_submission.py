@@ -38,7 +38,7 @@ class Fakes:
         if address.endswith("/assignments/a1/submissions"):
             body = [{"id": self.listed_id, "student_id": STUDENT_ID, "student_name": "Dana Levi"}]
         elif address.endswith("/assignments/a1"):
-            body = {"instructions": "Explain a stack",
+            body = {"instructions": f"Explain a stack {STUDENT_ID}",
                     "guidelines_file_name": "rules.txt" if self.criteria else None}
         elif address.endswith("/guidelines/download"):
             body = {"file_name": "rules.txt", "download_url": STORAGE + "course-materials/rules.txt"}
@@ -50,8 +50,8 @@ class Fakes:
 
     def download(self, address):
         if address.endswith("rules.txt"):
-            return self.criteria.encode()
-        return b"Dana Levi, dana@example.com\nA stack is last in, first out."
+            return f"{self.criteria} {STUDENT_ID}".encode() if self.criteria else b""
+        return f"{STUDENT_ID} Dana Levi, dana@example.com\nA stack is last in, first out.".encode()
 
     async def ai(self, instruction, *, json_schema=None, source=None):
         self.ai_input = source

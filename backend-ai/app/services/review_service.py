@@ -117,7 +117,7 @@ def analyze_submission(submission_id: str, course_id: str, assignment_id: str, t
         submission_service.extract_text(file_name, content),
         context["instructions"],
         submission_service.extract_text(*criteria_file) if criteria_file else "",
-        [context["student_name"]],
+        [context["student_name"], context["student_id"]],
     )
     feedback_text, score = _ask_ai(review_input)
 

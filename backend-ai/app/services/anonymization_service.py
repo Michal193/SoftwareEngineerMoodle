@@ -10,6 +10,8 @@ Nicknames and spelling mistakes are not detected. A name that is also a normal w
 import re
 
 EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# A user ID (UUID), with or without hyphens.
+UUID_PATTERN = re.compile(r"[0-9a-f]{8}(-?)[0-9a-f]{4}\1[0-9a-f]{4}\1[0-9a-f]{4}\1[0-9a-f]{12}", re.IGNORECASE)
 # Between digits people type a hyphen (several Unicode kinds), a dot or a space.
 SEPARATOR = r"[-.\s‐-―]?"
 PHONE_PATTERN = re.compile(
@@ -52,10 +54,19 @@ def anonymize(text: str, student_identifiers: list[str] | None = None) -> str:
     """Return the text with emails, phones, ID numbers and the given identifiers replaced."""
     # Emails first: removing a name first would break an address such as dana.levi@x.com.
     text = EMAIL_PATTERN.sub("[EMAIL]", text)
+    # The student's UUID goes next, as one piece: its digits can look like a phone or ID number.
+    for identifier in student_identifiers or []:
+        uuid = (identifier or "").strip()
+        if UUID_PATTERN.fullmatch(uuid):
+            parts = uuid.replace("-", "")
+            pattern = "-?".join([parts[:8], parts[8:12], parts[12:16], parts[16:20], parts[20:]])
+            text = re.sub(pattern, "[STUDENT]", text, flags=re.IGNORECASE)
     text = PHONE_PATTERN.sub("[PHONE]", text)
     text = ID_PATTERN.sub("[ID]", text)
 
-    for pattern in _identifier_patterns(student_identifiers or []):
+    # UUIDs were handled above; splitting one into words would remove unrelated short text.
+    others = [i for i in student_identifiers or [] if not UUID_PATTERN.fullmatch((i or "").strip())]
+    for pattern in _identifier_patterns(others):
         text = re.sub(pattern, r"\g<prefix>[STUDENT]", text, flags=re.IGNORECASE)
 
     return text
