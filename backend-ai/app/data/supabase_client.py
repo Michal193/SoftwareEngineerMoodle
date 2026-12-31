@@ -59,10 +59,19 @@ async def verified_user_id(token: str) -> UUID | None:
             f"{url}/auth/v1/user",
             headers={"apikey": key, "Authorization": f"Bearer {token}"},
         )
-    if response.status_code in (401, 403):
-        return None
-    response.raise_for_status()
-    return UUID(response.json()["id"])
+        if response.status_code in (401, 403):
+            return None
+        response.raise_for_status()
+        user_id = UUID(response.json()["id"])
+        if os.getenv("CORE_EMAIL_2FA_ENABLED") == "true":
+            assurance = await client.post(f"{url}/rest/v1/rpc/core_session_allowed", json={},
+                                          headers={"apikey": key, "Authorization": f"Bearer {token}"})
+            if assurance.status_code in (401, 403):
+                return None
+            assurance.raise_for_status()
+            if assurance.json() is not True:
+                return None
+        return user_id
 
 
 async def save_ai_summary(token: str, source_text: str, summary: str, detail_level: str) -> None:
