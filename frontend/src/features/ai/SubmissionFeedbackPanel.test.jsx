@@ -1,4 +1,4 @@
-import React from "react";
+﻿import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import SubmissionFeedbackPanel from "./SubmissionFeedbackPanel";
@@ -50,7 +50,7 @@ describe("SubmissionFeedbackPanel", () => {
     expect(screen.getByText("הכיסוי של מקרי הקצה טוב")).toBeInTheDocument();
     expect(screen.getByText("להוסיף בדיקה עבור הרשאות משתמש")).toBeInTheDocument();
     expect(screen.getByText("feedback-notes.pdf")).toBeInTheDocument();
-    expect(screen.getByText("2.0 KB")).toBeInTheDocument();
+    expect(screen.getByText(/2\.0 KB/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "צפייה בקובץ" }));
     expect(onOpenAttachment).toHaveBeenCalledTimes(1);
@@ -140,9 +140,9 @@ describe("SubmissionFeedbackPanel", () => {
     );
 
     expect(screen.getByText("rubric.pdf")).toBeInTheDocument();
-    expect(screen.getByText("1.0 KB")).toBeInTheDocument();
+    expect(screen.getByText(/1\.0 KB/)).toBeInTheDocument();
     expect(screen.getByText("notes.md")).toBeInTheDocument();
-    expect(screen.getByText("512 B")).toBeInTheDocument();
+    expect(screen.getByText(/512 B/)).toBeInTheDocument();
 
     const buttons = screen.getAllByRole("button", { name: "צפייה בקובץ" });
     fireEvent.click(buttons[0]);
@@ -302,5 +302,59 @@ describe("SubmissionFeedbackPanel", () => {
       expect(screen.queryByText("Student 1 comment")).not.toBeInTheDocument();
       expect(screen.queryByText("s1.pdf")).not.toBeInTheDocument();
     });
+  });
+it("shows loading state and aria-busy while fetching the feedback bundle", async () => {
+    let resolveBundle;
+    vi.spyOn(feedbackApi, "getFeedbackBundle").mockReturnValue(
+      new Promise((resolve) => {
+        resolveBundle = resolve;
+      })
+    );
+
+    render(
+      <SubmissionFeedbackPanel
+        assignmentId="a-loading"
+        studentId="s-loading"
+        accessToken="token-1"
+      />
+    );
+
+    const panel = screen.getByLabelText("משוב וקבצים מצורפים למטלה");
+    expect(panel).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("טוען משוב…");
+
+    resolveBundle({
+      lecturer_feedback: [{ id: "l1", body: "Loaded comment", attachments: [] }],
+      ai_feedback: [],
+    });
+
+    expect(await screen.findByText("Loaded comment")).toBeInTheDocument();
+    expect(panel).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("disables and blocks unsupported attachment file types", () => {
+    const onOpenAttachment = vi.fn();
+
+    render(
+      <SubmissionFeedbackPanel
+        assignmentTitle="מטלה עם קובץ חסום"
+        attachments={[
+          {
+            id: 99,
+            file_name: "payload.exe",
+            mime_type: "application/x-msdownload",
+            size_bytes: 1024,
+          },
+        ]}
+        onOpenAttachment={onOpenAttachment}
+      />
+    );
+
+    expect(screen.getByText("payload.exe")).toBeInTheDocument();
+    expect(screen.getByText(/סוג קובץ לא נתמך/)).toBeInTheDocument();
+
+    const button = screen.getByRole("button", { name: "צפייה בקובץ" });
+    expect(button).toBeDisabled();
+    expect(onOpenAttachment).not.toHaveBeenCalled();
   });
 });

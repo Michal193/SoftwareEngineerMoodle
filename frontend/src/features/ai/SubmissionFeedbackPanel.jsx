@@ -1,6 +1,51 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import "./SubmissionFeedbackPanel.css";
 import { getFeedbackBundle } from "./feedbackApi.js";
+
+const ALLOWED_EXTENSIONS = new Set([
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".txt",
+  ".md",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+]);
+
+const ALLOWED_MIME_TYPES = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "text/plain",
+  "text/markdown",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+
+function getFileExtension(fileName) {
+  if (typeof fileName !== "string") return "";
+  const idx = fileName.lastIndexOf(".");
+  return idx >= 0 ? fileName.slice(idx).toLowerCase() : "";
+}
+
+function validateAttachmentType(file) {
+  const fileName = file?.file_name ?? file?.fileName ?? "";
+  const mimeType = (file?.mime_type ?? file?.mimeType ?? file?.content_type ?? "")
+    .toLowerCase()
+    .trim();
+  const ext = getFileExtension(fileName);
+
+  if (mimeType && ALLOWED_MIME_TYPES.has(mimeType)) {
+    return { valid: true, label: ext ? ext.slice(1).toUpperCase() : "קובץ" };
+  }
+  if (ext && ALLOWED_EXTENSIONS.has(ext)) {
+    return { valid: true, label: ext.slice(1).toUpperCase() };
+  }
+  return { valid: false, label: "סוג קובץ לא נתמך" };
+}
 
 function formatFileSize(sizeBytes) {
   if (typeof sizeBytes !== "number" || Number.isNaN(sizeBytes) || sizeBytes < 0) {
@@ -87,10 +132,12 @@ export default function SubmissionFeedbackPanel({
   const [fetchedBundle, setFetchedBundle] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
 
   useEffect(() => {
     setFetchedBundle(null);
     setError("");
+    setAttachmentError("");
 
     if (bundleProp || !assignmentId || !studentId || !accessToken) {
       setIsLoading(false);
@@ -154,10 +201,20 @@ export default function SubmissionFeedbackPanel({
 
   const mergedAttachments = [...bundleAttachments, ...safeAttachments];
 
+  const handleOpenAttachmentClick = (file, validation) => {
+    if (!validation.valid) {
+      setAttachmentError("סוג הקובץ המצורף אינו נתמך לצפייה.");
+      return;
+    }
+    setAttachmentError("");
+    onOpenAttachment?.(file);
+  };
+
   return (
     <section
       dir="rtl"
       aria-label="משוב וקבצים מצורפים למטלה"
+      aria-busy={isLoading}
       className="submission-feedback-panel rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
     >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
@@ -172,13 +229,18 @@ export default function SubmissionFeedbackPanel({
       </header>
 
       {isLoading && (
-        <p role="status" className="mb-3 text-sm text-slate-500">
+        <p role="status" aria-live="polite" className="mb-3 text-sm text-slate-500">
           טוען משוב…
         </p>
       )}
       {error && (
         <p role="alert" className="mb-3 text-sm text-rose-700">
           {error}
+        </p>
+      )}
+      {attachmentError && (
+        <p role="alert" className="mb-3 text-sm text-amber-800">
+          {attachmentError}
         </p>
       )}
 
@@ -262,6 +324,7 @@ export default function SubmissionFeedbackPanel({
             {mergedAttachments.map((file, index) => {
               const sizeLabel = formatFileSize(file.size_bytes ?? file.sizeBytes);
               const fileName = file.file_name ?? file.fileName ?? "קובץ מצורף";
+              const validation = validateAttachmentType(file);
               return (
                 <li
                   key={file.id ?? `att-${index}`}
@@ -269,15 +332,16 @@ export default function SubmissionFeedbackPanel({
                 >
                   <div className="min-w-0">
                     <p className="truncate font-medium text-slate-900">{fileName}</p>
-                    {sizeLabel && (
-                      <p className="text-xs text-slate-500">{sizeLabel}</p>
-                    )}
+                    <p className="text-xs text-slate-500">
+                      {[validation.label, sizeLabel].filter(Boolean).join(" • ")}
+                    </p>
                   </div>
                   {typeof onOpenAttachment === "function" ? (
                     <button
                       type="button"
-                      onClick={() => onOpenAttachment(file)}
-                      className="shrink-0 rounded-md border border-slate-300 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                      disabled={!validation.valid}
+                      onClick={() => handleOpenAttachmentClick(file, validation)}
+                      className="shrink-0 rounded-md border border-slate-300 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       צפייה בקובץ
                     </button>
