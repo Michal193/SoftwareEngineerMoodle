@@ -51,7 +51,20 @@ def get_user_from_token(token: str) -> dict:
     if r.status_code in (401, 403):
         raise UnauthorizedUser("Invalid or expired authentication token")
     r.raise_for_status()
+    if not _email_assurance(url, key, token):
+        raise UnauthorizedUser("Second factor required")
     return r.json()
+
+
+def _email_assurance(url, key, token):
+    if os.getenv("CORE_EMAIL_2FA_ENABLED") != "true":
+        return True
+    assurance = httpx.post(f"{url}/rest/v1/rpc/core_session_allowed", json={},
+                           headers={"apikey": key, "Authorization": f"Bearer {token}"}, timeout=5)
+    if assurance.status_code in (401, 403):
+        return False
+    assurance.raise_for_status()
+    return assurance.json() is True
 
 
 def get_authenticated_user(token: str) -> dict | None:
@@ -65,6 +78,8 @@ def get_authenticated_user(token: str) -> dict | None:
     if r.status_code in (401, 403):
         return None
     r.raise_for_status()
+    if not _email_assurance(url, key, token):
+        return None
     return r.json()
 
 

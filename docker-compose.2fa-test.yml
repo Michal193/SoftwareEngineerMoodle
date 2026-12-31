@@ -1,0 +1,36 @@
+# A synthetic-only disposable DB. No shared .env, remote network or host ports.
+name: moodle-2fa-test
+services:
+  2fa-db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: moodle_2fa_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: synthetic-only
+    volumes:
+      - ./infra/2fa-test/bootstrap.sql:/docker-entrypoint-initdb.d/bootstrap.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d moodle_2fa_test']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [test]
+  sql-tests:
+    image: postgres:17-bookworm
+    entrypoint: [sh, /repo/infra/2fa-test/run.sh]
+    environment:
+      PGHOST: 2fa-db
+      PGDATABASE: moodle_2fa_test
+      PGUSER: postgres
+      PGPASSWORD: synthetic-only
+    volumes:
+      - .:/repo:ro
+    depends_on:
+      2fa-db:
+        condition: service_healthy
+    networks: [test]
+networks:
+  test:
+    internal: true

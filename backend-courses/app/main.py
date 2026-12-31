@@ -11,6 +11,9 @@ from fastapi.responses import JSONResponse
 from app.api.routes import router
 from app.api.learning_materials import router as learning_materials_router
 from app.api.grade_audit_routes import router as grade_audit_router
+from app.api.quiz_grade_routes import router as quiz_grade_router
+from app.api.quiz_publish_routes import router as quiz_publish_router
+from app.api.quiz_taking_routes import router as quiz_taking_router
 
 SERVICE_NAME = os.getenv("SERVICE_NAME", "backend-courses")
 logger = logging.getLogger("uvicorn.error")  # shows up in `docker compose logs`
@@ -22,7 +25,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Before the main router: /quizzes/published must not be read as a quiz id.
+app.include_router(quiz_publish_router, prefix="/api/courses")
 app.include_router(router, prefix="/api/courses")
+app.include_router(quiz_taking_router, prefix="/api/courses")
+app.include_router(quiz_grade_router, prefix="/api/courses")
 app.include_router(grade_audit_router, prefix="/api/courses")
 app.include_router(learning_materials_router, prefix="/api/courses")
 
