@@ -7,14 +7,40 @@ const STATUS_RANK = {
   completed: 2,
 };
 
+const FALLBACK_ERROR_MESSAGE =
+  "לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.";
+const HEBREW_CHAR_REGEX = /[\u0590-\u05FF]/;
+
+function sanitizeErrorDisplay(error) {
+  if (!error) return null;
+  if (typeof error !== "string") {
+    return FALLBACK_ERROR_MESSAGE;
+  }
+  const trimmed = error.trim();
+  if (!trimmed || !HEBREW_CHAR_REGEX.test(trimmed)) {
+    return FALLBACK_ERROR_MESSAGE;
+  }
+  return trimmed;
+}
+
 function getDueMeta(dueDateStr) {
   if (!dueDateStr) {
-    return { level: "normal", label: "No due date", formatted: "No deadline", timestamp: Infinity };
+    return {
+      level: "normal",
+      label: "No due date",
+      formatted: "No deadline",
+      timestamp: Infinity,
+    };
   }
 
   const dueTime = new Date(dueDateStr).getTime();
   if (Number.isNaN(dueTime)) {
-    return { level: "normal", label: "Due date", formatted: dueDateStr, timestamp: Infinity };
+    return {
+      level: "normal",
+      label: "Due date",
+      formatted: "Invalid date",
+      timestamp: Infinity,
+    };
   }
 
   const diffMs = dueTime - Date.now();
@@ -29,7 +55,12 @@ function getDueMeta(dueDateStr) {
     return { level: "overdue", label: "Overdue", formatted, timestamp: dueTime };
   }
   if (diffMs <= APPROACHING_WINDOW_MS) {
-    return { level: "approaching", label: "Due Soon", formatted, timestamp: dueTime };
+    return {
+      level: "approaching",
+      label: "Due Soon",
+      formatted,
+      timestamp: dueTime,
+    };
   }
   return { level: "normal", label: "Upcoming", formatted, timestamp: dueTime };
 }
@@ -71,7 +102,9 @@ function compareTasks(a, b, sortBy, direction) {
     const rankB = STATUS_RANK[b.status] ?? 99;
     result = rankA - rankB;
   } else if (sortBy === "course_id") {
-    result = String(a.course_id || "").localeCompare(String(b.course_id || ""));
+    result = String(a.course_id || "").localeCompare(
+      String(b.course_id || "")
+    );
   }
 
   if (result === 0) {
@@ -91,16 +124,20 @@ export default function AssignmentList({
   const [sortBy, setSortBy] = useState("due_date");
   const [sortDirection, setSortDirection] = useState("asc");
 
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
+  const safeCompletingIds = Array.isArray(completingIds) ? completingIds : [];
+  const displayError = sanitizeErrorDisplay(error);
+
   const sortedOpenTasks = useMemo(() => {
-    const open = tasks.filter((t) => t.status !== "completed");
+    const open = safeTasks.filter((t) => t && t.status !== "completed");
     return [...open].sort((a, b) => compareTasks(a, b, sortBy, sortDirection));
-  }, [tasks, sortBy, sortDirection]);
+  }, [safeTasks, sortBy, sortDirection]);
 
   if (loading) {
     return <p style={{ color: "#6b7280" }}>Loading open assignments...</p>;
   }
 
-  if (error) {
+  if (displayError) {
     return (
       <div
         role="alert"
@@ -112,7 +149,7 @@ export default function AssignmentList({
           color: "#991b1b",
         }}
       >
-        {error}
+        {displayError}
       </div>
     );
   }
@@ -168,7 +205,9 @@ export default function AssignmentList({
 
         <button
           type="button"
-          onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
+          onClick={() =>
+            setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))
+          }
           aria-label={`Sort ${sortDirection === "asc" ? "descending" : "ascending"}`}
           style={{
             padding: "6px 10px",
@@ -197,7 +236,11 @@ export default function AssignmentList({
         {sortedOpenTasks.map((task) => {
           const dueMeta = getDueMeta(task.due_date);
           const styles = getCardStyles(dueMeta.level);
-          const isCompleting = completingIds.includes(task.id);
+          const isCompleting = safeCompletingIds.includes(task.id);
+          const statusLabel =
+            typeof task.status === "string"
+              ? task.status.replace("_", " ")
+              : "pending";
 
           return (
             <li
@@ -213,8 +256,17 @@ export default function AssignmentList({
                 backgroundColor: styles.backgroundColor,
               }}
             >
-              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <div
+                style={{ display: "flex", flexDirection: "column", gap: "4px" }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
                   <strong>{task.title}</strong>
                   <span
                     style={{
@@ -243,7 +295,7 @@ export default function AssignmentList({
 
                 <div style={{ fontSize: "13px", color: "#4b5563" }}>
                   Due: <span>{dueMeta.formatted}</span> · Status:{" "}
-                  <span>{task.status.replace("_", " ")}</span>
+                  <span>{statusLabel}</span>
                 </div>
               </div>
 
