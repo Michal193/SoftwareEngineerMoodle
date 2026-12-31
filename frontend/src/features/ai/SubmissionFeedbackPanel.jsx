@@ -1,6 +1,21 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import "./SubmissionFeedbackPanel.css";
 import { getFeedbackBundle } from "./feedbackApi.js";
+
+const HEBREW_FALLBACK_ERROR = "הפעולה נכשלה. נסו שוב מאוחר יותר.";
+const HEBREW_EMPTY_STATE = "אין משוב או קבצים מצורפים להצגה עבור מטלה זו.";
+
+function sanitizeErrorMessage(err) {
+  const raw = typeof err?.message === "string" ? err.message.trim() : "";
+  if (!raw) return HEBREW_FALLBACK_ERROR;
+  if (
+    /[\u0590-\u05FF]/.test(raw) &&
+    !/supabase|sql|postgres|jwt|token|stack|fetch|json/i.test(raw)
+  ) {
+    return raw;
+  }
+  return HEBREW_FALLBACK_ERROR;
+}
 
 function formatFileSize(sizeBytes) {
   if (typeof sizeBytes !== "number" || Number.isNaN(sizeBytes) || sizeBytes < 0) {
@@ -87,6 +102,7 @@ export default function SubmissionFeedbackPanel({
   const [fetchedBundle, setFetchedBundle] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     setFetchedBundle(null);
@@ -115,14 +131,14 @@ export default function SubmissionFeedbackPanel({
           onSessionExpired?.();
           return;
         }
-        setError(err?.message || "הפעולה נכשלה. נסו שוב מאוחר יותר.");
+        setError(sanitizeErrorMessage(err));
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoading(false);
       });
 
     return () => controller.abort();
-  }, [bundleProp, assignmentId, studentId, submissionId, accessToken, onSessionExpired]);
+  }, [bundleProp, assignmentId, studentId, submissionId, accessToken, onSessionExpired, retryCount]);
 
   const bundle = bundleProp ?? fetchedBundle;
 
@@ -154,6 +170,12 @@ export default function SubmissionFeedbackPanel({
 
   const mergedAttachments = [...bundleAttachments, ...safeAttachments];
 
+  const hasAnyFeedbackContent =
+    lecturerComments.length > 0 ||
+    aiFeedbackItems.length > 0 ||
+    aiInsights.length > 0 ||
+    mergedAttachments.length > 0;
+
   return (
     <section
       dir="rtl"
@@ -177,9 +199,30 @@ export default function SubmissionFeedbackPanel({
         </p>
       )}
       {error && (
-        <p role="alert" className="mb-3 text-sm text-rose-700">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+        >
+          <span>{error}</span>
+          {!bundleProp && assignmentId && studentId && accessToken && (
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="rounded border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-100"
+            >
+              נסה שוב
+            </button>
+          )}
+        </div>
+      )}
+
+      {!isLoading && !error && !hasAnyFeedbackContent && (
+        <div
+          data-testid="feedback-empty-state"
+          className="mb-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-sm text-slate-600"
+        >
+          {HEBREW_EMPTY_STATE}
+        </div>
       )}
 
       <div className="submission-feedback-grid grid grid-cols-1 gap-4 md:grid-cols-2">
