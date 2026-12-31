@@ -15,7 +15,7 @@ from app.data.activity_repo import ActivityLogPersistenceError
 from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
 from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
 from app.models.assignment_reminder import AssignmentReminderRunSummary
-from app.models.course_analytics import CourseAnalytics
+from app.models.course_analytics import CourseAnalytics, DashboardData
 from app.models.notification_preference import (
     NotificationPreferencesPatchRequest,
     NotificationPreferencesResponse,
@@ -387,6 +387,31 @@ def get_course_analytics(
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+@router.get("/courses/{course_id}/dashboard", response_model=DashboardData)
+def get_course_dashboard(
+    course_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    require_student_course_enrollment(current_user, course_id)
+    try:
+        return analytics_service.get_dashboard_data(
+            course_id=course_id,
+            authenticated_student_id=current_user.user_id,
+            user_token=current_user.token,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+    except Exception:
+        logger.exception("Failed to retrieve dashboard data for course %s", course_id)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.post("/tasks", response_model=Task, status_code=201)
 def create_task(
     payload: TaskCreate,
@@ -480,6 +505,8 @@ def delete_task(
     except Exception:
         logger.exception("Failed to delete task %s", task_id)
         raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.post(
     "/notifications/grades",
     response_model=GradeNotificationResponse,
