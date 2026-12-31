@@ -1,6 +1,18 @@
-import React, { useCallback, useEffect, useState } from "react";
+﻿import React, { useCallback, useEffect, useState } from "react";
 import { SERVICES } from "../../api.js";
 import AssignmentList from "./AssignmentList.jsx";
+
+const COURSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+
+const HEBREW_ERRORS = {
+  load: "לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.",
+  create: "לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.",
+  complete: "לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.",
+  missingFields: "יש להזין כותרת ומזהה קורס.",
+  invalidCourseId: "מזהה הקורס אינו תקין.",
+  invalidDueDate: "תאריך היעד אינו תקין.",
+  invalidTaskId: "מזהה המשימה אינו תקין.",
+};
 
 function resolveAuthToken(explicitToken) {
   if (explicitToken) return explicitToken;
@@ -13,22 +25,45 @@ function resolveAuthToken(explicitToken) {
   return "";
 }
 
+function normalizeCourseId(rawCourseId) {
+  if (typeof rawCourseId !== "string") return "";
+  return rawCourseId.trim();
+}
+
+function isValidCourseId(courseId) {
+  return COURSE_ID_PATTERN.test(courseId);
+}
+
+function sanitizeTaskError(_err, fallbackMessage) {
+  return fallbackMessage;
+}
+
+async function parseJsonSafely(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
 export default function AssignmentDashboard({ token = "", courseId = "" }) {
+  const scopedCourseId = normalizeCourseId(courseId);
+
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [completingIds, setCompletingIds] = useState([]);
 
   const [title, setTitle] = useState("");
-  const [newCourseId, setNewCourseId] = useState(courseId);
+  const [newCourseId, setNewCourseId] = useState(scopedCourseId);
   const [dueDate, setDueDate] = useState("");
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
-    if (courseId) {
-      setNewCourseId(courseId);
+    if (scopedCourseId) {
+      setNewCourseId(scopedCourseId);
     }
-  }, [courseId]);
+  }, [scopedCourseId]);
 
   const authToken = resolveAuthToken(token);
 
@@ -36,10 +71,17 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
     setLoading(true);
     setError(null);
 
+    if (scopedCourseId && !isValidCourseId(scopedCourseId)) {
+      setTasks([]);
+      setError(HEBREW_ERRORS.invalidCourseId);
+      setLoading(false);
+      return;
+    }
+
     try {
       const params = new URLSearchParams({ open_only: "true" });
-      if (courseId) {
-        params.set("course_id", courseId);
+      if (scopedCourseId) {
+        params.set("course_id", scopedCourseId);
       }
 
       const headers = {};
@@ -51,19 +93,19 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         `${SERVICES.analytics}/api/analytics/tasks?${params.toString()}`,
         { headers }
       );
-      const data = await response.json();
+      const data = await parseJsonSafely(response);
 
       if (!response.ok) {
-        throw new Error("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
+        throw new Error(HEBREW_ERRORS.load);
       }
 
       setTasks(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
+      setError(sanitizeTaskError(err, HEBREW_ERRORS.load));
     } finally {
       setLoading(false);
     }
-  }, [authToken, courseId]);
+  }, [authToken, scopedCourseId]);
 
   useEffect(() => {
     fetchTasks();
@@ -72,11 +114,26 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   async function handleCreateTask(e) {
     e.preventDefault();
     const trimmedTitle = title.trim();
-    const trimmedCourseId = (newCourseId || courseId).trim();
+    const trimmedCourseId = normalizeCourseId(newCourseId || scopedCourseId);
 
     if (!trimmedTitle || !trimmedCourseId) {
-      setError("יש להזין כותרת ומזהה קורס.");
+      setError(HEBREW_ERRORS.missingFields);
       return;
+    }
+
+    if (!isValidCourseId(trimmedCourseId)) {
+      setError(HEBREW_ERRORS.invalidCourseId);
+      return;
+    }
+
+    let normalizedDueDate = null;
+    if (dueDate) {
+      const parsed = new Date(dueDate);
+      if (Number.isNaN(parsed.getTime())) {
+        setError(HEBREW_ERRORS.invalidDueDate);
+        return;
+      }
+      normalizedDueDate = parsed.toISOString();
     }
 
     setCreating(true);
@@ -95,8 +152,8 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         course_id: trimmedCourseId,
         status: "pending",
       };
-      if (dueDate) {
-        payload.due_date = new Date(dueDate).toISOString();
+      if (normalizedDueDate) {
+        payload.due_date = normalizedDueDate;
       }
 
       const response = await fetch(`${SERVICES.analytics}/api/analytics/tasks`, {
@@ -104,10 +161,10 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         headers,
         body: JSON.stringify(payload),
       });
-      const data = await response.json();
+      const data = await parseJsonSafely(response);
 
       if (!response.ok) {
-        throw new Error("לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
+        throw new Error(HEBREW_ERRORS.create);
       }
 
       if (data && data.status !== "completed") {
@@ -115,21 +172,29 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       }
 
       setTitle("");
-      if (!courseId) {
+      if (!scopedCourseId) {
         setNewCourseId("");
       }
       setDueDate("");
     } catch (err) {
-      setError("לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
+      setError(sanitizeTaskError(err, HEBREW_ERRORS.create));
     } finally {
       setCreating(false);
     }
   }
 
   async function handleCompleteTask(taskId) {
-    if (completingIds.includes(taskId)) return;
+    const normalizedId =
+      typeof taskId === "string" || typeof taskId === "number"
+        ? String(taskId).trim()
+        : "";
+    if (!normalizedId) {
+      setError(HEBREW_ERRORS.invalidTaskId);
+      return;
+    }
+    if (completingIds.includes(normalizedId)) return;
 
-    setCompletingIds((prev) => [...prev, taskId]);
+    setCompletingIds((prev) => [...prev, normalizedId]);
     setError(null);
 
     try {
@@ -139,23 +204,23 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       }
 
       const response = await fetch(
-        `${SERVICES.analytics}/api/analytics/tasks/${encodeURIComponent(taskId)}/complete`,
+        `${SERVICES.analytics}/api/analytics/tasks/${encodeURIComponent(normalizedId)}/complete`,
         {
           method: "PATCH",
           headers,
         }
       );
-      const data = await response.json();
+      await parseJsonSafely(response);
 
       if (!response.ok) {
-        throw new Error("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
+        throw new Error(HEBREW_ERRORS.complete);
       }
 
-      setTasks((prev) => prev.filter((task) => task.id !== taskId));
+      setTasks((prev) => prev.filter((task) => String(task.id) !== normalizedId));
     } catch (err) {
-      setError("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
+      setError(sanitizeTaskError(err, HEBREW_ERRORS.complete));
     } finally {
-      setCompletingIds((prev) => prev.filter((id) => id !== taskId));
+      setCompletingIds((prev) => prev.filter((id) => id !== normalizedId));
     }
   }
 
