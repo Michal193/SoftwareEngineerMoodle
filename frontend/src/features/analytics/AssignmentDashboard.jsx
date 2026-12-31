@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+﻿import React, { useCallback, useEffect, useRef, useState } from "react";
 import { SERVICES } from "../../api.js";
 import AssignmentList from "./AssignmentList.jsx";
 
@@ -24,6 +24,8 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   const [dueDate, setDueDate] = useState("");
   const [creating, setCreating] = useState(false);
 
+  const activeFetchRef = useRef(null);
+
   useEffect(() => {
     if (courseId) {
       setNewCourseId(courseId);
@@ -33,6 +35,12 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
   const authToken = resolveAuthToken(token);
 
   const fetchTasks = useCallback(async () => {
+    if (activeFetchRef.current) {
+      activeFetchRef.current.abort();
+    }
+    const controller = new AbortController();
+    activeFetchRef.current = controller;
+
     setLoading(true);
     setError(null);
 
@@ -49,7 +57,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
 
       const response = await fetch(
         `${SERVICES.analytics}/api/analytics/tasks?${params.toString()}`,
-        { headers }
+        { headers, signal: controller.signal }
       );
       const data = await response.json();
 
@@ -57,16 +65,29 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         throw new Error("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
       }
 
-      setTasks(Array.isArray(data) ? data : []);
+      if (!controller.signal.aborted) {
+        setTasks(Array.isArray(data) ? data : []);
+      }
     } catch (err) {
+      if (err?.name === "AbortError" || controller.signal.aborted) {
+        return;
+      }
       setError("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
     } finally {
-      setLoading(false);
+      if (activeFetchRef.current === controller) {
+        activeFetchRef.current = null;
+        setLoading(false);
+      }
     }
   }, [authToken, courseId]);
 
   useEffect(() => {
     fetchTasks();
+    return () => {
+      if (activeFetchRef.current) {
+        activeFetchRef.current.abort();
+      }
+    };
   }, [fetchTasks]);
 
   async function handleCreateTask(e) {
@@ -145,7 +166,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
           headers,
         }
       );
-      const data = await response.json();
+      await response.json();
 
       if (!response.ok) {
         throw new Error("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
@@ -161,6 +182,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
 
   return (
     <section
+      aria-busy={loading}
       style={{
         border: "1px solid #ccc",
         borderRadius: 8,
@@ -176,7 +198,19 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
           marginBottom: 12,
         }}
       >
-        <h2 style={{ margin: 0 }}>Open Assignments</h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <h2 style={{ margin: 0 }}>Open Assignments</h2>
+          {loading && (
+            <span
+              role="status"
+              aria-live="polite"
+              data-testid="dashboard-loader"
+              style={{ fontSize: 13, color: "#4b5563" }}
+            >
+              Loading…
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={fetchTasks}
