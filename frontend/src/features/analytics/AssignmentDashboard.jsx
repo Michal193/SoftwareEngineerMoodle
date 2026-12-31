@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useState } from "react";
 import { SERVICES } from "../../api.js";
 import AssignmentList from "./AssignmentList.jsx";
 
+const HEBREW_ERRORS = {
+  load: "לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.",
+  create: "לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.",
+  complete: "לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.",
+  missingFields: "יש להזין כותרת ומזהה קורס.",
+};
+
 function resolveAuthToken(explicitToken) {
   if (explicitToken) return explicitToken;
   if (typeof window !== "undefined") {
@@ -11,6 +18,18 @@ function resolveAuthToken(explicitToken) {
     if (stored) return stored;
   }
   return "";
+}
+
+function sanitizeTaskError(_err, fallbackMessage) {
+  return fallbackMessage;
+}
+
+async function parseJsonSafely(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 }
 
 export default function AssignmentDashboard({ token = "", courseId = "" }) {
@@ -51,15 +70,15 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         `${SERVICES.analytics}/api/analytics/tasks?${params.toString()}`,
         { headers }
       );
-      const data = await response.json();
+      const data = await parseJsonSafely(response);
 
       if (!response.ok) {
-        throw new Error("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
+        throw new Error(HEBREW_ERRORS.load);
       }
 
       setTasks(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.");
+      setError(sanitizeTaskError(err, HEBREW_ERRORS.load));
     } finally {
       setLoading(false);
     }
@@ -75,7 +94,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
     const trimmedCourseId = (newCourseId || courseId).trim();
 
     if (!trimmedTitle || !trimmedCourseId) {
-      setError("יש להזין כותרת ומזהה קורס.");
+      setError(HEBREW_ERRORS.missingFields);
       return;
     }
 
@@ -104,10 +123,10 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
         headers,
         body: JSON.stringify(payload),
       });
-      const data = await response.json();
+      const data = await parseJsonSafely(response);
 
       if (!response.ok) {
-        throw new Error("לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
+        throw new Error(HEBREW_ERRORS.create);
       }
 
       if (data && data.status !== "completed") {
@@ -120,7 +139,7 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
       }
       setDueDate("");
     } catch (err) {
-      setError("לא ניתן ליצור את המשימה כעת. נסו שוב מאוחר יותר.");
+      setError(sanitizeTaskError(err, HEBREW_ERRORS.create));
     } finally {
       setCreating(false);
     }
@@ -145,15 +164,15 @@ export default function AssignmentDashboard({ token = "", courseId = "" }) {
           headers,
         }
       );
-      const data = await response.json();
+      await parseJsonSafely(response);
 
       if (!response.ok) {
-        throw new Error("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
+        throw new Error(HEBREW_ERRORS.complete);
       }
 
       setTasks((prev) => prev.filter((task) => task.id !== taskId));
     } catch (err) {
-      setError("לא ניתן להשלים את המשימה כעת. נסו שוב מאוחר יותר.");
+      setError(sanitizeTaskError(err, HEBREW_ERRORS.complete));
     } finally {
       setCompletingIds((prev) => prev.filter((id) => id !== taskId));
     }
