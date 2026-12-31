@@ -16,6 +16,8 @@ from app.api.admin_routes import router as admin_router
 from app.api.password_reset_routes import router as password_reset_router
 from app.api.account_guard import active_identity
 from app.api.audit_routes import router as audit_router
+from app.api.security_log_middleware import security_log_middleware
+from app.api.security_log_routes import router as security_log_router
 from app.api.two_factor_routes import router as two_factor_router
 from app.services import backup_scheduler
 
@@ -45,13 +47,15 @@ app.include_router(profile_router, prefix="/api/core", dependencies=[Depends(act
 app.include_router(admin_router, prefix="/api/core")
 app.include_router(password_reset_router, prefix="/api/core")
 app.include_router(audit_router, prefix="/api/core")
+app.include_router(security_log_router, prefix="/api/core")
+app.middleware("http")(security_log_middleware)  # #251: log every 401/403 (after the response)
 app.include_router(two_factor_router, prefix="/api/core")
 
 
 @app.middleware("http")
 async def private_responses(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/api/core/auth/", "/api/core/profile", "/api/core/admin/")):
+    if request.url.path.startswith(("/api/core/auth/", "/api/core/profile", "/api/core/admin/", "/api/core/security-log")):
         response.headers["Cache-Control"] = "no-store"
     return response
 

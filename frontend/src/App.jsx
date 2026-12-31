@@ -29,6 +29,7 @@ import UserImportPreview from './features/core/UserImportPreview.jsx'
 import UserBlocking from './features/core/UserBlocking.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
+import SecurityLogTable from './features/core/SecurityLogTable.jsx'
 
 // TODO: placeholder view until the Courses/Grades page is integrated with backend-courses.
 function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
@@ -204,6 +205,7 @@ export default function App() {
       {session?.user.role === 'admin' && <>
         <button onClick={() => navigate('user-import')}>ייבוא משתמשים</button>{' '}
         <button onClick={() => navigate('user-blocking')}>חסימת משתמשים</button>{' '}
+        <button onClick={() => navigate('security-log')}>יומן אבטחה</button>{' '}
       </>}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -221,6 +223,8 @@ export default function App() {
       <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
       screen === 'user-blocking' && session?.user.role === 'admin' ?
       <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
+      screen === 'security-log' && session?.user.role === 'admin' ?
+      <main><SecurityLogTable session={session} onSessionExpired={expireSession} /></main> :
       screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
       <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?

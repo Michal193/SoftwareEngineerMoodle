@@ -4,7 +4,7 @@ The role lives in public.profiles (migration 004, owned by the team) - we never 
 a second roles table."""
 from uuid import UUID
 import httpx
-from app.data import supabase_client as db
+from app.data import http_client, supabase_client as db
 
 PROFILES = "profiles"
 
@@ -22,9 +22,14 @@ def fetch_profile_rows(access_token: str, user_id: str) -> list:
         uid = str(UUID(user_id))
     except (ValueError, AttributeError, TypeError):
         raise InvalidAccessToken("Invalid user id") from None
+    # Same request db.select() makes, but on the shared pooled client (#258): a new client per
+    # call cost ~325 ms of SSL setup on a development machine, and this is on every request's path.
+    url, key = db._config()
     try:
-        return db.select(PROFILES, f"select=role,status&id=eq.{uid}&limit=1",
-                         access_token=access_token)
+        response = http_client.get(f"{url}/rest/v1/{PROFILES}?select=role,status&id=eq.{uid}&limit=1",
+                                   headers=db._headers(key, access_token), timeout=10)
+        response.raise_for_status()
+        return response.json()
     except httpx.HTTPStatusError as e:
         if e.response.status_code == 401:
             raise InvalidAccessToken("Invalid or expired access token") from e

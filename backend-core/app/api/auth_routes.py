@@ -7,6 +7,7 @@ from app.services import registration_service
 from pydantic import BaseModel, Field, SecretStr
 from app.data.auth_repository import SupabaseAuthRepository
 from app.services import auth_service
+from app.data import token_age
 from app.api.two_factor_routes import get_two_factor_factory, perform
 
 router = APIRouter()
@@ -48,9 +49,12 @@ def login(body: LoginRequest, repository=Depends(get_auth_repository), otp_facto
         try:
             if session.get("requires_2fa") is True:
                 return PendingLogin.model_validate(perform(otp_factory, lambda service: service.start_login(session)))
-            return LoginResponse.model_validate(session)
+            response = LoginResponse.model_validate(session)
         except ValidationError:
             raise auth_service.AuthenticationUnavailable() from None
+        # #248: the session the browser is told about never outlasts the 15-minute server policy
+        response.expires_in = min(response.expires_in, token_age.max_age_seconds())
+        return response
     except auth_service.InvalidCredentials:
         raise HTTPException(status_code=401, detail="שם משתמש או סיסמה שגויים") from None
     except auth_service.AccountInactive:
