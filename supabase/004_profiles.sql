@@ -74,7 +74,10 @@ revoke all on function public.create_signup_profile() from public, anon, authent
 drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile after insert on auth.users
   for each row
-  when ((new.raw_app_meta_data ->> 'machine_role') is distinct from 'availability_monitor')
+  when (
+    (new.raw_app_meta_data ->> 'machine_role') is distinct from 'availability_monitor'
+    and (new.raw_app_meta_data ->> 'machine_role') is distinct from 'backup_reader'
+  )
   execute function public.create_signup_profile();
 
 commit;
