@@ -81,7 +81,7 @@ describe('EngagementMetricsWidget', () => {
     render(<EngagementMetricsWidget courseId="course-1" />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'אין הרשאה לצפות בנתוני המעורבות של קורס זה.',
+      'אין לך הרשאה לבצע את הפעולה הזאת.',
     )
   })
 })

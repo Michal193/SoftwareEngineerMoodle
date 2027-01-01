@@ -1,9 +1,10 @@
 // Calls POST /api/ai/submissions/{id}/prepare of backend-ai (tasks 141-142).
 import { SERVICES } from '../../api.js'
+import { NO_PERMISSION } from '../../noPermission.js'
 
 const ERRORS = {
   401: 'יש להתחבר מחדש למערכת.',
-  403: 'אין לך הרשאה לבדוק את ההגשה הזאת.',
+  403: NO_PERMISSION,
   404: 'ההגשה או הקובץ שלה לא נמצאו.',
   413: 'הקובץ גדול מדי לבדיקה.',
   415: 'סוג הקובץ אינו נתמך. אפשר לבדוק קובצי txt, docx או pdf.',

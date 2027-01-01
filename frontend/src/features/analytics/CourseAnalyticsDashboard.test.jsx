@@ -138,7 +138,7 @@ describe('CourseAnalyticsDashboard', () => {
   })
 
   it.each([
-    [403, 'אין הרשאה לצפות בנתוני הניתוח של קורס זה.'],
+    [403, 'אין לך הרשאה לבצע את הפעולה הזאת.'],
     [503, 'לא ניתן לאמת הרשאות לקורס כרגע. נסו שוב מאוחר יותר.'],
   ])('shows a Hebrew message for HTTP %s', async (statusCode, expectedMessage) => {
     globalThis.fetch.mockResolvedValueOnce({

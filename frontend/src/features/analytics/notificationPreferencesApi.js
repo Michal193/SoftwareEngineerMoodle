@@ -1,3 +1,4 @@
+import { NO_PERMISSION } from '../../noPermission.js'
 import { SERVICES } from '../../api.js'
 
 const REQUEST_TIMEOUT_MS = 10000
@@ -175,7 +176,7 @@ function mapHttpError(status) {
   }
   if (status === 403) {
     return new NotificationPreferencesApiError(
-      'אין לך הרשאה לצפות או לעדכן העדפות התראות אלו.',
+      NO_PERMISSION,
       { status: 403, code: 'FORBIDDEN', isAuthError: true },
     )
   }

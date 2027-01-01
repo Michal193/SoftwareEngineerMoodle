@@ -1,10 +1,11 @@
 // Calls the feedback review API of backend-ai (task 157). See docs/ai-feedback-api.md.
 import { SERVICES } from '../../api.js'
+import { NO_PERMISSION } from '../../noPermission.js'
 import { withTimeLimit } from './timeLimit.js'
 
 const ERRORS = {
   401: 'יש להתחבר מחדש למערכת.',
-  403: 'רק מרצה או מתרגל יכולים לבצע את הפעולה.',
+  403: NO_PERMISSION,
   404: 'המשוב לא נמצא. רעננו את הרשימה.',
   409: 'המשוב כבר אושר ולא ניתן לשנות אותו. רעננו את הרשימה.',
 }

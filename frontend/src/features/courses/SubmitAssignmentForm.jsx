@@ -1,3 +1,4 @@
+import { NO_PERMISSION } from '../../noPermission.js'
 import { useEffect, useRef, useState } from 'react'
 import {
   getMySubmissionReceipt,
@@ -29,7 +30,7 @@ function errorMessage(error) {
     case 401:
       return 'נדרשת התחברות מחדש כדי להגיש את המטלה.'
     case 403:
-      return 'אין הרשאה להגיש מטלה בקורס זה.'
+      return NO_PERMISSION
     case 404:
       return 'המטלה או ההגשה לא נמצאה.'
     case 400:

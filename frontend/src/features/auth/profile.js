@@ -1,3 +1,5 @@
+import { NO_PERMISSION } from '../../noPermission.js'
+
 const UNAVAILABLE = 'שירות הפרופיל אינו זמין כרגע. נסו שוב מאוחר יותר.'
 
 export async function profileRequest(baseUrl, token, mobile, { fetcher = fetch, signal } = {}) {
@@ -27,6 +29,7 @@ export async function profileRequest(baseUrl, token, mobile, { fetcher = fetch, 
       error.code = 'SESSION_EXPIRED'
       throw error
     }
+    throw new Error(NO_PERMISSION)
   }
   if (response.status === 404) throw new Error('טרם הוגדר פרופיל לחשבון. יש לפנות למנהל המערכת.')
   if (response.status === 422) throw new Error('יש להזין מספר נייד תקין.')

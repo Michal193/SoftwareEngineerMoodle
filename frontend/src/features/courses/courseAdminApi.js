@@ -1,5 +1,6 @@
 // Course management for admins (AB#246, AB#255). Every request sends the admin's token.
 import { SERVICES } from '../../api.js'
+import { NO_PERMISSION } from '../../noPermission.js'
 
 const UNAVAILABLE = 'שירות הקורסים אינו זמין כרגע. נסו שוב מאוחר יותר.'
 const NOT_CONFIRMED = 'לא התקבל אישור שהקורס נשמר. בדקו את רשימת הקורסים לפני שמנסים שוב.'
@@ -29,6 +30,7 @@ async function call(path, session, method = 'GET', body) {
   if (!response.ok) {
     const detail = data?.detail
     if (detail?.code) throw new CourseAdminError(detail.message, detail.code)
+    if (response.status === 403) throw new CourseAdminError(NO_PERMISSION)
     throw new CourseAdminError(response.status < 500 && typeof detail === 'string' ? detail : UNAVAILABLE)
   }
   if (method === 'GET' && !Array.isArray(data)) throw new CourseAdminError(UNAVAILABLE)

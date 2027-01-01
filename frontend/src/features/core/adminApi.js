@@ -2,6 +2,7 @@
 // A 403 with the code ACCOUNT_INACTIVE means the CURRENT user was deactivated (AB#215).
 // The code is read from the body: the browser hides custom headers of another origin.
 import { SERVICES } from '../../api.js'
+import { NO_PERMISSION } from '../../noPermission.js'
 
 export class SessionEndedError extends Error {}
 
@@ -22,6 +23,7 @@ async function call(path, session, options = {}) {
   if (response.status === 403 && data?.detail?.code === 'ACCOUNT_INACTIVE') {
     throw new SessionEndedError(data.detail.message)
   }
+  if (response.status === 403) throw new Error(NO_PERMISSION)
   if (!response.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : 'הפעולה נכשלה')
   return data
 }

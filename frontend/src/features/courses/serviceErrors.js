@@ -1,13 +1,15 @@
 // AB#281: one place that turns a failed request into a clear Hebrew message.
 // The user never sees an HTTP number, raw JSON or the browser's own error text.
 
+import { NO_PERMISSION } from '../../noPermission.js'
+
 export const UNAVAILABLE = 'השירות אינו זמין כרגע. נסו שוב בעוד מספר דקות.'
 export const NOT_CONFIRMED = 'לא התקבל אישור שהפעולה נשמרה. רעננו ובדקו לפני שמנסים שוב.'
 const REJECTED = 'לא ניתן לבצע את הפעולה. בדקו את הפרטים ונסו שוב.'
 
 const MESSAGES = {
   401: 'לא ניתן לאמת את ההתחברות. התחברו מחדש ונסו שוב.',
-  403: 'אין לך הרשאה לבצע את הפעולה הזאת.',
+  403: NO_PERMISSION,
   404: 'המידע המבוקש לא נמצא.',
   413: 'הקובץ גדול מדי.',
   429: 'נשלחו יותר מדי בקשות. נסו שוב בעוד דקה.',

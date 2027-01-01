@@ -1,3 +1,4 @@
+import { NO_PERMISSION } from '../../noPermission.js'
 import { useId, useMemo, useState } from 'react'
 import './AtRiskAlertsPanel.css'
 
@@ -38,7 +39,7 @@ function getReasonLabels(reasons) {
 function getErrorMessage(error) {
   const status = typeof error === 'object' && error !== null ? error.status : null
   if (status === 401) return 'Your session has expired. Sign in again to view risk alerts.'
-  if (status === 403) return 'You do not have permission to view these risk alerts.'
+  if (status === 403) return NO_PERMISSION
   if (status === 503) return 'Risk alerts are temporarily unavailable. Please try again.'
   return 'Risk alerts could not be loaded. Please try again.'
 }

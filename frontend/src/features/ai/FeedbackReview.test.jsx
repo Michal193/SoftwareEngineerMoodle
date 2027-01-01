@@ -115,7 +115,7 @@ it('tells a user without the staff role that she is not allowed', async () => {
   await openDraft()
   click('דחייה')
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('רק מרצה או מתרגל')
+  expect(await screen.findByRole('alert')).toHaveTextContent('אין לך הרשאה לבצע את הפעולה הזאת.')
 })
 
 it('shows an error when the list cannot be loaded', async () => {

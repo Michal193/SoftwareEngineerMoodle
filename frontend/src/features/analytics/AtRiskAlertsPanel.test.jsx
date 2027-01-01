@@ -109,7 +109,7 @@ describe('AtRiskAlertsPanel', () => {
 
   it.each([
     [401, 'Your session has expired'],
-    [403, 'You do not have permission'],
+    [403, 'אין לך הרשאה לבצע את הפעולה הזאת.'],
     [503, 'temporarily unavailable'],
   ])('shows a clear message for HTTP %s and offers retry', (status, message) => {
     const onRetry = vi.fn()

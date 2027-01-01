@@ -1,3 +1,4 @@
+import { NO_PERMISSION } from '../../noPermission.js'
 import { useEffect, useState } from 'react'
 import { getCourseEngagement } from './engagementApi.js'
 
@@ -32,9 +33,8 @@ function formatDwellTime(value) {
 }
 
 function errorMessage(error) {
-  if (error.status === 401 || error.status === 403) {
-    return 'אין הרשאה לצפות בנתוני המעורבות של קורס זה.'
-  }
+  if (error.status === 401) return 'אין הרשאה לצפות בנתוני המעורבות של קורס זה.'
+  if (error.status === 403) return NO_PERMISSION
   if (error.status === 503) {
     return 'לא ניתן לאמת הרשאות לקורס כרגע. נסו שוב מאוחר יותר.'
   }
