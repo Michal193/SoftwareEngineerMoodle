@@ -4,7 +4,7 @@ test_prepare_submission.py tests each rule on its own. Here the real chain runs
 (route -> service -> data) and only the network is faked. Checked: nothing private
 leaves the server, edge cases (empty file, server errors) and that nothing is changed.
 
-The AI analysis itself is not built yet, so no test calls Gemini.
+These tests cover the preparation step; the AI step is in test_analyze_submission.py.
 """
 import uuid
 from contextlib import contextmanager
