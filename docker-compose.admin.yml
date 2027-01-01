@@ -1,0 +1,14 @@
+# Opt-in overlay. Mounts the two admin secrets ONLY into backend-core.
+services:
+  backend-core:
+    environment:
+      CORE_TRUSTED_IMPORT_ENABLED: "true"
+      CORE_INVITE_REDIRECT_URL: ${CORE_INVITE_REDIRECT_URL:?Use the tested HTTPS password-setup page}
+    secrets:
+      - core_admin_database_url
+      - core_auth_admin_key
+secrets:
+  core_admin_database_url:
+    file: ${CORE_ADMIN_DATABASE_SECRET_FILE:?Provide the restricted DB secret file}
+  core_auth_admin_key:
+    file: ${CORE_AUTH_ADMIN_SECRET_FILE:?Provide the server Auth secret file}
