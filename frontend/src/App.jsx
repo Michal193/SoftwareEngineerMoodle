@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import AISummary from './features/ai/AISummary.jsx'
 import AIPractice from './features/ai/AIPractice.jsx'
 import InitialReview from './features/ai/InitialReview.jsx'
@@ -30,6 +30,7 @@ import UserImportPreview from './features/core/UserImportPreview.jsx'
 import UserBlocking from './features/core/UserBlocking.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
+import { screensFor } from './features/core/permissions.js'
 
 // TODO: placeholder view until the Courses/Grades page is integrated with backend-courses.
 function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
@@ -181,32 +182,11 @@ export default function App() {
   return <div dir="rtl">
     <nav aria-label="ניווט ראשי">
       <button onClick={() => navigate('login')}>{session ? 'עמוד הבית' : 'התחברות'}</button>{' '}
-      {session?.user.role === 'student' && <button onClick={() => navigate('grades')}>לוח ציונים</button>}{' '}
       {!session && <button onClick={() => navigate('register')}>הרשמה</button>}{' '}
-      {session && <button onClick={() => navigate('profile')}>הפרופיל שלי</button>}{' '}
-      {session?.user.role === 'student' && <>
-        <button onClick={() => navigate('summary')}>סיכום חומר לימודי</button>{' '}
-        <button onClick={() => navigate('saved-summaries')}>סיכומים שמורים</button>{' '}
-        <button onClick={() => navigate('practice')}>תרגול וסימולציה</button>{' '}
-        <button onClick={() => navigate('suggestions')}>משוב על מטלות</button>{' '}
-        <button onClick={() => navigate('approved-feedback')}>ציון ומשוב מאושר</button>{' '}
-      </>}
-      {session && <button onClick={() => navigate('assignments')}>מטלות קורס</button>}{' '}
-      {session && <button onClick={() => navigate('quizzes')}>בחנים</button>}{' '}
-      {session?.user.role === 'lecturer' && <button onClick={() => navigate('course-analytics')}>ניתוח קורס</button>}{' '}
-      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('initial-review')}>בדיקה ראשונית</button>}{' '}
-      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('submissions')}>צפייה בהגשות</button>}{' '}
-      {session && <button onClick={() => navigate('courses')}>נושאים וחומרי לימוד</button>}{' '}
-      {['lecturer', 'teaching_assistant'].includes(session?.user.role) && <button onClick={() => navigate('feedback-review')}>אישור משוב AI</button>}{' '}
-      {session?.user.role === 'student' && <button onClick={() => navigate('student-tasks')}>רשימת המשימות שלי</button>}{' '}
-      {session?.user.role === 'student' && <button onClick={() => navigate('course-materials')}>הורדת חומרי קורס</button>}{' '}
-      {session && <button onClick={() => navigate('notifications-settings')}>הגדרות התראות</button>}{' '}
+      {screensFor(session?.user.role).map(item => <Fragment key={item.screen}>
+        <button onClick={() => navigate(item.screen)}>{item.label}</button>{' '}
+      </Fragment>)}
       {session && <button type="button" onClick={handleDemoGradeNotification}>הדמיית התראת ציון (דמו)</button>}{' '}
-      {session?.user.role === 'admin' && <>
-        <button onClick={() => navigate('user-import')}>ייבוא משתמשים</button>{' '}
-        <button onClick={() => navigate('user-blocking')}>חסימת משתמשים</button>{' '}
-        <button onClick={() => navigate('course-management')}>ניהול קורסים</button>{' '}
-      </>}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
     {notice && <p role="status">{notice}</p>}

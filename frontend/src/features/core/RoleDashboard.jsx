@@ -1,35 +1,17 @@
-// #238: the dashboard shown right after login. It depends only on session.user.role,
-// and lists only the screens that role is allowed to open.
-// `screen` values are the ones App.jsx already knows.
+// #238: the dashboard shown right after login. It depends only on session.user.role.
+// The screens come from the shared list in permissions.js (AB#322), the same one the menu uses.
+import { screensFor } from './permissions.js'
+
+const dashboard = (title, role) => ({
+  title,
+  items: screensFor(role).map(({ screen, label }) => [screen, label]),
+})
+
 export const ROLE_DASHBOARDS = {
-  student: {
-    title: 'לוח בקרה – סטודנט',
-    items: [
-      ['grades', 'לוח ציונים'],
-      ['summary', 'סיכום חומר לימודי'],
-      ['saved-summaries', 'סיכומים שמורים'],
-      ['practice', 'תרגול וסימולציה'],
-      ['suggestions', 'משוב על מטלות'],
-      ['approved-feedback', 'ציון ומשוב מאושר'],
-      ['assignments', 'מטלות קורס'],
-      ['courses', 'נושאים וחומרי לימוד'],
-      ['student-tasks', 'רשימת המשימות שלי'],
-      ['notifications-settings', 'הגדרות התראות'],
-      ['profile', 'הפרופיל שלי'],
-    ],
-  },
-  lecturer: {
-    title: 'לוח בקרה – מרצה',
-    items: [['assignments', 'מטלות קורס'], ['initial-review', 'בדיקה ראשונית'], ['feedback-review', 'אישור משוב AI'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
-  },
-  teaching_assistant: {
-    title: 'לוח בקרה – מתרגל',
-    items: [['assignments', 'מטלות קורס'], ['initial-review', 'בדיקה ראשונית'], ['feedback-review', 'אישור משוב AI'], ['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
-  },
-  admin: {
-    title: 'לוח בקרה – אדמין',
-    items: [['courses', 'נושאים וחומרי לימוד'], ['notifications-settings', 'הגדרות התראות'], ['profile', 'הפרופיל שלי']],
-  },
+  student: dashboard('לוח בקרה – סטודנט', 'student'),
+  lecturer: dashboard('לוח בקרה – מרצה', 'lecturer'),
+  teaching_assistant: dashboard('לוח בקרה – מתרגל', 'teaching_assistant'),
+  admin: dashboard('לוח בקרה – אדמין', 'admin'),
 }
 
 export default function RoleDashboard({ session, onNavigate, onSignOut }) {
