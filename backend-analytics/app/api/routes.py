@@ -13,10 +13,23 @@ from pydantic import BaseModel, Field, field_validator
 from app.data import supabase_client
 from app.data.activity_repo import ActivityLogPersistenceError
 from app.data.supabase_client import SupabaseNotConfigured, UnauthorizedUser
-from app.models.activity import ActivityLog, ActivityLogCreate
+from app.models.activity import ActivityLog, ActivityLogCreate, CourseEngagementSummary
+from app.models.assignment_reminder import AssignmentReminderRunSummary
 from app.models.course_analytics import CourseAnalytics
+from app.models.notification_preference import (
+    NotificationPreferencesPatchRequest,
+    NotificationPreferencesResponse,
+    NotificationPreferencesUpdateRequest,
+)
 from app.models.task import Task, TaskCreate, TaskStatus
-from app.services import activity_service, analytics_service, notifications_service
+from app.services import (
+    activity_service,
+    analytics_service,
+    assignment_reminder_service,
+    course_access_service,
+    notification_preferences_service,
+    notifications_service,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -74,6 +87,50 @@ def get_current_user(
     return AuthenticatedUser(user_id=str(user_id), token=token)
 
 
+def verify_lecturer_course_access(
+    user_id: str,
+    course_id: str,
+    user_token: str,
+) -> bool:
+    try:
+        return course_access_service.verify_lecturer_course_access(
+            user_id,
+            course_id,
+            user_token,
+        )
+    except course_access_service.CourseAccessVerificationUnavailable as exc:
+        raise CourseAuthorizationUnavailable from exc
+
+
+def require_lecturer_course_access(
+    course_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> AuthenticatedUser:
+    try:
+        authorized = verify_lecturer_course_access(
+            current_user.user_id,
+            course_id,
+            current_user.token,
+        )
+    except (
+        CourseAuthorizationUnavailable,
+        course_access_service.CourseAccessVerificationUnavailable,
+        SupabaseNotConfigured,
+        httpx.HTTPError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Course authorization verification unavailable",
+        ) from exc
+
+    if authorized is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Lecturer is not authorized for this course",
+        )
+    return current_user
+
+
 def verify_student_course_enrollment(
     student_id: str,
     course_id: str,
@@ -110,46 +167,9 @@ def require_student_course_enrollment(
         )
 
 
-def verify_lecturer_course_access(
-    user_id: str,
-    course_id: str,
-    user_token: str,
-) -> bool:
-    """Fail closed until Core/Courses exposes authoritative course authorization."""
-    raise CourseAuthorizationUnavailable
-
-
-def require_lecturer_course_access(
-    course_id: str,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-) -> AuthenticatedUser:
-    try:
-        authorized = verify_lecturer_course_access(
-            current_user.user_id,
-            course_id,
-            current_user.token,
-        )
-    except (
-        CourseAuthorizationUnavailable,
-        SupabaseNotConfigured,
-        httpx.HTTPError,
-    ) as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Course authorization verification unavailable",
-        ) from exc
-
-    if authorized is not True:
-        raise HTTPException(
-            status_code=403,
-            detail="Lecturer is not authorized for this course",
-        )
-    return current_user
-
-
 # Core's authoritative roles (stored in Core's public.profiles table, not JWT app_metadata.role):
 # ("student", "lecturer", "teaching_assistant", "admin").
-# Kept documented here for future cross-service REST integration with backend-core and backend-courses.
+# Course access is verified through the Core and Courses service APIs above.
 CORE_AUTHORITATIVE_ROLES = ("student", "lecturer", "teaching_assistant", "admin")
 
 
@@ -314,6 +334,35 @@ def create_activity_log(
         raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
     except Exception:
         logger.exception("Failed to log student activity")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.get(
+    "/courses/{course_id}/engagement",
+    response_model=CourseEngagementSummary,
+)
+def get_course_engagement(
+    course_id: str,
+    lecturer: AuthenticatedUser = Depends(require_lecturer_course_access),
+):
+    try:
+        return activity_service.get_material_engagement_metrics(
+            course_id,
+            user_token=lecturer.token,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except ActivityLogPersistenceError as exc:
+        logger.error("Supabase returned an invalid activity log response")
+        raise HTTPException(status_code=502, detail="Database returned an invalid response") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+    except Exception:
+        logger.exception("Failed to retrieve engagement metrics for course %s", course_id)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -534,3 +583,141 @@ def mark_notification_read(
     if updated is None:
         raise HTTPException(status_code=404, detail="Notification not found")
     return updated
+
+
+def _wrap_preferences(fn):
+    try:
+        return fn()
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Database service unavailable") from exc
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 401:
+            raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
+        if exc.response.status_code == 403:
+            raise HTTPException(
+                status_code=403,
+                detail="Not authorized to access notification preferences",
+            ) from exc
+        logger.warning(
+            "Supabase notification_preferences request failed with status %s",
+            exc.response.status_code,
+        )
+        raise HTTPException(status_code=502, detail="Supabase request failed") from exc
+    except httpx.HTTPError as exc:
+        logger.warning("Cannot reach Supabase for notification_preferences")
+        raise HTTPException(status_code=502, detail="Cannot reach Supabase") from exc
+    except ValueError as exc:
+        logger.error("Invalid notification_preferences data returned by Supabase")
+        raise HTTPException(status_code=502, detail="Database returned an invalid response") from exc
+    except Exception:
+        logger.exception("Unexpected error handling notification preferences")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.get(
+    "/notification-preferences",
+    response_model=NotificationPreferencesResponse,
+    description=(
+        "Retrieve the authenticated user's personal notification preferences across all "
+        "canonical notification types, merged with defaults when rows are not yet stored. "
+        "Forwards the caller's Bearer JWT so Supabase RLS enforces row ownership."
+    ),
+)
+def get_notification_preferences(
+    user_id: UUID | None = Query(default=None),
+    token: str = Depends(get_bearer_token),
+    current_user_id: str = Depends(get_current_user_id),
+):
+    if user_id is not None and str(user_id) != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to access another user's notification preferences",
+        )
+    return _wrap_preferences(
+        lambda: notification_preferences_service.get_user_preferences(
+            current_user_id,
+            access_token=token,
+        )
+    )
+
+
+@router.put(
+    "/notification-preferences",
+    response_model=NotificationPreferencesResponse,
+    description=(
+        "Persist updates for one or more notification types for the authenticated user via "
+        "idempotent upsert on (user_id, notification_type). Untouched types keep their "
+        "existing saved or default values. Enforces Supabase RLS using the caller's Bearer JWT."
+    ),
+)
+def update_notification_preferences(
+    body: NotificationPreferencesUpdateRequest,
+    user_id: UUID | None = Query(default=None),
+    token: str = Depends(get_bearer_token),
+    current_user_id: str = Depends(get_current_user_id),
+):
+    if user_id is not None and str(user_id) != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to modify another user's notification preferences",
+        )
+    return _wrap_preferences(
+        lambda: notification_preferences_service.update_user_preferences(
+            current_user_id,
+            body.preferences,
+            access_token=token,
+        )
+    )
+
+
+@router.patch(
+    "/notification-preferences",
+    response_model=NotificationPreferencesResponse,
+    description=(
+        "Partially update individual channel or frequency fields on one or more notification "
+        "types for the authenticated user without overwriting omitted fields or untouched types. "
+        "Enforces Supabase RLS using the caller's Bearer JWT."
+    ),
+)
+def patch_notification_preferences(
+    body: NotificationPreferencesPatchRequest,
+    user_id: UUID | None = Query(default=None),
+    token: str = Depends(get_bearer_token),
+    current_user_id: str = Depends(get_current_user_id),
+):
+    if user_id is not None and str(user_id) != current_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to modify another user's notification preferences",
+        )
+    return _wrap_preferences(
+        lambda: notification_preferences_service.patch_user_preferences(
+            current_user_id,
+            body.preferences,
+            access_token=token,
+        )
+    )
+
+
+@router.post(
+    "/reminders/assignments/run",
+    response_model=AssignmentReminderRunSummary,
+    description=(
+        "Internal service-to-service endpoint to trigger a 24-hour assignment deadline "
+        "reminder run immediately. Requires a valid X-Internal-Service-Key header; "
+        "returns aggregate counts only (zero PII or other users' data)."
+    ),
+)
+async def trigger_assignment_deadline_reminders(
+    dry_run: bool = Query(default=False),
+    _: None = Depends(require_internal_service_key),
+):
+    try:
+        return await assignment_reminder_service.run_assignment_deadline_reminders(
+            dry_run=dry_run,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("Manual assignment deadline reminder trigger failed")
+        raise HTTPException(status_code=500, detail="Internal server error")

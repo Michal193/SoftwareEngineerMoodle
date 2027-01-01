@@ -1,8 +1,7 @@
-const STORAGE_KEY_PREFIX = 'moodle_notification_preferences_'
+import { SERVICES } from '../../api.js'
 
-// TODO(notification-preferences-api): Backend GET/PUT /api/analytics/notification-preferences
-// endpoints are not yet implemented in backend-analytics. Until that API is added, preferences
-// are persisted locally in localStorage per authenticated user_id (session.user.id).
+const REQUEST_TIMEOUT_MS = 10000
+const ENDPOINT = `${SERVICES.analytics}/api/analytics/notification-preferences`
 
 export const NOTIFICATION_TYPES = [
   {
@@ -42,11 +41,41 @@ export const FREQUENCY_OPTIONS = [
 const VALID_TYPES = new Set(NOTIFICATION_TYPES.map(item => item.type))
 const VALID_FREQUENCIES = new Set(FREQUENCY_OPTIONS.map(opt => opt.value))
 
-function requireUserId(userId) {
-  if (typeof userId !== 'string' || !userId.trim()) {
-    throw new Error('נדרש משתמש מחובר עם מזהה תקין כדי לנהל העדפות התראות.')
+export class NotificationPreferencesApiError extends Error {
+  constructor(message, { status = 0, code = 'UNKNOWN_ERROR', isAuthError = false } = {}) {
+    super(message)
+    this.name = 'NotificationPreferencesApiError'
+    this.status = status
+    this.code = code
+    this.isAuthError = isAuthError
   }
-  return userId.trim()
+}
+
+function buildRequestSignal(externalSignal) {
+  const timeoutSignal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      : undefined
+
+  if (
+    externalSignal &&
+    timeoutSignal &&
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.any === 'function'
+  ) {
+    return AbortSignal.any([externalSignal, timeoutSignal])
+  }
+  return externalSignal || timeoutSignal
+}
+
+function requireAccessToken(accessToken) {
+  if (typeof accessToken !== 'string' || !accessToken.trim()) {
+    throw new NotificationPreferencesApiError(
+      'נדרש אימות תקף כדי לצפות או לשמור העדפות התראות. יש להתחבר מחדש.',
+      { status: 401, code: 'AUTH_REQUIRED', isAuthError: true },
+    )
+  }
+  return accessToken.trim()
 }
 
 export function getDefaultPreferences() {
@@ -55,19 +84,21 @@ export function getDefaultPreferences() {
     email_enabled: true,
     in_app_enabled: true,
     frequency: 'immediate',
+    updated_at: null,
   }))
 }
 
-function normalizePreferences(rawList) {
+export function normalizePreferences(rawList) {
   const byType = new Map()
   if (Array.isArray(rawList)) {
     rawList.forEach(item => {
-      if (item && VALID_TYPES.has(item.notification_type)) {
+      if (item && typeof item === 'object' && VALID_TYPES.has(item.notification_type)) {
         byType.set(item.notification_type, {
           notification_type: item.notification_type,
           email_enabled: typeof item.email_enabled === 'boolean' ? item.email_enabled : true,
           in_app_enabled: typeof item.in_app_enabled === 'boolean' ? item.in_app_enabled : true,
           frequency: VALID_FREQUENCIES.has(item.frequency) ? item.frequency : 'immediate',
+          updated_at: typeof item.updated_at === 'string' ? item.updated_at : null,
         })
       }
     })
@@ -76,33 +107,172 @@ function normalizePreferences(rawList) {
   return getDefaultPreferences().map(def => byType.get(def.notification_type) || def)
 }
 
-function readLocalPreferences(userId) {
+export function arePreferencesEqual(left, right) {
+  const normLeft = normalizePreferences(left)
+  const normRight = normalizePreferences(right)
+  if (normLeft.length !== normRight.length) return false
+  return normLeft.every((item, idx) => {
+    const other = normRight[idx]
+    return (
+      item.notification_type === other.notification_type &&
+      item.email_enabled === other.email_enabled &&
+      item.in_app_enabled === other.in_app_enabled &&
+      item.frequency === other.frequency
+    )
+  })
+}
+
+export function buildPreferencesUpdatePayload(preferences) {
+  if (!Array.isArray(preferences) || preferences.length === 0) {
+    throw new NotificationPreferencesApiError('יש לספק לפחות העדפת התראה אחת לשמירה.', {
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    })
+  }
+
+  const seen = new Set()
+  const sanitized = []
+
+  for (const item of preferences) {
+    if (!item || typeof item !== 'object' || !VALID_TYPES.has(item.notification_type)) {
+      throw new NotificationPreferencesApiError('סוג התראה לא תקין בבקשת השמירה.', {
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      })
+    }
+    if (seen.has(item.notification_type)) {
+      throw new NotificationPreferencesApiError('נמצאו סוגי התראה כפולים בבקשת השמירה.', {
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      })
+    }
+    if (!VALID_FREQUENCIES.has(item.frequency)) {
+      throw new NotificationPreferencesApiError('תדירות שליחה לא תקינה בבקשת השמירה.', {
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      })
+    }
+    seen.add(item.notification_type)
+
+    // Strictly whitelist only the 4 fields accepted by backend Pydantic (extra="forbid", StrictBool)
+    sanitized.push({
+      notification_type: item.notification_type,
+      email_enabled: Boolean(item.email_enabled),
+      in_app_enabled: Boolean(item.in_app_enabled),
+      frequency: item.frequency,
+    })
+  }
+
+  return { preferences: sanitized }
+}
+
+function mapHttpError(status) {
+  if (status === 401) {
+    return new NotificationPreferencesApiError(
+      'פג תוקף ההתחברות. יש להתחבר מחדש למערכת ולנסות שוב.',
+      { status: 401, code: 'UNAUTHORIZED', isAuthError: true },
+    )
+  }
+  if (status === 403) {
+    return new NotificationPreferencesApiError(
+      'אין לך הרשאה לצפות או לעדכן העדפות התראות אלו.',
+      { status: 403, code: 'FORBIDDEN', isAuthError: true },
+    )
+  }
+  if (status === 422) {
+    return new NotificationPreferencesApiError(
+      'הנתונים שנשלחו אינם תקינים. יש לבדוק את ההגדרות ולנסות שוב.',
+      { status: 422, code: 'VALIDATION_ERROR' },
+    )
+  }
+  return new NotificationPreferencesApiError(
+    'שרת ההתראות אינו זמין כרגע. נסו שנית בעוד מספר רגעים.',
+    { status, code: 'SERVER_ERROR' },
+  )
+}
+
+async function parsePreferencesResponse(response) {
+  if (!response.ok) {
+    throw mapHttpError(response.status)
+  }
+
+  let data
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${userId}`)
-    if (!raw) return getDefaultPreferences()
-    return normalizePreferences(JSON.parse(raw))
+    data = await response.json()
   } catch {
-    return getDefaultPreferences()
+    throw new NotificationPreferencesApiError(
+      'התקבלה תגובה לא תקינה משרת ההתראות. נסו שנית.',
+      { status: response.status, code: 'INVALID_RESPONSE' },
+    )
+  }
+
+  if (!data || typeof data !== 'object' || !Array.isArray(data.preferences)) {
+    throw new NotificationPreferencesApiError(
+      'התקבלה תגובה לא תקינה משרת ההתראות. נסו שנית.',
+      { status: response.status, code: 'INVALID_RESPONSE' },
+    )
+  }
+
+  return {
+    userId: typeof data.user_id === 'string' ? data.user_id : null,
+    preferences: normalizePreferences(data.preferences),
+    source: 'api',
   }
 }
 
-function writeLocalPreferences(userId, preferences) {
-  const normalized = normalizePreferences(preferences)
+export async function fetchNotificationPreferences({ accessToken, signal } = {}) {
+  const token = requireAccessToken(accessToken)
+
+  let response
   try {
-    window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${userId}`, JSON.stringify(normalized))
-  } catch {
-    // Ignore storage quota errors in restricted environments
+    response = await fetch(ENDPOINT, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+      signal: buildRequestSignal(signal),
+    })
+  } catch (err) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      throw err
+    }
+    throw new NotificationPreferencesApiError(
+      'לא ניתן להתחבר לשרת ההתראות. בדקו את החיבור לרשת ונסו שנית.',
+      { status: 0, code: 'NETWORK_ERROR' },
+    )
   }
-  return normalized
+
+  return parsePreferencesResponse(response)
 }
 
-export async function fetchNotificationPreferences(userId) {
-  const safeUserId = requireUserId(userId)
-  return { preferences: readLocalPreferences(safeUserId), source: 'local' }
-}
+export async function saveNotificationPreferences(preferences, { accessToken, signal } = {}) {
+  const token = requireAccessToken(accessToken)
+  const payload = buildPreferencesUpdatePayload(preferences)
 
-export async function saveNotificationPreferences(userId, preferences = []) {
-  const safeUserId = requireUserId(userId)
-  const saved = writeLocalPreferences(safeUserId, preferences)
-  return { preferences: saved, source: 'local' }
+  let response
+  try {
+    response = await fetch(ENDPOINT, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+      body: JSON.stringify(payload),
+      signal: buildRequestSignal(signal),
+    })
+  } catch (err) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      throw err
+    }
+    throw new NotificationPreferencesApiError(
+      'לא ניתן לשמור את ההעדפות עקב שגיאת תקשורת. הבחירות שלך נשמרו בטופס — נסו לשמור שוב.',
+      { status: 0, code: 'NETWORK_ERROR' },
+    )
+  }
+
+  return parsePreferencesResponse(response)
 }

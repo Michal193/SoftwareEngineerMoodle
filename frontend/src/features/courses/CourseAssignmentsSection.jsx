@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { getAssignments } from './assignmentsApi.js'
 import { ROLE_NAMES, STAFF } from './courseRoles.js'
+import AssignmentGuidelines from './AssignmentGuidelines.jsx'
 import { getMyCourses } from './coursesApi.js'
 import ErrorBoundary from './ErrorBoundary.jsx'
 import PublishAssignmentForm from './PublishAssignmentForm.jsx'
+import SubmitAssignmentForm from './SubmitAssignmentForm.jsx'
+import './courses.css'
 
 const box = { border: '1px solid #ccc', borderRadius: 8, padding: 16, marginBottom: 16 }
 
@@ -69,8 +72,8 @@ function AssignmentsContent({ session }) {
   }
 
   return (
-    <section dir="rtl" style={box}>
-      <h2>מטלות הקורס</h2>
+    <section className="course-screen" dir="rtl" style={box}>
+      <h1>מטלות הקורס</h1>
       {courses?.length > 0 && (
         <p>
           <label>
@@ -105,7 +108,7 @@ function AssignmentsContent({ session }) {
 
       {!loading && !error && course && (
         <section aria-label="מטלות שפורסמו">
-          <h3>מטלות שפורסמו</h3>
+          <h2>מטלות שפורסמו</h2>
           {assignments.length === 0 ? (
             <p>עדיין לא פורסמו מטלות בקורס זה.</p>
           ) : (
@@ -113,10 +116,20 @@ function AssignmentsContent({ session }) {
               {assignments.map(assignment => (
                 <li key={assignment.id}>
                   <article>
-                    <h4>{assignment.title}</h4>
+                    <h3>{assignment.title}</h3>
                     <p>{assignment.instructions}</p>
                     <p>מועד הגשה: {formatDueDate(assignment.due_date)}</p>
                     {assignment.topic_id && <p>מזהה נושא: {assignment.topic_id}</p>}
+                    {assignment.guidelines_file_name && (
+                      <AssignmentGuidelines assignment={assignment} accessToken={accessToken} />
+                    )}
+                    {course.role === 'student' && (
+                      <SubmitAssignmentForm
+                        courseId={courseId}
+                        assignment={assignment}
+                        accessToken={accessToken}
+                      />
+                    )}
                   </article>
                 </li>
               ))}

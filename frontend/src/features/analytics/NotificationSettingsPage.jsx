@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   FREQUENCY_OPTIONS,
   NOTIFICATION_TYPES,
+  arePreferencesEqual,
   fetchNotificationPreferences,
   getDefaultPreferences,
   saveNotificationPreferences,
@@ -12,67 +13,92 @@ const TYPE_META = Object.fromEntries(NOTIFICATION_TYPES.map(item => [item.type, 
 
 export default function NotificationSettingsPage({ session }) {
   const rawUserId = session?.user?.id
+  const rawToken = session?.access_token
   const userId = typeof rawUserId === 'string' && rawUserId.trim() ? rawUserId.trim() : null
+  const accessToken = typeof rawToken === 'string' && rawToken.trim() ? rawToken.trim() : null
+  const sessionKey = userId && accessToken ? `${userId}:${accessToken}` : null
 
   const [preferences, setPreferences] = useState(() => getDefaultPreferences())
-  const [loading, setLoading] = useState(Boolean(userId))
+  const [savedPreferences, setSavedPreferences] = useState(() => getDefaultPreferences())
+  const [loadStatus, setLoadStatus] = useState(() => (sessionKey ? 'loading' : 'unauthenticated'))
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
-  const [dataSource, setDataSource] = useState('local')
   const [feedback, setFeedback] = useState({ type: '', text: '' })
 
   const savingRef = useRef(false)
   const mountedRef = useRef(true)
-  const latestUserIdRef = useRef(userId)
+  const activeSessionKeyRef = useRef(sessionKey)
+  const saveAbortRef = useRef(null)
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      saveAbortRef.current?.abort()
     }
   }, [])
 
   useEffect(() => {
-    latestUserIdRef.current = userId
+    activeSessionKeyRef.current = sessionKey
+    saveAbortRef.current?.abort()
+    saveAbortRef.current = null
     savingRef.current = false
     setSaving(false)
-  }, [userId])
+  }, [sessionKey])
 
   useEffect(() => {
-    if (!userId) {
-      setPreferences(getDefaultPreferences())
-      setLoading(false)
+    if (!sessionKey) {
+      const defaults = getDefaultPreferences()
+      setPreferences(defaults)
+      setSavedPreferences(defaults)
+      setLoadStatus('unauthenticated')
+      setLoadError('')
       setFeedback({ type: '', text: '' })
       return undefined
     }
 
+    const controller = new AbortController()
     let active = true
 
     async function load() {
-      setLoading(true)
+      setLoadStatus('loading')
+      setLoadError('')
       setFeedback({ type: '', text: '' })
       try {
-        const result = await fetchNotificationPreferences(userId)
-        if (!active || !mountedRef.current) return
-        setPreferences(result.preferences)
-        setDataSource(result.source)
-      } catch (err) {
-        if (!active || !mountedRef.current) return
-        setFeedback({
-          type: 'error',
-          text: err?.message || 'אירעה שגיאה בטעינת העדפות ההתראות.',
+        const result = await fetchNotificationPreferences({
+          accessToken,
+          signal: controller.signal,
         })
-      } finally {
-        if (active && mountedRef.current) setLoading(false)
+        if (!active || !mountedRef.current || activeSessionKeyRef.current !== sessionKey) return
+        setPreferences(result.preferences)
+        setSavedPreferences(result.preferences)
+        setLoadStatus('ready')
+      } catch (err) {
+        if (controller.signal.aborted || err?.name === 'AbortError') return
+        if (!active || !mountedRef.current || activeSessionKeyRef.current !== sessionKey) return
+        setLoadStatus('error')
+        setLoadError(err?.message || 'אירעה שגיאה בטעינת העדפות ההתראות.')
       }
     }
 
     load()
     return () => {
       active = false
+      controller.abort()
     }
-  }, [userId])
+  }, [sessionKey, accessToken, loadAttempt])
+
+  const isLoading = loadStatus === 'loading'
+  const isReady = loadStatus === 'ready'
+  const isDirty = isReady && !arePreferencesEqual(preferences, savedPreferences)
+
+  function handleRetryLoad() {
+    setLoadAttempt(prev => prev + 1)
+  }
 
   function handleChannelToggle(notificationType, channelKey) {
+    if (!isReady || saving) return
     setFeedback({ type: '', text: '' })
     setPreferences(prev =>
       prev.map(pref => {
@@ -95,6 +121,7 @@ export default function NotificationSettingsPage({ session }) {
   }
 
   function handleFrequencyChange(notificationType, nextFrequency) {
+    if (!isReady || saving) return
     setFeedback({ type: '', text: '' })
     setPreferences(prev =>
       prev.map(pref =>
@@ -106,41 +133,54 @@ export default function NotificationSettingsPage({ session }) {
   }
 
   function handleResetDefaults() {
+    if (!isReady || saving) return
     setPreferences(getDefaultPreferences())
     setFeedback({
       type: 'success',
-      text: 'הערכים אופסו לברירת המחדל. לחצו על "שמירת העדפות" כדי לשמור.',
+      text: 'הערכים אופסו לברירת המחדל. לחצו על "שמירת העדפות" כדי לשמור בשרת.',
     })
   }
 
   async function handleSave(e) {
     e.preventDefault()
-    if (!userId || savingRef.current) return
+    if (!sessionKey || !isReady || !isDirty || savingRef.current) return
 
     savingRef.current = true
-    const activeUserId = userId
+    const requestSessionKey = sessionKey
+    const controller = new AbortController()
+    saveAbortRef.current = controller
     setSaving(true)
     setFeedback({ type: '', text: '' })
 
     try {
-      const result = await saveNotificationPreferences(activeUserId, preferences)
-      if (!mountedRef.current || latestUserIdRef.current !== activeUserId) return
+      const result = await saveNotificationPreferences(preferences, {
+        accessToken,
+        signal: controller.signal,
+      })
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        activeSessionKeyRef.current !== requestSessionKey
+      ) {
+        return
+      }
       setPreferences(result.preferences)
-      setDataSource(result.source)
+      setSavedPreferences(result.preferences)
       setFeedback({
         type: 'success',
-        text:
-          result.source === 'api'
-            ? 'העדפות ההתראות נשמרו בהצלחה בשרת.'
-            : 'העדפות ההתראות נשמרו מקומית (מצב תצוגה מקדימה עד לחיבור ה-API).',
+        text: 'העדפות ההתראות נשמרו בהצלחה בשרת.',
       })
     } catch (err) {
-      if (!mountedRef.current || latestUserIdRef.current !== activeUserId) return
+      if (controller.signal.aborted || err?.name === 'AbortError') return
+      if (!mountedRef.current || activeSessionKeyRef.current !== requestSessionKey) return
       setFeedback({
         type: 'error',
         text: err?.message || 'שמירת העדפות ההתראות נכשלה. נסו שנית.',
       })
     } finally {
+      if (saveAbortRef.current === controller) {
+        saveAbortRef.current = null
+      }
       savingRef.current = false
       if (mountedRef.current) {
         setSaving(false)
@@ -148,7 +188,7 @@ export default function NotificationSettingsPage({ session }) {
     }
   }
 
-  if (!userId) {
+  if (!sessionKey) {
     return (
       <section className="notif-page" aria-labelledby="notif-settings-heading">
         <header className="notif-header">
@@ -176,9 +216,7 @@ export default function NotificationSettingsPage({ session }) {
             בחרו אילו התראות תרצו לקבל, באילו ערוצים (דוא״ל או התראה באתר), ובאיזו תדירות.
           </p>
         </div>
-        <span className={`notif-mode-badge ${dataSource === 'api' ? 'api' : ''}`}>
-          {dataSource === 'api' ? 'מחובר לשרת ההתראות' : 'שמירה מקומית (LocalStorage)'}
-        </span>
+        <span className="notif-mode-badge api">מחובר לשרת ההתראות</span>
       </header>
 
       {feedback.text && (
@@ -192,8 +230,17 @@ export default function NotificationSettingsPage({ session }) {
       )}
 
       <form className="notif-card" onSubmit={handleSave}>
-        {loading ? (
-          <div className="notif-loading">טוען את העדפות ההתראות...</div>
+        {isLoading ? (
+          <div className="notif-loading" role="status" aria-live="polite">
+            טוען את העדפות ההתראות...
+          </div>
+        ) : loadStatus === 'error' ? (
+          <div className="notif-error-panel" role="alert">
+            <p className="notif-error-text">{loadError}</p>
+            <button type="button" className="notif-btn-primary" onClick={handleRetryLoad}>
+              ניסיון חוזר
+            </button>
+          </div>
         ) : (
           <>
             <div className="notif-list-header" aria-hidden="true">
@@ -288,16 +335,19 @@ export default function NotificationSettingsPage({ session }) {
             type="button"
             className="notif-btn-secondary"
             onClick={handleResetDefaults}
-            disabled={loading || saving}
+            disabled={!isReady || saving}
           >
             איפוס לברירת מחדל
           </button>
 
           <div className="notif-actions">
+            {isDirty && !saving && (
+              <span className="notif-unsaved-hint">ישנם שינויים שלא נשמרו</span>
+            )}
             <button
               type="submit"
               className="notif-btn-primary"
-              disabled={loading || saving}
+              disabled={!isReady || saving || !isDirty}
             >
               {saving ? 'שומר העדפות...' : 'שמירת העדפות'}
             </button>

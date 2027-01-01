@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SERVICES } from '../../api.js'
 import PracticeResults from './PracticeResults.jsx'
+import { withTimeLimit } from './timeLimit.js'
 import { useCourseLibrary } from './useCourseLibrary.js'
 
 const labels = {
@@ -39,7 +40,7 @@ export default function AIPractice({ session, onSessionExpired }) {
       try {
         const response = await fetch(`${SERVICES.ai}/api/ai/practice/catalog`, {
           headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
+          signal: withTimeLimit(controller.signal, 15000),
         })
         if (controller.signal.aborted) return
         if (response.status === 401) return onSessionExpired()

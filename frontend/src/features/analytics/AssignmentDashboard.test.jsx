@@ -179,6 +179,46 @@ describe('AssignmentDashboard API integration', () => {
 
     render(<AssignmentDashboard token="bad-token" />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unauthorized')
+    expect(await screen.findByRole("alert")).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+  })
+
+  it("shows only Hebrew error when server returns detail", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: "Supabase request failed" }),
+    })
+
+    render(<AssignmentDashboard token="test-jwt-token" />)
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    expect(alert.textContent).not.toMatch(/Supabase|Failed/i)
+  })
+
+  it("shows only Hebrew error on network failure", async () => {
+    global.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+
+    render(<AssignmentDashboard token="test-jwt-token" />)
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    expect(alert.textContent).not.toMatch(/Failed to fetch/i)
+  })
+
+  it("shows only Hebrew error on non-JSON response", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new SyntaxError("Unexpected token < in JSON")
+      },
+    })
+
+    render(<AssignmentDashboard token="test-jwt-token" />)
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("לא ניתן לטעון את המשימות כעת. נסו שוב מאוחר יותר.")
+    expect(alert.textContent).not.toMatch(/Unexpected token|JSON/i)
   })
 })

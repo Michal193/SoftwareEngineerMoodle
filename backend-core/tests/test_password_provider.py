@@ -1,6 +1,8 @@
+import json
+
 import pytest
 import httpx
-from app.data.password_provider import SupabasePasswordProvider
+from app.data.password_provider import SupabasePasswordProvider, _password_http
 from app.services.auth_service import InvalidCredentials, AuthenticationUnavailable
 
 
@@ -11,13 +13,14 @@ def configured(monkeypatch):
 
 
 def test_real_provider_payload_and_minimal_result(configured, monkeypatch):
-    def post(url, **kwargs):
-        assert url == 'https://test.supabase.co/auth/v1/token'
-        assert kwargs['params'] == {'grant_type': 'password'}
-        assert kwargs['json'] == {'email': 'test@example.com', 'password': ' untouched '}
+    def send(request):
+        assert request.method == 'POST'
+        assert str(request.url) == 'https://test.supabase.co/auth/v1/token?grant_type=password'
+        assert json.loads(request.content) == {'email': 'test@example.com', 'password': ' untouched '}
+        assert 'cookie' not in request.headers
         return httpx.Response(200, json={'access_token': 'test-token', 'token_type': 'bearer', 'expires_in': 3600,
                                         'user': {'id': 'test-id', 'user_metadata': {'role': 'admin'}}})
-    monkeypatch.setattr(httpx, 'post', post)
+    monkeypatch.setattr(_password_http, 'send', send)
     session = SupabasePasswordProvider().authenticate('test@example.com', ' untouched ')
     assert session['user'] == {'id': 'test-id'}
 
@@ -27,14 +30,14 @@ def test_real_provider_payload_and_minimal_result(configured, monkeypatch):
                                               (429, 'over_request_rate_limit', AuthenticationUnavailable),
                                               (503, 'unexpected_failure', AuthenticationUnavailable)])
 def test_provider_errors_are_sanitized(configured, monkeypatch, status, code, error):
-    monkeypatch.setattr(httpx, 'post', lambda *a, **kw: httpx.Response(status, json={'code': code, 'message': 'private'}))
+    monkeypatch.setattr(_password_http, 'send', lambda *a, **kw: httpx.Response(status, json={'code': code, 'message': 'private'}))
     with pytest.raises(error) as raised:
         SupabasePasswordProvider().authenticate('test@example.com', 'test')
     assert 'private' not in str(raised.value)
 
 
 def test_bad_provider_success_is_rejected(configured, monkeypatch):
-    monkeypatch.setattr(httpx, 'post', lambda *a, **kw: httpx.Response(200, json={'access_token': 'test'}))
+    monkeypatch.setattr(_password_http, 'send', lambda *a, **kw: httpx.Response(200, json={'access_token': 'test'}))
     with pytest.raises(AuthenticationUnavailable): SupabasePasswordProvider().authenticate('test@example.com', 'test')
 
 
@@ -51,7 +54,7 @@ def test_invalid_expiry_is_rejected_before_resetting_login_counter(configured, m
             yield self.state
 
     store = Store()
-    monkeypatch.setattr(httpx, 'post', lambda *a, **kw: httpx.Response(200, json={
+    monkeypatch.setattr(_password_http, 'send', lambda *a, **kw: httpx.Response(200, json={
         'access_token': 'test-token', 'token_type': 'bearer', 'expires_in': 3600,
         'user': {'id': 'test-id'}}))
     # Set directly so NaN/Infinity don't depend on JSON encoder behavior.

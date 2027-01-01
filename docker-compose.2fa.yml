@@ -1,0 +1,23 @@
+# Opt-in overlay for isolated QA only; enrollment remains DB-gated.
+# Do not set CORE_EMAIL_2FA_ENABLED until all rollout checks have passed.
+services:
+  backend-core:
+    environment:
+      CORE_OTP_PEPPER_FILE: /run/secrets/core_otp_pepper
+      CORE_OTP_SESSION_KEY_FILE: /run/secrets/core_otp_session_key
+      CORE_OTP_SMTP_PASSWORD_FILE: /run/secrets/core_otp_smtp_password
+      CORE_OTP_SMTP_HOST: ${CORE_OTP_SMTP_HOST:?Set approved QA SMTP host}
+      CORE_OTP_SMTP_PORT: ${CORE_OTP_SMTP_PORT:-465}
+      CORE_OTP_SMTP_USERNAME: ${CORE_OTP_SMTP_USERNAME:?Set approved QA SMTP user}
+      CORE_OTP_SMTP_FROM: ${CORE_OTP_SMTP_FROM:?Set approved QA sender}
+    secrets:
+      - core_otp_pepper
+      - core_otp_session_key
+      - core_otp_smtp_password
+secrets:
+  core_otp_pepper:
+    file: ${CORE_OTP_PEPPER_SECRET_FILE:?Provide Core-only OTP secret file}
+  core_otp_session_key:
+    file: ${CORE_OTP_SESSION_KEY_SECRET_FILE:?Provide Core-only token encryption secret file}
+  core_otp_smtp_password:
+    file: ${CORE_OTP_SMTP_PASSWORD_SECRET_FILE:?Provide Core-only SMTP secret file}

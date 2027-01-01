@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { SERVICES } from '../../api.js'
+import { withTimeLimit } from './timeLimit.js'
 
 const pageSize = 25
 // Task 155: new feedback appears without reloading the page.
@@ -44,7 +45,7 @@ export default function StudentSuggestions({ session, onSessionExpired }) {
           `${SERVICES.ai}/api/ai/suggestions?limit=${pageSize + 1}&offset=${page * pageSize}`, {
             cache: 'no-store',
             headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
+            signal: withTimeLimit(controller.signal, 20000),
           },
         )
         if (controller.signal.aborted) return
