@@ -272,3 +272,24 @@ for (const [id, value, message] of [
     assert.match(renderer.root.findByProps({ role: 'alert' }).children.join(''), message)
   })
 }
+
+test('2FA profile switch changes only after server confirms enrollment', async () => {
+  const outcomes = [
+    reply(200, { ...profile, is_2fa_enabled: false }),
+    reply(200, { status: 'PENDING_2FA', challenge_id: 'fixture-challenge', retry_after_seconds: 0 }),
+    reply(200, { is_2fa_enabled: true }),
+    reply(200, { is_2fa_enabled: false }),
+  ]
+  globalThis.fetch = () => Promise.resolve(outcomes.shift())
+  await mount(ProfileForm, { session, onSessionExpired: () => assert.fail('session was valid') })
+  const toggle = () => renderer.root.findByProps({role: 'switch'})
+  assert.equal(toggle().props['aria-checked'], false)
+  await act(async () => toggle().props.onClick())
+  assert.equal(toggle().props['aria-checked'], false)
+  await act(async () => renderer.root.findByProps({autoComplete: 'one-time-code'}).props.onChange({target: {value: '123456'}}))
+  const otpForm = renderer.root.findAllByType('form')[1]
+  await act(async () => otpForm.props.onSubmit(event()))
+  assert.equal(toggle().props['aria-checked'], true)
+  await act(async () => toggle().props.onClick())
+  assert.equal(toggle().props['aria-checked'], false)
+})
