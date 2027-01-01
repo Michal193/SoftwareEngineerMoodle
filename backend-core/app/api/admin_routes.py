@@ -1,8 +1,9 @@
-"""Admin endpoints: CSV import (AB#205, AB#212) and account blocking (AB#209).
+"""Admin endpoints: CSV import (AB#205, AB#212) and account status (AB#209, AB#247).
 
 Every endpoint requires an active admin (account_guard).
 """
 import os
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict
@@ -162,16 +163,16 @@ def search_users(q: str = Query("", max_length=100), admin: Identity = Depends(a
 
 class StatusChange(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    blocked: bool
+    status: Literal["active", "inactive"]
 
 
 @router.put("/users/{user_id}/status")
 def change_user_status(user_id: str, body: StatusChange, admin: Identity = Depends(admin_identity),
                        connect=Depends(get_admin_store)):
-    """AB#209: block or unblock. Blocking also signs the user out (AB#215)."""
+    """AB#209, AB#247: set active / inactive. Deactivation also signs the user out (AB#215)."""
     try:
         with connect(admin.user_id) as store:
-            return user_admin.change_status(admin.user_id, user_id, body.blocked, store)
+            return user_admin.change_status(admin.user_id, user_id, body.status, store)
     except user_admin.UserNotFound:
         raise HTTPException(status_code=404, detail="המשתמש לא נמצא") from None
     except user_admin.CannotChangeStatus as error:

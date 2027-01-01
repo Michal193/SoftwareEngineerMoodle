@@ -51,10 +51,12 @@ def login(body: LoginRequest, repository=Depends(get_auth_repository), otp_facto
             return LoginResponse.model_validate(session)
         except ValidationError:
             raise auth_service.AuthenticationUnavailable() from None
+    except auth_service.AccountInactive:
+        # AB#245: must come before InvalidCredentials, its parent class.
+        # Only the code: the login screen owns the text shown to the user (AB#254).
+        raise HTTPException(status_code=403, detail={"code": "ACCOUNT_INACTIVE"}) from None
     except auth_service.InvalidCredentials:
         raise HTTPException(status_code=401, detail="שם משתמש או סיסמה שגויים") from None
-    except auth_service.AccountInactive:
-        raise HTTPException(status_code=403, detail={"code": "ACCOUNT_INACTIVE"}) from None
     except auth_service.AuthenticationUnavailable:
         raise HTTPException(status_code=503, detail="Authentication service unavailable") from None
 

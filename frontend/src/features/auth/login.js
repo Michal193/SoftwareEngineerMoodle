@@ -1,5 +1,6 @@
-import { PENDING_2FA, readPendingChallenge } from './twoFactor.js'
+import { INACTIVE, PENDING_2FA, readPendingChallenge } from './twoFactor.js'
 
+export { INACTIVE }
 export const INVALID_CREDENTIALS = 'שם משתמש או סיסמה שגויים'
 export const UNAVAILABLE = 'שירות ההתחברות אינו זמין כרגע. נסו שוב מאוחר יותר.'
 
@@ -17,9 +18,7 @@ export async function login(baseUrl, username, password, fetcher = fetch, signal
   }
   if ([401, 403].includes(response.status)) {
     const data = await response.json().catch(() => null)
-    if (data?.detail?.code === 'ACCOUNT_INACTIVE') {
-      throw new Error('חשבונך הושבת. יש לפנות למזכירות.')
-    }
+    if (data?.detail?.code === 'ACCOUNT_INACTIVE') throw new Error(INACTIVE)
     if (response.status === 403 && data?.detail?.code === 'ROLE_NOT_ASSIGNED') {
       throw new Error('טרם הוגדר תפקיד לחשבון. יש לפנות למנהל המערכת.')
     }

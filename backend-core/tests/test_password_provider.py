@@ -65,3 +65,19 @@ def test_invalid_expiry_is_rejected_before_resetting_login_counter(configured, m
         authenticate_under_lock('test-id', 'test', SupabasePasswordProvider(), store,
                                 email='test@example.com')
     assert store.state == LoginState(failed_attempts=2)
+
+
+def test_sign_out_closes_only_this_session(configured, monkeypatch):
+    calls = []
+    monkeypatch.setattr(httpx, 'post', lambda url, **kw: calls.append((url, kw)) or httpx.Response(204))
+    SupabasePasswordProvider().sign_out('test-token')
+    url, kwargs = calls[0]
+    assert url == 'https://test.supabase.co/auth/v1/logout'
+    assert kwargs['params'] == {'scope': 'local'}
+    assert kwargs['headers']['Authorization'] == 'Bearer test-token'
+
+
+def test_sign_out_failure_does_not_hide_the_login_answer(configured, monkeypatch):
+    def fail(*args, **kwargs): raise httpx.ConnectError('private')
+    monkeypatch.setattr(httpx, 'post', fail)
+    assert SupabasePasswordProvider().sign_out('test-token') is None

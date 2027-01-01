@@ -171,6 +171,34 @@ test('expired session invokes logout instead of rendering a profile', async () =
   assert.equal(renderer.root.findAllByType('form').length, 0)
 })
 
+const deactivated = () => reply(403, { detail: { code: 'ACCOUNT_INACTIVE' } })
+
+test('AB#215: a deactivated account is signed out when the profile loads', async () => {
+  let expired = 0
+  globalThis.fetch = async () => deactivated()
+  await mount(ProfileForm, { session, onSessionExpired: () => expired++ })
+  assert.equal(expired, 1)
+  assert.equal(renderer.root.findAllByType('form').length, 0)
+})
+
+test('AB#215: a deactivated account is signed out when the profile is saved', async () => {
+  let expired = 0
+  globalThis.fetch = async (url, options) => options.method === 'PATCH' ? deactivated() : reply(200, profile)
+  await mount(ProfileForm, { session, onSessionExpired: () => expired++ })
+  assert.equal(expired, 0)
+  await change('profile-mobile', '0507654321')
+  await act(async () => renderer.root.findByType('form').props.onSubmit(event()))
+  assert.equal(expired, 1)
+})
+
+test('AB#215: a deactivated account is signed out when 2FA is changed in the profile', async () => {
+  let expired = 0
+  globalThis.fetch = async url => url.includes('/2fa/') ? deactivated() : reply(200, { ...profile, is_2fa_enabled: true })
+  await mount(ProfileForm, { session, onSessionExpired: () => expired++ })
+  await act(async () => renderer.root.findByProps({ role: 'switch' }).props.onClick())
+  assert.equal(expired, 1)
+})
+
 test('leaving profile during save aborts the request and ignores late completion', async () => {
   const wait = deferred()
   let submission, signal, expired = 0

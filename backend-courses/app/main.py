@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.api.routes import router
 from app.api.learning_materials import router as learning_materials_router
+from app.api.course_admin import router as course_admin_router
 from app.api.grade_audit_routes import router as grade_audit_router
 from app.api.quiz_grade_routes import router as quiz_grade_router
 from app.api.quiz_publish_routes import router as quiz_publish_router
@@ -32,6 +33,7 @@ app.include_router(quiz_taking_router, prefix="/api/courses")
 app.include_router(quiz_grade_router, prefix="/api/courses")
 app.include_router(grade_audit_router, prefix="/api/courses")
 app.include_router(learning_materials_router, prefix="/api/courses")
+app.include_router(course_admin_router, prefix="/api/courses")
 
 
 # AB#280: the last safety net, for errors that a route did not handle itself.

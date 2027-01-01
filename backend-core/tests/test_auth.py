@@ -128,3 +128,17 @@ def test_invalid_auth_payloads_are_private_and_never_reach_password_provider(pat
         assert response.headers['cache-control'] == 'no-store'
     finally:
         app.dependency_overrides.pop(get_auth_repository, None)
+
+
+def test_inactive_account_gets_403_with_code_and_no_token():
+    """AB#245: the exact contract the login screen (AB#254) relies on."""
+    class InactiveRepository:
+        def authenticate_with_lockout(self, *args, **kwargs): raise AccountInactive()
+    app.dependency_overrides[get_auth_repository] = InactiveRepository
+    try:
+        response = client.post('/api/core/auth/login', json={'username': 'test', 'password': 'test'})
+        assert response.status_code == 403
+        assert response.json() == {'detail': {'code': 'ACCOUNT_INACTIVE'}}
+        assert 'token' not in response.text
+    finally:
+        app.dependency_overrides.pop(get_auth_repository, None)

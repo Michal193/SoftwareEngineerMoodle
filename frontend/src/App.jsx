@@ -10,6 +10,7 @@ import CourseAssignmentsSection from './features/courses/CourseAssignmentsSectio
 import QuizzesSection from './features/courses/QuizzesSection.jsx'
 import AssignmentSubmissionsSection from './features/courses/AssignmentSubmissionsSection.jsx'
 import CoursesWorkspace from './features/courses/CoursesWorkspace.jsx'
+import CourseManagement from './features/courses/CourseManagement.jsx'
 import CourseMaterialsList from './features/courses/course-materials/CourseMaterialsList.jsx'
 import AssignmentDashboard from './features/analytics/AssignmentDashboard.jsx'
 import CourseAnalyticsDashboard from './features/analytics/CourseAnalyticsDashboard.jsx'
@@ -204,6 +205,7 @@ export default function App() {
       {session?.user.role === 'admin' && <>
         <button onClick={() => navigate('user-import')}>ייבוא משתמשים</button>{' '}
         <button onClick={() => navigate('user-blocking')}>חסימת משתמשים</button>{' '}
+        <button onClick={() => navigate('course-management')}>ניהול קורסים</button>{' '}
       </>}
       <button onClick={() => navigate('infra')}>בדיקת תשתית</button>
     </nav>
@@ -221,6 +223,8 @@ export default function App() {
       <main><UserImportPreview session={session} onSessionExpired={expireSession} /></main> :
       screen === 'user-blocking' && session?.user.role === 'admin' ?
       <main><UserBlocking session={session} onSessionExpired={expireSession} /></main> :
+      screen === 'course-management' && session?.user.role === 'admin' ?
+      <main><CourseManagement session={session} onSessionExpired={expireSession} /></main> :
       screen === 'register' && !session ?
       <RegisterForm onRegistered={registered} /> : screen === 'profile' && session ?
       <ProfileForm session={session} onSessionExpired={expireSession} /> : screen === 'summary' && session?.user.role === 'student' ?

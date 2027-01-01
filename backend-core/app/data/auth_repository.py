@@ -13,6 +13,7 @@ class SupabaseAuthRepository:
             raise AuthenticationUnavailable()
         email = username.strip().lower()
         rejected = False
+        provider = SupabasePasswordProvider()
         with login_connection() as connection:
             profile = connection.execute(
                 'select id, email from public.profiles where email=%s', (email,)
@@ -22,7 +23,7 @@ class SupabaseAuthRepository:
             else:
                 try:
                     session = authenticate_under_lock(str(profile['id']), password,
-                        SupabasePasswordProvider(), PostgresLoginStore(connection), email=profile['email'])
+                        provider, PostgresLoginStore(connection), email=profile['email'])
                 except InvalidCredentials:
                     # Must commit failed attempts before propagating the rejection.
                     rejected = True
@@ -33,10 +34,13 @@ class SupabaseAuthRepository:
                     current = connection.execute(
                         "select role, status, coalesce(is_2fa_enabled,false) as is_2fa_enabled from public.profiles where id=%s for share",
                         (profile['id'],)).fetchone()
+                    # Raising here rolls back the counter reset: no session is issued.
                     if not current:
                         raise InvalidCredentials()
                     if current['status'] != 'active':
-                        # Roll back the counter reset when no session can be issued.
+                        # AB#245: checked after the password, so a wrong password never
+                        # reveals the status, and before any session or 2FA code (AB#243).
+                        provider.sign_out(session['access_token'])
                         raise AccountInactive()
                     if current['role'] not in ROLES:
                         raise AuthenticationUnavailable()

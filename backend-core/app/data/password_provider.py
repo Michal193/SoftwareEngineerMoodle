@@ -34,3 +34,13 @@ class SupabasePasswordProvider:
         # Role must come from Yael's protected table, never user_metadata.
         return {"access_token": data["access_token"], "token_type": "bearer",
                 "expires_in": expires, "user": {"id": user["id"]}}
+
+    def sign_out(self, access_token: str) -> None:
+        """Close the session Supabase opened for a login we reject (AB#245). Best effort:
+        the token is never returned to the caller, so a failure here gives no access."""
+        try:
+            url, key = _config()
+            httpx.post(f"{url}/auth/v1/logout", params={"scope": "local"},
+                       headers={"apikey": key, "Authorization": f"Bearer {access_token}"}, timeout=5)
+        except (SupabaseNotConfigured, httpx.HTTPError):
+            pass

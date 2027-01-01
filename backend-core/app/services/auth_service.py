@@ -6,8 +6,12 @@ class InvalidCredentials(Exception):
     pass
 
 
-class AccountInactive(Exception):
-    """A verified password belongs to an inactive profile."""
+class AccountInactive(InvalidCredentials):
+    """Correct password, but the account is not active (AB#245).
+
+    A subclass on purpose: code that does not know this case shows the generic
+    credential error, so an inactive account can never get in by mistake.
+    """
 
 
 class AuthenticationUnavailable(Exception):
@@ -21,7 +25,7 @@ class AuthRepository(Protocol):
         Reject locked accounts; increment failures and lock at max_failures;
         reset failures on success. Return a real provider session only.
         Raise InvalidCredentials for unknown, incorrect or locked accounts.
-        Raise AccountInactive only after verifying the password.
+        Raise AccountInactive only AFTER the password was verified.
         No SQL or provider schema is assumed by this service.
         """
         ...

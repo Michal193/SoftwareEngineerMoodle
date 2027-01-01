@@ -1,14 +1,17 @@
-"""Admin rules and account blocking (Story 82: AB#209, AB#215). No HTTP, no database.
+"""Admin rules and account status (AB#209, AB#215, AB#247). No HTTP, no database.
+
+One status field: 'active' or 'inactive'. Only 'active' gives access, so the older
+value 'blocked' (before migration 202612300001) is denied in the same way.
 
 - require_active: every protected request checks the CURRENT status in profiles,
-  so a user who is blocked while logged in loses access on her next request,
+  so a user who is deactivated while logged in loses access on her next request,
   even though her access token has not expired yet (AB#215).
 - require_admin: admin screens (import AB#205/212, blocking AB#209).
   TODO AB#240 (Yael, RBAC): switch to the shared role check when it is merged.
-- change_status: an admin blocks or unblocks another account (AB#209).
+- change_status: an admin deactivates or reactivates another account (AB#209, AB#247).
 """
 
-ACTIVE, BLOCKED = "active", "blocked"
+ACTIVE, INACTIVE = "active", "inactive"
 
 
 class AdminError(Exception):
@@ -19,7 +22,7 @@ class AccountUnavailable(Exception):
     pass
 
 
-class AccountBlocked(AdminError):
+class AccountInactive(AdminError):
     pass
 
 
@@ -39,7 +42,7 @@ def require_active(account: dict | None) -> dict:
     if account is None:
         raise NotAdmin()  # no profile: no access to protected data
     if account.get("status") != ACTIVE:
-        raise AccountBlocked()
+        raise AccountInactive()
     return account
 
 
@@ -50,21 +53,20 @@ def require_admin(account: dict | None) -> dict:
     return account
 
 
-def change_status(admin_id: str, target_id: str, block: bool, store) -> dict:
+def change_status(admin_id: str, target_id: str, new_status: str, store) -> dict:
     if target_id == admin_id:
-        raise CannotChangeStatus("אי אפשר לחסום את החשבון שלך")
+        raise CannotChangeStatus("אי אפשר לשנות את הסטטוס של החשבון שלך")
     user = store.get_user(target_id)
     if user is None:
         raise UserNotFound()
     if user["role"] == "admin":
-        raise CannotChangeStatus("אי אפשר לחסום מנהל מערכת")
-    new_status = BLOCKED if block else ACTIVE
+        raise CannotChangeStatus("אי אפשר לשנות סטטוס של מנהל מערכת")
     sessions_revoked = False
     if user["status"] != new_status:
         user = store.set_status(target_id, new_status)
         if user is None:
             raise UserNotFound()
-    if block:
+    if new_status == INACTIVE:
         sessions_revoked = store.revoke_sessions(target_id)
     return {"user": user, "sessions_revoked": sessions_revoked}
 
