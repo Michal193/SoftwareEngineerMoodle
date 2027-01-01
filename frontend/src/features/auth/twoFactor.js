@@ -55,7 +55,8 @@ export async function twoFactorRequest(baseUrl, path, { token, body, method = 'P
   const message = typeof detail?.code === 'string' && Object.hasOwn(errors, detail.code)
     ? errors[detail.code] : OTP_UNAVAILABLE
   const error = new Error(message)
-  error.code = detail?.code
+  // AB#215: a signed-in user who was deactivated is signed out. Without a token this is still the login.
+  error.code = token && detail?.code === 'ACCOUNT_INACTIVE' ? 'SESSION_EXPIRED' : detail?.code
   if (Number.isFinite(detail?.retry_after_seconds)) error.retryAfter = detail.retry_after_seconds
   throw error
 }

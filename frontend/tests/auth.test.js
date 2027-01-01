@@ -68,7 +68,7 @@ test('expired session has actionable error code', async () => {
 test('profile of a deactivated account explains the block', async () => {
   await assert.rejects(profileRequest(root, 'test-only-token', undefined, {
     fetcher: async () => response(403, { detail: { code: 'ACCOUNT_INACTIVE' } }),
-  }), { message: 'חשבונך נחסם, פנה למזכירות' })
+  }), { message: 'חשבונך נחסם, פנה למזכירות', code: 'SESSION_EXPIRED' })
 })
 test('profile failure never produces save success', async () => {
   await assert.rejects(profileRequest(root, 'test-only-token', '0501234567', { fetcher: async () => response(503, {}) }))
