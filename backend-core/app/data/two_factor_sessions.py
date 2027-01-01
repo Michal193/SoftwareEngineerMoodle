@@ -74,6 +74,6 @@ def create_two_factor_service():
         if len(key) < 32:
             raise ValueError()
         return TwoFactorService(EmailOTP(PostgresOTPStore(), SMTPMailer(), pepper),
-                                PostgresTwoFactorSessions(key), SupabaseIdentityRepository())
+                                PostgresTwoFactorSessions(key), SupabaseIdentityRepository(require_assurance=False))
     except (OSError, KeyError, ValueError):
         raise AuthenticationUnavailable() from None

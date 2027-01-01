@@ -272,3 +272,47 @@ for (const [id, value, message] of [
     assert.match(renderer.root.findByProps({ role: 'alert' }).children.join(''), message)
   })
 }
+
+test('2FA login does not hand an access token to the app until the code succeeds', async () => {
+  const outcomes = [
+    reply(200, { status: 'PENDING_2FA', challenge_id: 'fixture-challenge', retry_after_seconds: 0 }),
+    reply(400, { detail: { code: 'OTP_INVALID' } }),
+    reply(200, session),
+  ]
+  const requests = []
+  globalThis.fetch = (url, options) => { requests.push({url, options}); return Promise.resolve(outcomes.shift()) }
+  const successes = []
+  await mount(LoginForm, { onLogin: value => successes.push(value) })
+  await loginInputs()
+  await act(async () => renderer.root.findByType('form').props.onSubmit(event()))
+  assert.equal(successes.length, 0)
+  const otpInput = () => renderer.root.findByProps({autoComplete: 'one-time-code'})
+  await act(async () => otpInput().props.onChange({target: {value: '123456'}}))
+  await act(async () => renderer.root.findByType('form').props.onSubmit(event()))
+  assert.equal(successes.length, 0)
+  await act(async () => renderer.root.findByType('form').props.onSubmit(event()))
+  assert.deepEqual(successes, [session])
+  assert.equal(JSON.parse(requests[1].options.body).code, '123456')
+  assert.match(requests[1].url, /\/auth\/2fa\/login\/verify$/)
+})
+
+test('2FA profile switch changes only after server confirms enrollment', async () => {
+  const outcomes = [
+    reply(200, { ...profile, is_2fa_enabled: false }),
+    reply(200, { status: 'PENDING_2FA', challenge_id: 'fixture-challenge', retry_after_seconds: 0 }),
+    reply(200, { is_2fa_enabled: true }),
+    reply(200, { is_2fa_enabled: false }),
+  ]
+  globalThis.fetch = () => Promise.resolve(outcomes.shift())
+  await mount(ProfileForm, { session, onSessionExpired: () => assert.fail('session was valid') })
+  const toggle = () => renderer.root.findByProps({role: 'switch'})
+  assert.equal(toggle().props['aria-checked'], false)
+  await act(async () => toggle().props.onClick())
+  assert.equal(toggle().props['aria-checked'], false)
+  await act(async () => renderer.root.findByProps({autoComplete: 'one-time-code'}).props.onChange({target: {value: '123456'}}))
+  const otpForm = renderer.root.findAllByType('form')[1]
+  await act(async () => otpForm.props.onSubmit(event()))
+  assert.equal(toggle().props['aria-checked'], true)
+  await act(async () => toggle().props.onClick())
+  assert.equal(toggle().props['aria-checked'], false)
+})

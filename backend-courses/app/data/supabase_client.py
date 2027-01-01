@@ -195,6 +195,103 @@ def create_assignment(row: dict, access_token: str) -> dict:
     return rows[0]
 
 
+# Added to the quizzes table by 202612300004_team1_quiz_publish.sql (AB#270).
+QUIZ_PUBLISH_FIELDS = "is_published,opens_at,closes_at,published_at,results_published"
+
+
+def _validate_quiz_response(quiz: object) -> dict:
+    quiz_fields = {"id", "course_id", "title", "created_by", "created_at", "questions"}
+    question_fields = {"id", "quiz_id", "question_text", "position", "created_at", "options"}
+    option_fields = {"id", "question_id", "option_text", "is_correct", "position", "created_at"}
+    if not isinstance(quiz, dict) or not quiz_fields.issubset(quiz):
+        raise SupabaseResponseError("Supabase returned an invalid quiz response")
+    if not isinstance(quiz["questions"], list):
+        raise SupabaseResponseError("Supabase returned an invalid quiz response")
+    for question in quiz["questions"]:
+        if not isinstance(question, dict) or not question_fields.issubset(question):
+            raise SupabaseResponseError("Supabase returned an invalid quiz response")
+        if not isinstance(question["options"], list):
+            raise SupabaseResponseError("Supabase returned an invalid quiz response")
+        for option in question["options"]:
+            if not isinstance(option, dict) or not option_fields.issubset(option):
+                raise SupabaseResponseError("Supabase returned an invalid quiz response")
+            if not isinstance(option["is_correct"], bool):
+                raise SupabaseResponseError("Supabase returned an invalid quiz response")
+    return quiz
+
+
+def create_quiz(course_id: str, title: str, questions: list[dict], access_token: str) -> dict:
+    url, key = _config()
+    response = httpx.post(
+        f"{url}/rest/v1/rpc/create_course_quiz",
+        json={
+            "p_course_id": course_id,
+            "p_title": title,
+            "p_questions": questions,
+        },
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid quiz response") from exc
+    return _validate_quiz_response(payload)
+
+
+def list_quizzes(course_id: str, access_token: str) -> list[dict]:
+    rows = select_as_user(
+        "quizzes",
+        access_token,
+        {
+            "select": f"id,course_id,title,created_by,created_at,{QUIZ_PUBLISH_FIELDS}",
+            "course_id": f"eq.{course_id}",
+            "order": "created_at.desc,id.asc",
+        },
+    )
+    required_fields = {"id", "course_id", "title", "created_by", "created_at"}
+    if any(
+        not required_fields.issubset(row) or row["course_id"] != course_id
+        for row in rows
+    ):
+        raise SupabaseResponseError("Supabase returned an invalid quiz list")
+    return rows
+
+
+def get_quiz(quiz_id: str, course_id: str, access_token: str) -> dict | None:
+    try:
+        rows = select_as_user(
+            "quizzes",
+            access_token,
+            {
+                # "questions:" and "options:" rename the nested tables in the answer.
+                "select": (
+                    f"id,course_id,title,created_by,created_at,{QUIZ_PUBLISH_FIELDS},"
+                    "questions:quiz_questions(id,quiz_id,question_text,position,created_at,"
+                    "options:quiz_options(id,question_id,option_text,is_correct,position,created_at))"
+                ),
+                "id": f"eq.{quiz_id}",
+                "course_id": f"eq.{course_id}",
+                "questions.order": "position.asc",
+                "questions.options.order": "position.asc",
+                "limit": "1",
+            },
+        )
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid quiz response") from exc
+    if not rows:
+        return None
+    quiz = _validate_quiz_response(rows[0])
+    if quiz["id"] != quiz_id or quiz["course_id"] != course_id:
+        raise SupabaseResponseError("Supabase returned a quiz outside the requested course")
+    return quiz
+
+
 def get_material(
     material_id: str,
     course_id: str,
@@ -366,6 +463,48 @@ def create_signed_submission_url(
     return normalized_url
 
 
+def create_signed_submission_urls(
+    storage_paths: list[str],
+    expires_in: int,
+    access_token: str,
+) -> dict[str, str]:
+    """Sign many files in one request (US 116). A file that cannot be signed is left out."""
+    if not storage_paths:
+        return {}
+    url, key = _config()
+    encoded_paths = {path: _encode_storage_path(path, "submissions") for path in storage_paths}
+    headers = _headers(key)
+    headers["Authorization"] = f"Bearer {access_token}"
+    response = httpx.post(
+        f"{url}/storage/v1/object/sign/submissions",
+        json={"expiresIn": expires_in, "paths": list(encoded_paths)},
+        headers=headers,
+        timeout=10,
+    )
+    response.raise_for_status()
+
+    try:
+        items = response.json()
+    except ValueError as exc:
+        raise SupabaseResponseError("Supabase returned an invalid signing response") from exc
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise SupabaseResponseError("Supabase returned an invalid signing response")
+
+    signed_urls = {}
+    for item in items:
+        path, signed_url = item.get("path"), item.get("signedURL")
+        if item.get("error") or not isinstance(signed_url, str) or path not in encoded_paths:
+            continue
+        # Only the token is taken from the answer: the address is always our own project's.
+        token = urlsplit(signed_url).query
+        if not token:
+            raise SupabaseResponseError("Supabase returned an unexpected submission signed URL")
+        signed_urls[path] = _normalize_submission_signed_url(
+            f"/object/sign/submissions/{encoded_paths[path]}?{token}", url
+        )
+    return signed_urls
+
+
 def get_assignment(
     assignment_id: str,
     course_id: str,
@@ -507,7 +646,16 @@ def get_authenticated_user(token: str) -> str | None:
         return None
     response.raise_for_status()
     try:
-        return str(UUID(response.json()["id"]))
+        user_id = str(UUID(response.json()["id"]))
+        if os.getenv("CORE_EMAIL_2FA_ENABLED") == "true":
+            assurance = httpx.post(f"{url}/rest/v1/rpc/core_session_allowed", json={},
+                                   headers={"apikey": key, "Authorization": f"Bearer {token}"}, timeout=5)
+            if assurance.status_code in (401, 403):
+                return None
+            assurance.raise_for_status()
+            if assurance.json() is not True:
+                return None
+        return user_id
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise SupabaseResponseError("Auth did not return a valid user") from error
 

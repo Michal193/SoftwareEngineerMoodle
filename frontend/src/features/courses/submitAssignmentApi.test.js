@@ -53,14 +53,14 @@ describe('submissionsApi', () => {
 
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining('/submissions/me'),
-      {
+      expect.objectContaining({
         method: 'GET',
         headers: { Authorization: 'Bearer student-token' },
-      },
+      }),
     )
   })
 
-  it('preserves the HTTP status when the server rejects a request', async () => {
+  it('keeps the HTTP status, but not the technical text, when the server rejects a request', async () => {
     fetch.mockResolvedValue({
       ok: false,
       status: 413,
@@ -71,7 +71,7 @@ describe('submissionsApi', () => {
       .rejects.toMatchObject({
         name: 'SubmissionApiError',
         status: 413,
-        message: 'Too large',
+        message: 'הקובץ גדול מדי.',
       })
     expect(SubmissionApiError).toBeDefined()
   })

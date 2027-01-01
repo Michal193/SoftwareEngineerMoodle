@@ -32,7 +32,7 @@ class SupabaseAuthRepository:
                         raise AuthenticationUnavailable()
                     # Recheck current role/status after provider authentication.
                     current = connection.execute(
-                        "select role, status, coalesce((to_jsonb(profiles)->>'is_2fa_enabled')::boolean,false) as is_2fa_enabled from public.profiles where id=%s for share",
+                        "select role, status, coalesce(is_2fa_enabled,false) as is_2fa_enabled from public.profiles where id=%s for share",
                         (profile['id'],)).fetchone()
                     # Raising here rolls back the counter reset: no session is issued.
                     if not current:
