@@ -31,6 +31,7 @@ import UserBlocking from './features/core/UserBlocking.jsx'
 import RoleDashboard from './features/core/RoleDashboard.jsx'
 import ProtectedRoute from './features/core/ProtectedRoute.jsx'
 import { screensFor } from './features/core/permissions.js'
+import { ROLE_CHECK_MS, fetchMyRole } from './features/core/myRole.js'
 
 // TODO: placeholder view until the Courses/Grades page is integrated with backend-courses.
 function GradeViewPlaceholder({ context, onHome, onOpenSettings }) {
@@ -72,6 +73,7 @@ export default function App() {
   const lifecycle = useRef(null)
   const session = login?.session
   const instance = login?.instance
+  const expiresIn = session?.expires_in
 
   const isActiveSession = useCallback(() =>
     Boolean(instance && lifecycle.current?.instance === instance && !lifecycle.current.expired),
@@ -120,10 +122,33 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!session) return
-    const timer = setTimeout(expireSession, session.expires_in * 1000)
+    if (!instance) return
+    // Tied to the login instance, so a role update (AB#323) does not restart the timer.
+    const timer = setTimeout(expireSession, expiresIn * 1000)
     return () => clearTimeout(timer)
-  }, [session, expireSession])
+  }, [instance, expiresIn, expireSession])
+
+  // AB#323: the role can change, or the account can be deactivated, while the user is signed in.
+  const accessToken = session?.access_token
+  const currentRole = session?.user.role
+  useEffect(() => {
+    if (!accessToken) return
+    const controller = new AbortController()
+    async function checkRole() {
+      const answer = await fetchMyRole(accessToken, controller.signal)
+      if (controller.signal.aborted || !answer) return
+      if (answer.ended) return expireSession()
+      if (answer.role === currentRole) return
+      setLogin(current => ({
+        ...current, session: { ...current.session, user: { ...current.session.user, role: answer.role } },
+      }))
+      setSummaryDraft(null)
+      setScreen('login') // the home screen of the new role
+      setNotice('התפקיד שלך במערכת השתנה, והתפריט עודכן בהתאם.')
+    }
+    const timer = setInterval(checkRole, ROLE_CHECK_MS)
+    return () => { clearInterval(timer); controller.abort() }
+  }, [accessToken, currentRole, expireSession])
 
   const handleNotificationNavigate = useCallback(context => {
     setActiveGradeContext(context)
